@@ -244,7 +244,7 @@
         <tbody>
           ${(j.items || []).map(it => `
             <tr>
-              <td>${PCT.esc(it.Item_Name)} <span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU)})</span></td>
+              <td>${PCT.esc(it.Item_Name)} ${String(it.Item_ID) === 'CUSTOM' ? '<span class="badge badge-amber">✏️ รายการพิมพ์เอง</span>' : `<span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU || it.Item_ID)})</span>`}</td>
               <td class="num">${it.Qty} ${PCT.esc(it.Unit)}</td>
               <td class="num">${PCT.fmtMoney(it.Locked_Unit_Price)}</td>
               <td class="num">${PCT.fmtMoney(it.Line_Total)}</td>

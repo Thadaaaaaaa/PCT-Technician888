@@ -578,16 +578,78 @@
     PCT.toast('เพิ่ม ' + cat.nameTh, 'success');
   }
 
+  function openCustomItemModal(targetMode) {
+    $('modal-content').innerHTML = `
+      <h3 style="margin:0 0 6px;">✏️ เพิ่มรายการอื่นๆ (พิมพ์เอง)</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
+        สำหรับสินค้าหรือค่าบริการที่ไม่มีในตารางราคากลาง (ราคาที่กรอกเป็นราคายังไม่รวม VAT 7%)
+      </p>
+      <div class="field">
+        <label>ชื่อรายการสินค้า / บริการ *</label>
+        <input id="ci-name" type="text" placeholder="เช่น สายไฟพิเศษ / ค่าเจาะผนังปูนหนา / อะไหล่เสริม..." />
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label>ราคาต่อหน่วย (บาท, ก่อน VAT) *</label>
+          <input id="ci-price" type="number" min="0" step="1" placeholder="เช่น 350" />
+        </div>
+        <div class="field">
+          <label>จำนวน *</label>
+          <input id="ci-qty" type="number" min="0.1" step="0.5" value="1" />
+        </div>
+      </div>
+      <div class="field">
+        <label>หน่วย</label>
+        <input id="ci-unit" type="text" value="ชิ้น" placeholder="ชิ้น / เมตร / ชุด / งาน" />
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
+        <button type="button" class="btn btn-primary" onclick="MobileApp.confirmCustomItem('${targetMode}')">➕ เพิ่มรายการนี้</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  function confirmCustomItem(targetMode) {
+    const name = $('ci-name').value.trim();
+    const price = Number($('ci-price').value || 0);
+    const qty = Number($('ci-qty').value || 0);
+    const unit = $('ci-unit').value.trim() || 'ชิ้น';
+    if (!name) return PCT.toast('กรุณากรอกชื่อรายการ', 'error');
+    if (price < 0 || qty <= 0) return PCT.toast('กรุณากรอกราคาและจำนวนให้ถูกต้อง', 'error');
+
+    const obj = { itemId: 'CUSTOM', isCustom: true, customName: name, customUnit: unit, customUnitPrice: PCT.round2(price), qty: PCT.round2(qty), accessoryBasePrice: 0 };
+    if (targetMode === 'edit' && state.editDraft) {
+      state.editDraft.items.push(obj);
+      closeModal();
+      openEditJobModalFromDraft();
+    } else {
+      state.selectedItems.push(obj);
+      closeModal();
+      renderSelectedItems();
+    }
+    PCT.toast('เพิ่มรายการ ' + name + ' แล้ว', 'success');
+  }
+
   function computeTotals() {
     const vatRate = Number((state.boot && state.boot.company.vatRate) || 7);
     let subtotal = 0;
     const lines = state.selectedItems.map(sel => {
+      if (sel.isCustom || sel.itemId === 'CUSTOM') {
+        const unitPrice = PCT.round2(Number(sel.customUnitPrice || 0));
+        const lineTotal = PCT.round2(unitPrice * Number(sel.qty || 0));
+        subtotal = PCT.round2(subtotal + lineTotal);
+        return {
+          sel,
+          c: { id: 'CUSTOM', nameTh: sel.customName, nameEn: sel.customName, nameZh: sel.customName, unit: sel.customUnit || 'ชิ้น', trackStock: false, stockSku: '' },
+          unitPrice, lineTotal, isCustom: true
+        };
+      }
       const c = state.boot.catalog.find(x => x.id === sel.itemId);
       if (!c) return null;
       const unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(sel.accessoryBasePrice * 0.5) : Number(c.price || 0);
       const lineTotal = PCT.round2(unitPrice * Number(sel.qty || 0));
       subtotal = PCT.round2(subtotal + lineTotal);
-      return { sel, c, unitPrice, lineTotal };
+      return { sel, c, unitPrice, lineTotal, isCustom: false };
     }).filter(Boolean);
 
     const discount = Math.min(subtotal, Math.max(0, PCT.round2(Number($('j-discount').value || 0))));
@@ -612,7 +674,9 @@
             <div class="line-head">
               <div>
                 <div style="font-weight:700;font-size:13px;">${PCT.esc(itemName(l.c))}</div>
-                <span class="locked-price-chip">🔒 ฿${PCT.fmtMoney(l.unitPrice)} / ${PCT.esc(l.c.unit)}</span>
+                ${l.isCustom
+                  ? `<span class="badge badge-amber">✏️ พิมพ์เอง • ฿${PCT.fmtMoney(l.unitPrice)} / ${PCT.esc(l.c.unit)}</span>`
+                  : `<span class="locked-price-chip">🔒 ฿${PCT.fmtMoney(l.unitPrice)} / ${PCT.esc(l.c.unit)}</span>`}
               </div>
               <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="MobileApp.removeItem(${idx})">✕</button>
             </div>
@@ -1290,53 +1354,82 @@
     state.editDraft = {
       jobId: j.Job_ID,
       soNumber: j.SO_Number,
-      items: (j.items || []).map(it => ({
-        itemId: it.Item_ID,
-        qty: Number(it.Qty || 1),
-        accessoryBasePrice: it.Item_ID === 'air-48' || it.Item_ID === 'washer-44' ? Number(it.Locked_Unit_Price || 0) * 2 : 0
-      }))
+      customerName: j.Customer_Name || '',
+      customerPhone: j.Customer_Phone || '',
+      discount: Number(j.Discount_Amount || 0),
+      discountNote: j.Discount_Note || '',
+      editCode: '',
+      items: (j.items || []).map(it => {
+        const isCust = String(it.Item_ID) === 'CUSTOM';
+        return {
+          itemId: it.Item_ID,
+          isCustom: isCust,
+          customName: isCust ? it.Item_Name : '',
+          customUnit: isCust ? it.Unit : '',
+          customUnitPrice: isCust ? Number(it.Locked_Unit_Price || 0) : 0,
+          qty: Number(it.Qty || 1),
+          accessoryBasePrice: it.Item_ID === 'air-48' || it.Item_ID === 'washer-44' ? Number(it.Locked_Unit_Price || 0) * 2 : 0
+        };
+      })
     };
+    openEditJobModalFromDraft();
+  }
 
+  function openEditJobModalFromDraft() {
+    const d = state.editDraft;
+    if (!d) return;
     const catOpts = (state.boot.catalog || []).map(c =>
       `<option value="${PCT.esc(c.id)}">[${PCT.esc(c.category)}] ${PCT.esc(c.nameTh)} (฿${c.price != null ? PCT.fmtMoney(c.price) : '50%'}/${PCT.esc(c.unit)})</option>`
     ).join('');
 
     $('modal-content').innerHTML = `
-      <h3 style="margin:0 0 6px;">🔑 แก้ไขเคส SO: ${PCT.esc(j.SO_Number)}</h3>
+      <h3 style="margin:0 0 6px;">🔑 แก้ไขเคส SO: ${PCT.esc(d.soNumber)}</h3>
       <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
-        แจ้งเลข <strong>${PCT.esc(j.Job_ID)} / ${PCT.esc(j.SO_Number)}</strong> ให้แอดมินเพื่อขอรับ <strong>รหัสสุ่ม 6 หลัก</strong> (สามารถเพิ่ม/ลบ/แก้จำนวนสินค้าได้ทั้งหมด)
+        แจ้งเลข <strong>${PCT.esc(d.jobId)} / ${PCT.esc(d.soNumber)}</strong> ให้แอดมินเพื่อขอรับ <strong>รหัสสุ่ม 6 หลัก</strong> (สามารถเพิ่ม/ลบ/แก้จำนวน หรือเพิ่มรายการพิมพ์เองได้ทั้งหมด)
       </p>
       <div class="field">
         <label style="color:var(--danger);">รหัสสุ่ม 6 หลักจากหลังบ้าน (บังคับ) *</label>
-        <input id="ed-code" type="text" inputmode="numeric" maxlength="6" placeholder="กรอกรหัส 6 หลัก เช่น 482910" style="font-size:18px;font-weight:700;letter-spacing:4px;text-align:center;" />
+        <input id="ed-code" type="text" inputmode="numeric" maxlength="6" value="${PCT.esc(d.editCode || '')}" oninput="MobileApp.syncEditMeta()" placeholder="กรอกรหัส 6 หลัก เช่น 482910" style="font-size:18px;font-weight:700;letter-spacing:4px;text-align:center;" />
       </div>
       <div class="form-grid">
-        <div class="field"><label>ชื่อลูกค้า</label><input id="ed-cname" value="${PCT.esc(j.Customer_Name || '')}" /></div>
-        <div class="field"><label>เบอร์โทร</label><input id="ed-cphone" value="${PCT.esc(j.Customer_Phone || '')}" /></div>
+        <div class="field"><label>ชื่อลูกค้า</label><input id="ed-cname" value="${PCT.esc(d.customerName)}" oninput="MobileApp.syncEditMeta()" /></div>
+        <div class="field"><label>เบอร์โทร</label><input id="ed-cphone" value="${PCT.esc(d.customerPhone)}" oninput="MobileApp.syncEditMeta()" /></div>
       </div>
 
-      <div style="font-size:12px;font-weight:700;margin:8px 0 4px;">เพิ่มรายการสินค้าใหม่จากราคากลาง (ถ้าคิดตกหล่น):</div>
-      <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <div style="font-size:12px;font-weight:700;margin:8px 0 4px;">เพิ่มรายการสินค้าใหม่ (ราคากลาง หรือ พิมพ์เอง):</div>
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
         <select id="ed-add-select" style="flex:1;padding:8px;border:1px solid #CBD5E1;border-radius:8px;font-size:12px;">
-          <option value="">-- เลือกสินค้าที่ต้องการเพิ่ม --</option>
+          <option value="">-- เลือกจากราคากลาง --</option>
           ${catOpts}
         </select>
         <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.addEditItem()">➕ เพิ่ม</button>
       </div>
+      <button type="button" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:8px;" onclick="MobileApp.openCustomItemModal('edit')">
+        ✏️ เพิ่มรายการอื่นๆ (พิมพ์ชื่อและราคาเอง)
+      </button>
 
       <div id="ed-items-list" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;"></div>
 
       <div class="form-grid" style="margin-top:8px;">
-        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${Number(j.Discount_Amount || 0)}" oninput="MobileApp.renderEditItems()" /></div>
-        <div class="field"><label>หมายเหตุส่วนลด/การแก้ไข</label><input id="ed-dnote" value="${PCT.esc(j.Discount_Note || '')}" /></div>
+        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${d.discount}" oninput="MobileApp.syncEditMeta();MobileApp.renderEditItems()" /></div>
+        <div class="field"><label>หมายเหตุส่วนลด/การแก้ไข</label><input id="ed-dnote" value="${PCT.esc(d.discountNote)}" oninput="MobileApp.syncEditMeta()" /></div>
       </div>
       <div id="ed-totals-preview" style="background:#EFF6FF;border-radius:8px;padding:10px;font-size:12.5px;text-align:right;margin-bottom:10px;"></div>
       <div class="btn-row" style="justify-content:flex-end;">
         <button class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
-        <button class="btn btn-primary" onclick="MobileApp.submitEditJob('${PCT.esc(j.Job_ID)}')">🔓 ยืนยันรหัส & บันทึกการแก้ไข</button>
+        <button class="btn btn-primary" onclick="MobileApp.submitEditJob('${PCT.esc(d.jobId)}')">🔓 ยืนยันรหัส & บันทึกการแก้ไข</button>
       </div>`;
     renderEditItems();
     $('modal-root').classList.remove('hidden');
+  }
+
+  function syncEditMeta() {
+    if (!state.editDraft) return;
+    if ($('ed-code')) state.editDraft.editCode = $('ed-code').value;
+    if ($('ed-cname')) state.editDraft.customerName = $('ed-cname').value;
+    if ($('ed-cphone')) state.editDraft.customerPhone = $('ed-cphone').value;
+    if ($('ed-disc')) state.editDraft.discount = Number($('ed-disc').value || 0);
+    if ($('ed-dnote')) state.editDraft.discountNote = $('ed-dnote').value;
   }
 
   function renderEditItems() {
@@ -1344,16 +1437,25 @@
     const vatRate = Number((state.boot && state.boot.company.vatRate) || 7);
     let sub = 0;
     const html = state.editDraft.items.map((it, idx) => {
-      const c = state.boot.catalog.find(x => x.id === it.itemId);
-      if (!c) return '';
-      const unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(it.accessoryBasePrice * 0.5) : Number(c.price || 0);
+      let name = '', unit = '', unitPrice = 0, badge = '🔒';
+      if (it.isCustom || it.itemId === 'CUSTOM') {
+        name = it.customName || 'รายการเพิ่มเติม';
+        unit = it.customUnit || 'ชิ้น';
+        unitPrice = PCT.round2(Number(it.customUnitPrice || 0));
+        badge = '✏️ พิมพ์เอง';
+      } else {
+        const c = state.boot.catalog.find(x => x.id === it.itemId);
+        if (!c) return '';
+        name = c.nameTh; unit = c.unit;
+        unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(it.accessoryBasePrice * 0.5) : Number(c.price || 0);
+      }
       const total = PCT.round2(unitPrice * Number(it.qty || 0));
       sub = PCT.round2(sub + total);
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;">
           <div style="flex:1;">
-            <strong>${PCT.esc(c.nameTh)}</strong><br/>
-            <span style="color:var(--muted);">🔒 ฿${PCT.fmtMoney(unitPrice)}/${PCT.esc(c.unit)} = <strong>฿${PCT.fmtMoney(total)}</strong></span>
+            <strong>${PCT.esc(name)}</strong><br/>
+            <span style="color:var(--muted);">${badge} ฿${PCT.fmtMoney(unitPrice)}/${PCT.esc(unit)} = <strong>฿${PCT.fmtMoney(total)}</strong></span>
           </div>
           <input type="number" min="0.1" step="0.5" value="${it.qty}" onchange="MobileApp.updateEditQty(${idx}, this.value)"
             style="width:66px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" />
@@ -1484,7 +1586,7 @@
 
   window.MobileApp = {
     goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected, onVideoSelected, regenSystemImage,
-    openQrZoom, closeQrZoom, copyBankAcc,
+    openQrZoom, closeQrZoom, copyBankAcc, openCustomItemModal, confirmCustomItem, syncEditMeta,
     openEditJobModal, renderEditItems, addEditItem, submitEditJob,
     updateEditQty(idx, val) { const q = Number(val); if (state.editDraft && q > 0) { state.editDraft.items[idx].qty = q; renderEditItems(); } },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
