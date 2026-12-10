@@ -1,5 +1,6 @@
 {
   "version": "1.0.0",
+  "webVersion": "2.0.0",
   "versionCode": 10000,
   "packageId": "com.pct.technician.v1",
   "apk": "downloads/PCT-v1.apk",

@@ -1,13 +1,28 @@
 window.PCT_CONFIG = {
-  appName: 'PCT v1',
-  version: '1.0.0',
-  apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec', // วางลิงก์ Google Apps Script Web App (/exec) ที่นี่ หรือตั้งค่าผ่านหน้าเว็บ
+  appName: 'PCT v2',
+  version: '2.0.0',
+  apiMode: 'gas', // 'gas' (Google Apps Script) | future: 'supabase'
+  apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec',
 
   sheets: {
-    catalog:   'https://docs.google.com/spreadsheets/d/1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI/edit',
-    inventory: 'https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit',
-    jobs:      'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit',
-    knowledge: 'https://docs.google.com/spreadsheets/d/19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8/edit'
+    catalog:     'https://docs.google.com/spreadsheets/d/1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI/edit',
+    inventory:   'https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit',
+    jobs:        'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit',
+    knowledge:   'https://docs.google.com/spreadsheets/d/19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8/edit',
+    taxInvoices: '' // Workbook 5: แยกไฟล์ Google Sheet ใบกำกับภาษี (ตั้งค่า ID ได้ในหน้า Admin Settings)
+  },
+
+  drive: {
+    managerEmail: 'thada.konklang96@gmail.com',
+    rootFolderId: '13FQKKzrVDlgBBJNCrS24X2N3l2BNdG5G',
+    rootFolderName: 'PCT_Technician_Files'
+  },
+
+  orderRule: {
+    prefixes: ['ASTH'],
+    length: 18,
+    digitsAfterPrefix: true,
+    example: 'ASTH26120380021900'
   },
 
   defaultVehicles: [
@@ -29,6 +44,10 @@ window.PCT_CONFIG = {
     lineOaId: '@703mukgs',
     lineOaUrl: 'https://lin.ee/PiNJCZ6',
     vatRate: 7,
-    vatMode: 'exclusive'
+    vatMode: 'exclusive',
+    orderPrefix: 'ASTH',
+    orderLength: 18,
+    managerDriveEmail: 'thada.konklang96@gmail.com',
+    taxInvoiceSheetUrl: ''
   }
 };

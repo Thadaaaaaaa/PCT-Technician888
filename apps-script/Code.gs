@@ -1,0 +1,1424 @@
+/**
+ * ============================================================================
+ * PCT Technician & Back-Office v2.0 — Production Google Apps Script (Code.gs)
+ * ============================================================================
+ * Connected Live Workbooks (Owner: thada.konklang96@gmail.com):
+ *   WB1 Catalog:     1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI
+ *   WB2 Inventory:   1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0
+ *   WB3 Jobs:        15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo
+ *   WB4 Knowledge:   19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8
+ *   WB5 TaxInvoices: Auto-created by setupV2Schema() and saved in Company_Config
+ *   Drive Root:      13FQKKzrVDlgBBJNCrS24X2N3l2BNdG5G (PCT_Technician_Files)
+ *
+ * FIRST-TIME UPGRADE:
+ *   1. Paste this Code.gs into Google Apps Script (bound or standalone under Manager account)
+ *   2. Run function `setupV2Schema()` once from the Apps Script editor
+ *   3. Deploy -> New deployment (or Manage deployments -> Edit -> New version) -> Web App
+ *      Execute as: Me (thada.konklang96@gmail.com) | Who has access: Anyone
+ * ============================================================================
+ */
+
+const WB_IDS = {
+  CATALOG:   '1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI',
+  INVENTORY: '1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0',
+  JOBS:      '15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo',
+  KNOWLEDGE: '19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8'
+};
+
+const DEFAULT_DRIVE_ROOT_ID = '13FQKKzrVDlgBBJNCrS24X2N3l2BNdG5G';
+const DEFAULT_MANAGER_EMAIL = 'thada.konklang96@gmail.com';
+const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
+
+/* ============================================================
+ * ONE-CLICK V2 MIGRATION & SCHEMA SETUP (SAFE / IDEMPOTENT)
+ * ============================================================ */
+function setupV2Schema() {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const wb4 = SpreadsheetApp.openById(WB_IDS.KNOWLEDGE);
+
+  // 1. WB2: Add Item_Name_EN, WH_Unit_Cost, Van_Unit_Cost to Warehouse_Stock
+  ensureHeaders_(wb2.getSheetByName('Warehouse_Stock'), ['Item_Name_EN', 'WH_Unit_Cost', 'Van_Unit_Cost']);
+  ensureHeaders_(wb2.getSheetByName('Stock_Ledger'), ['Unit_Cost_Snapshot', 'Total_Cost']);
+
+  // 2. WB3: Upgrade ADMIN01 -> MANAGER & add Password_Updated_At
+  const shUsers = wb3.getSheetByName('Users_Auth');
+  ensureHeaders_(shUsers, ['Password_Updated_At']);
+  const uData = shUsers.getDataRange().getValues();
+  const uHdr = uData[0];
+  const iUid = uHdr.indexOf('User_ID');
+  const iRole = uHdr.indexOf('Role');
+  for (let r = 1; r < uData.length; r++) {
+    if (String(uData[r][iUid] || '').trim().toUpperCase() === 'ADMIN01') {
+      shUsers.getRange(r + 1, iRole + 1).setValue('MANAGER');
+    }
+  }
+
+  // 3. WB3: Fix COMPANY_TAX_ID scientific notation & ensure v2 config keys
+  const cfg = getConfigMap_();
+  setConfigKey_('COMPANY_TAX_ID', "'0105568165636", 'เลขประจำตัวผู้เสียภาษี 13 หลัก (ข้อความ)');
+  if (!cfg.ORDER_PREFIX) setConfigKey_('ORDER_PREFIX', 'ASTH', 'คำนำหน้าเลข Order ที่บังคับ');
+  if (!cfg.ORDER_LENGTH) setConfigKey_('ORDER_LENGTH', '18', 'จำนวนหลักเลข Order ที่บังคับ');
+  if (!cfg.MANAGER_DRIVE_EMAIL) setConfigKey_('MANAGER_DRIVE_EMAIL', DEFAULT_MANAGER_EMAIL, 'อีเมล Google Drive ของ Manager');
+  if (!cfg.DRIVE_ROOT_FOLDER_ID) setConfigKey_('DRIVE_ROOT_FOLDER_ID', DEFAULT_DRIVE_ROOT_ID, 'ID โฟลเดอร์ Google Drive หลัก');
+
+  // 4. WB3: Add cost & risk/survey columns + Private_Feedback tab
+  ensureHeaders_(wb3.getSheetByName('Job_Items'), ['Unit_Cost_Snapshot', 'Line_Cost']);
+  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL']);
+  if (!wb3.getSheetByName('Private_Feedback')) {
+    const pf = wb3.insertSheet('Private_Feedback');
+    pf.appendRow(['Feedback_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category', 'Lang', 'Answers_JSON', 'Private_Note', 'Signature_URL', 'Source', 'Submitted_At']);
+  }
+
+  // 5. WB4: Ensure Product_Specs tab exists & auto-seed 15 Xiaomi Thailand models if empty
+  let ps = wb4.getSheetByName('Product_Specs');
+  if (!ps) {
+    ps = wb4.insertSheet('Product_Specs');
+    ps.appendRow(['Model_ID', 'Category', 'Model_Code', 'Name_TH', 'Name_EN', 'Name_ZH', 'Main_Dims', 'Sub_Dims', 'W_mm', 'D_mm', 'H_mm', 'Sub_W_mm', 'Sub_D_mm', 'Sub_H_mm', 'VESA', 'Weight', 'Clearance_TH', 'Clearance_EN', 'Clearance_ZH', 'Image_URL', 'Ref_URL', 'Keywords']);
+  }
+  if (ps.getLastRow() < 2) {
+    const seedSpecs = [
+      ['spec-ac-pro-eco-1hp','ac','Mijia AC Pro Eco 1.0-1.5HP','แอร์ Mijia Pro Eco Inverter 9,000-12,000 BTU','Mijia AC Pro Eco Inverter 1.0-1.5HP','米家空调 Pro Eco 变频 1.0-1.5匹','IDU: 840 × 200 × 311 มม.','ODU: 860 × 331 × 551 มม.',840,200,311,860,331,551,'','IDU ~9.5 / ODU ~24-28 กก.','เว้นเพดาน ≥15ซม. ข้าง ≥15ซม. หน้า ODU ≥50ซม. | เบรกเกอร์ 15-20A','Top ≥15cm, sides ≥15cm, ODU front ≥50cm','顶距≥15cm 侧距≥15cm 外机前≥50cm','','https://www.mi.com/th/smart-home/','ac,pro eco,9000,12000'],
+      ['spec-ac-eco-compact','ac','Mijia AC Eco Compact','แอร์ Mijia Eco Inverter รุ่นกะทัดรัด 9,000 BTU','Mijia AC Eco Compact','米家空调 Eco 标准款','IDU: 795 × 205 × 295 มม.','ODU: 804 × 331 × 551 มม.',795,205,295,804,331,551,'','IDU ~8.5 / ODU ~23 กก.','เว้นเพดาน ≥15ซม. เหมาะกับผนังแคบ <80ซม.','Ceiling ≥15cm, narrow wall <80cm','顶距≥15cm 适合窄墙面','','https://www.mi.com/th/smart-home/','ac,eco,compact,795'],
+      ['spec-ac-gentleair-24k','ac','Mijia AC GentleAir 7.0kW','แอร์ Mijia GentleAir 18,000-24,000 BTU','Mijia AC GentleAir 7.0kW','米家柔风空调 GentleAir 7.0kW','IDU: 920 × 224 × 328 มม.','ODU: 943 × 396 × 670 มม.',920,224,328,943,396,670,'','IDU ~12 / ODU ~38 กก.','ใช้ขาแขวน ODU ใหญ่ 50-60ซม. | เบรกเกอร์ 20-32A','Heavy ODU bracket 50-60cm | Breaker 20-32A','需大外机支架50-60cm 空开20-32A','','https://www.mi.com/th/smart-home/','ac,gentleair,18000,24000'],
+      ['spec-fridge-cross-510l','fridge','Mijia Refrigerator Cross Door 510L','ตู้เย็น Mijia 4 ประตู Cross Door 510L','Mijia Refrigerator Cross Door 510L','米家十字四门冰箱 510L','852 × 600 × 1,912 มม.','กล่อง: 910 × 655 × 1,995 มม.',852,600,1912,0,0,0,'','สุทธิ ~85 กก.','ประตูบ้าน/ลิฟต์ ≥68ซม. | เว้นข้าง ≥5ซม. หลัง ≥5-10ซม. ตั้งทิ้ง 4-6 ชม.ก่อนเสียบปลั๊ก','Doorway ≥68cm | Sides ≥5cm, back ≥5-10cm | Wait 4-6h','门宽≥68cm 两侧≥5cm 背≥5-10cm 静置4-6h','','https://www.mi.com/th/smart-home/','fridge,510l,cross door'],
+      ['spec-fridge-sbs-635l','fridge','Mijia Refrigerator Side-by-Side 635L','ตู้เย็น Mijia Side-by-Side 635L','Mijia Refrigerator Side-by-Side 635L','米家对开门冰箱 635L','910 × 715 × 1,770 มม.','เปิดประตู 120°: 1,378 × 1,150 มม.',910,715,1770,0,0,0,'','สุทธิ ~92 กก.','ประตูทางเข้า ≥75ซม. | พื้นที่เปิดประตู 120° กว้าง ≥138ซม. ลึก ≥115ซม.','Doorway ≥75cm | 120° swing needs 138×115cm','门宽≥75cm 120°开门需138×115cm','','https://www.mi.com/th/smart-home/','fridge,635l,side by side'],
+      ['spec-fridge-pro-560l','fridge','Mijia Refrigerator Pro Cross Door 560L','ตู้เย็น Mijia Pro Cross Door 560L','Mijia Refrigerator Pro Cross Door 560L','米家 Pro 十字四门冰箱 560L','911 × 600 × 1,912 มม.','บิวท์อินลึก 60 ซม.',911,600,1912,0,0,0,'','สุทธิ ~96 กก.','ทางเข้า ≥68ซม. | ปรับขาตั้งหน้าให้แน่นได้ระดับ','Entry ≥68cm | Level front feet firmly','入户≥68cm 调平前脚','','https://www.mi.com/th/smart-home/','fridge,560l,pro'],
+      ['spec-washer-9kg','washer','Mijia Washer Dryer 9kg','เครื่องซักอบฝาหน้า Mijia 9 กก.','Mijia Front Load Washer Dryer 9kg','米家滚筒洗烘一体机 9kg','598 × 535 × 850 มม.','กล่อง: 650 × 570 × 890 มม. | ท่อน้ำทิ้ง OD 26 มม.',598,535,850,0,0,0,'','สุทธิ ~62 กก.','ถอดน็อตล็อกถัง 4 ตัว! เว้นข้าง ≥2ซม. หลัง ≥10ซม. หน้า ≥55ซม.','Remove 4 transit bolts! Sides ≥2cm, back ≥10cm','拆4颗运输螺栓 两侧≥2cm 后≥10cm','','https://www.mi.com/th/smart-home/','washer,9kg,598,535'],
+      ['spec-washer-10.5kg','washer','Mijia Washer Dryer 10.5kg','เครื่องซักอบฝาหน้า Mijia 10.5 กก.','Mijia Front Load Washer Dryer 10.5kg','米家滚筒洗烘一体机 10.5kg','598 × 570 × 850 มม.','รวมฝาและท่อด้านหลัง ~630-650 มม.',598,570,850,0,0,0,'','สุทธิ ~68 กก.','ถอดน็อต 4 ตัว | ช่องใต้เคาน์เตอร์ ก≥64 ล≥65 ส≥87ซม. | น้ำทิ้งสูง 60-90ซม.','Remove 4 bolts | Niche 64×65×87cm | Drain 60-90cm','拆4颗螺栓 预留64×65×87cm 上排水60-90cm','','https://www.mi.com/th/smart-home/','washer,10.5kg,598,570'],
+      ['spec-tv-32','tv','Xiaomi TV A 32"','ทีวี Xiaomi TV A 32 นิ้ว','Xiaomi TV A 32"','小米电视 A 32英寸','ไม่รวมขา: 719 × 72 × 421 มม.','รวมขา: 719 × 160 × 467 มม. | VESA 100×100',719,72,421,0,0,0,'100 × 100 มม.','~3.6 กก.','VESA 100×100 มม. | ตรวจแนวสายไฟในผนังก่อนเจาะ','VESA 100×100 mm','VESA 100×100mm','','https://www.mi.com/th/smart-home/','tv,32,vesa,100'],
+      ['spec-tv-43','tv','Xiaomi TV 43"','ทีวี Xiaomi 43 นิ้ว (A / A Pro / Mini LED)','Xiaomi TV 43"','小米电视 43英寸','ไม่รวมขา: 957 × 66-81 × 560 มม.','รวมขา: 957 × 197 × 609 มม. | VESA 200×200',957,72,560,0,0,0,'200 × 200 มม.','~6.5 กก.','VESA 200×200 มม. | ความสูงกลางจอแนะนำ 105-115 ซม.','VESA 200×200 mm | Center height 105-115cm','VESA 200×200mm 中心离地105-115cm','','https://www.mi.com/th/smart-home/','tv,43,vesa,200'],
+      ['spec-tv-55','tv','Xiaomi TV A Pro 55"','ทีวี Xiaomi TV A Pro 55 นิ้ว (4K QLED)','Xiaomi TV A Pro 55"','小米电视 A Pro 55英寸','ไม่รวมขา: 1,226 × 76-82 × 711-715 มม.','รวมขา: 1,226 × 312 × 770 มม. | VESA 200×200 / 300×300',1226,80,715,0,0,0,'200×200 / 300×300 มม.','~11 กก.','VESA 200×200 ถึง 300×300 | เช็กความยาวน็อต | ยก 2 คน','VESA 200×200 / 300×300 mm | 2-person lift','VESA 200/300mm 需双人搬运','','https://www.mi.com/th/smart-home/','tv,55,vesa,300'],
+      ['spec-tv-65','tv','Xiaomi TV S Mini LED 65"','ทีวี Xiaomi S Mini LED / A Pro 65 นิ้ว','Xiaomi TV S Mini LED 65"','小米电视 S Mini LED 65英寸','ไม่รวมขา: 1,445 × 66 × 833 มม.','รวมขา: 1,445 × 312 × 901 มม. | VESA 400×400',1445,66,833,0,0,0,'400 × 400 มม.','~19 กก.','⚠️ VESA 400×400 มม. ห้ามแขวนผนังยิปซั่มเปล่า ยก 2 คนขึ้นไป','⚠️ VESA 400×400 mm | Solid wall required | 2+ person lift','⚠️ VESA 400×400mm 必须承重墙 双人以上安装','','https://www.mi.com/th/smart-home/','tv,65,mini led,400'],
+      ['spec-vac-x20plus','vacuum','Xiaomi Robot Vacuum X20+','หุ่นยนต์ดูดฝุ่น Xiaomi X20+ (Omni Station)','Xiaomi Robot Vacuum X20+','小米扫拖机器人 X20+','หุ่นยนต์: Ø350 × ส 97 มม.','แท่น Omni: 340 × 427 × 586 มม.',350,350,97,340,427,586,'','หุ่น ~3.7 / แท่น ~8.5 กก.','เว้นข้างแท่น ≥50ซม. หน้า ≥150ซม. บน ≥85ซม. | Wi-Fi 2.4GHz','Sides ≥50cm, front ≥150cm, top ≥85cm | Wi-Fi 2.4GHz','两侧≥50cm 前≥150cm 顶≥85cm 2.4G Wi-Fi','','https://www.mi.com/th/smart-home/','vacuum,robot,x20+'],
+      ['spec-vac-x20','vacuum','Xiaomi Robot Vacuum X20','หุ่นยนต์ดูดฝุ่น Xiaomi X20','Xiaomi Robot Vacuum X20','小米扫拖机器人 X20','หุ่นยนต์: Ø350 × ส 103.5 มม.','แท่นซักม็อบ: 402 × 428 × 420 มม.',350,350,104,402,428,420,'','หุ่น ~3.8 กก.','ใต้โซฟา ≥11ซม. | ข้างแท่น ≥50ซม. หน้า ≥150ซม.','Under furniture ≥11cm | Sides ≥50cm, front ≥150cm','家具底≥11cm 两侧≥50cm 前≥150cm','','https://www.mi.com/th/smart-home/','vacuum,robot,x20'],
+      ['spec-vac-mop2-ultra','vacuum','Mi Robot Vacuum-Mop 2 Ultra','หุ่นยนต์ดูดฝุ่น Mi Robot Vacuum-Mop 2 Ultra','Mi Robot Vacuum-Mop 2 Ultra','米家扫拖机器人 2 Ultra','หุ่นยนต์: 353 × 350 × 98.8 มม.','แท่นเก็บฝุ่น: 285 × 397 × 468 มม.',353,350,99,285,397,468,'','หุ่น ~4.1 กก.','เว้นข้าง ≥50ซม. หน้า ≥150ซม. หลีกเลี่ยงแดดส่องตรงแท่น','Sides ≥50cm, front ≥150cm, avoid direct sunlight','两侧≥50cm 前≥150cm 避免阳光直射','','https://www.mi.com/th/smart-home/','vacuum,mop 2 ultra,5 pro']
+    ];
+    ps.getRange(2, 1, seedSpecs.length, seedSpecs[0].length).setValues(seedSpecs);
+  }
+
+  // 6. WB5: Create Separate Tax Invoice Spreadsheet if not yet created
+  if (!cfg.TAX_INVOICE_SHEET_ID) {
+    const wb5 = SpreadsheetApp.create('PCT Technician — ใบกำกับภาษีและใบเสร็จรับเงิน (WB5 Tax Invoices)');
+    const shDocs = wb5.getSheets()[0];
+    shDocs.setName('Documents_INV_RE');
+    shDocs.appendRow(['Doc_No', 'Doc_Type', 'Doc_Date', 'Source_Job_ID', 'SO_Number', 'Customer_Name', 'Customer_Tax_ID', 'Branch_Code', 'Customer_Address', 'Customer_Phone', 'Items_JSON', 'Subtotal', 'Discount_Amount', 'Before_VAT', 'VAT_Rate', 'VAT_Amount', 'Grand_Total', 'Baht_Text', 'Payment_Status', 'Payment_Method', 'Transfer_Date', 'Note', 'Issued_By', 'Issued_At', 'Void_Reason', 'Voided_By', 'Voided_At']);
+    const shLines = wb5.insertSheet('Tax_Invoice_Lines');
+    shLines.appendRow(['Doc_No', 'Line_No', 'Code', 'Item_Name', 'Qty', 'Unit', 'Unit_Price', 'Discount', 'Line_Total']);
+    setConfigKey_('TAX_INVOICE_SHEET_ID', wb5.getId(), 'Workbook 5: ไฟล์ Google Sheet ใบกำกับภาษีแยกต่างหาก');
+    setConfigKey_('TAX_INVOICE_SHEET_URL', wb5.getUrl(), 'ลิงก์เปิด Workbook 5 ใบกำกับภาษี');
+    Logger.log('Created WB5 Tax Invoices Sheet: ' + wb5.getUrl());
+  }
+
+  Logger.log('PCT v2.0 Schema Setup Completed Successfully!');
+}
+
+/* ============================================================
+ * HTTP ENTRY POINTS
+ * ============================================================ */
+function doGet() {
+  return jsonOut_({ ok: true, service: 'PCT v2 API', version: '2.0.0', time: new Date().toISOString() });
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const action = String(body.action || '').trim();
+    const token = String(body.token || '').trim();
+    const payload = body.payload || {};
+
+    // Public endpoints (no auth required)
+    if (action === 'login') return jsonOut_(handleLogin_(payload));
+    if (action === 'getKnowledgeBase') return jsonOut_(handleGetKnowledgeBase_());
+    if (action === 'submitPublicSurvey') return jsonOut_(handleSubmitPrivateFeedback_(payload, 'ONLINE_QR'));
+
+    // Authenticated endpoints
+    const sess = verifyToken_(token);
+    if (!sess) return jsonOut_({ ok: false, error: 'UNAUTHORIZED: กรุณาเข้าสู่ระบบใหม่' });
+
+    // Lock-free media upload (scales smoothly to 50+ concurrent technicians!)
+    if (action === 'uploadJobMedia') return jsonOut_(handleUploadJobMedia_(sess, payload));
+
+    // Read endpoints (Lock-Free)
+    switch (action) {
+      case 'bootstrap':           return jsonOut_(handleBootstrap_(sess));
+      case 'getMyVanStock':       return jsonOut_(handleGetMyVanStock_(payload));
+      case 'getTransfers':        return jsonOut_(handleGetTransfers_(payload));
+      case 'getMyJobs':           return jsonOut_(handleGetMyJobs_(sess, payload));
+      case 'getMyDrafts':         return jsonOut_(handleGetMyDrafts_(sess, payload));
+      case 'getAdminDashboard':   requireAdmin_(sess); return jsonOut_(handleGetAdminDashboard_());
+      case 'getDocuments':        requireAdmin_(sess); return jsonOut_(handleGetDocuments_());
+      case 'getInventoryMatrix':  requireAdmin_(sess); return jsonOut_(handleGetInventoryMatrix_());
+      case 'getStockLedger':      requireAdmin_(sess); return jsonOut_(handleGetStockLedger_(payload));
+      case 'getAudits':           requireAdmin_(sess); return jsonOut_(handleGetAudits_());
+      case 'getDriveHealth':      requireAdmin_(sess); return jsonOut_(handleGetDriveHealth_());
+      case 'listDriveMediaDates': requireAdmin_(sess); return jsonOut_(handleListDriveMediaDates_());
+      case 'getCostAnalytics':    requireAdmin_(sess); return jsonOut_(handleGetCostAnalytics_(payload));
+    }
+
+    // Write endpoints (Short Script Lock for consistency)
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return jsonOut_({ ok: false, error: 'LOCK_BUSY: ระบบกำลังบันทึกข้อมูลจำนวนมาก กรุณารอสักครู่' });
+    }
+    try {
+      switch (action) {
+        case 'savePreInstallDraft':    return jsonOut_(handleSavePreInstallDraft_(sess, payload));
+        case 'submitPrivateFeedback':  return jsonOut_(handleSubmitPrivateFeedback_(payload, 'DEVICE_LOCKED'));
+        case 'submitJob':              return jsonOut_(handleSubmitJob_(sess, payload));
+        case 'verifyAndEditJob':       return jsonOut_(handleVerifyAndEditJob_(sess, payload));
+        case 'requestTransfer':        return jsonOut_(handleRequestTransfer_(sess, payload));
+        case 'confirmTransferReceipt': return jsonOut_(handleConfirmTransferReceipt_(sess, payload));
+
+        // Admin & Manager Write Actions
+        case 'reviewJob':              requireAdmin_(sess); return jsonOut_(handleReviewJob_(sess, payload));
+        case 'restoreVoidJob':         requireAdmin_(sess); return jsonOut_(handleRestoreVoidJob_(sess, payload));
+        case 'adminCreateJob':         requireAdmin_(sess); return jsonOut_(handleAdminCreateJob_(sess, payload));
+        case 'regenerateEditCode':     requireAdmin_(sess); return jsonOut_(handleRegenerateEditCode_(sess, payload));
+        case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
+        case 'voidDocument':           requireAdmin_(sess); return jsonOut_(handleVoidDocument_(sess, payload));
+        case 'createWarehouseSku':     requireAdmin_(sess); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
+        case 'stockInPO':              requireAdmin_(sess); return jsonOut_(handleStockInPO_(sess, payload));
+        case 'updateVehicleCap':       requireAdmin_(sess); return jsonOut_(handleUpdateVehicleCap_(sess, payload));
+        case 'approveTransfer':        requireAdmin_(sess); return jsonOut_(handleApproveTransfer_(sess, payload));
+        case 'submitStockAudit':       requireAdmin_(sess); return jsonOut_(handleSubmitStockAudit_(sess, payload));
+        case 'saveVehicle':            requireAdmin_(sess); return jsonOut_(handleSaveVehicle_(sess, payload));
+        case 'cleanupDailyMedia':      requireAdmin_(sess); return jsonOut_(handleCleanupDailyMedia_(sess, payload));
+        case 'cleanupApprovedDailyMedia': requireAdmin_(sess); return jsonOut_(handleCleanupApprovedDailyMedia_(sess, payload));
+
+        // MANAGER-ONLY ACTIONS (ADMIN01)
+        case 'saveUser':               requireManager_(sess); return jsonOut_(handleSaveUser_(sess, payload));
+        case 'updateCompanyConfig':    requireManager_(sess); return jsonOut_(handleUpdateCompanyConfig_(sess, payload));
+
+        default:
+          return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+/* ============================================================
+ * AUTH & 3-TIER RBAC (MANAGER = ADMIN01 > ADMIN > TECHNICIAN)
+ * ============================================================ */
+function sha256Hex_(str) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str), Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + ((b + 256) % 256).toString(16)).slice(-2)).join('');
+}
+
+function normalizeUserRole_(uid, rawRole) {
+  const u = String(uid || '').trim().toUpperCase();
+  const r = String(rawRole || '').trim().toUpperCase();
+  if (u === 'ADMIN01' || r === 'MANAGER') return 'MANAGER';
+  if (r === 'ADMIN') return 'ADMIN';
+  return 'TECHNICIAN';
+}
+
+function requireAdmin_(sess) {
+  const r = normalizeUserRole_(sess.userId, sess.role);
+  if (r !== 'MANAGER' && r !== 'ADMIN') throw new Error('FORBIDDEN: ต้องใช้สิทธิ์ ADMIN หรือ MANAGER');
+}
+
+function requireManager_(sess) {
+  const r = normalizeUserRole_(sess.userId, sess.role);
+  if (r !== 'MANAGER') throw new Error('FORBIDDEN: MANAGER_ONLY — เฉพาะ Manager (ADMIN01) เท่านั้นที่ทำรายการนี้ได้');
+}
+
+function handleLogin_(payload) {
+  const uid = String(payload.userId || '').trim().toUpperCase();
+  const pin = String(payload.pin || '').trim();
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const rows = sheetToObjects_(wb3.getSheetByName('Users_Auth'));
+  const user = rows.find(u => String(u.User_ID || '').trim().toUpperCase() === uid);
+  if (!user || String(user.Active || '').trim() === 'ไม่') {
+    return { ok: false, error: 'ไม่พบรหัสพนักงานหรือบัญชีถูกปิดใช้งาน' };
+  }
+  const stored = String(user.PIN_Hash || '').trim();
+  const match = (stored === pin) || (stored === sha256Hex_(pin)) || (stored === sha256Hex_(uid + ':' + pin));
+  if (!match) return { ok: false, error: 'รหัสผ่าน / PIN ไม่ถูกต้อง' };
+
+  const role = normalizeUserRole_(uid, user.Role);
+  const token = Utilities.getUuid().replace(/-/g, '') + Date.now().toString(36);
+  const sess = { userId: uid, fullName: user.Full_Name, role, defaultPlate: user.Default_Plate || '', token };
+  CacheService.getScriptCache().put('SESS_' + token, JSON.stringify(sess), SESSION_TTL_SEC);
+  appendAudit_(sess, 'LOGIN', 'USER', uid, { role });
+  return { ok: true, session: sess };
+}
+
+function verifyToken_(token) {
+  if (!token) return null;
+  const raw = CacheService.getScriptCache().get('SESS_' + token);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+function handleSaveUser_(sess, payload) {
+  const uid = String(payload.userId || '').trim().toUpperCase();
+  const fullName = String(payload.fullName || '').trim();
+  const pin = String(payload.pin || '').trim();
+  if (!uid || !fullName) return { ok: false, error: 'กรุณากรอก User ID และชื่อ-สกุล' };
+
+  const role = uid === 'ADMIN01' ? 'MANAGER' : normalizeUserRole_(uid, payload.role);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const sh = wb3.getSheetByName('Users_Auth');
+  ensureHeaders_(sh, ['Password_Updated_At']);
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  const col = name => hdr.indexOf(name) + 1;
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+
+  let foundRow = -1;
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0] || '').trim().toUpperCase() === uid) { foundRow = r + 1; break; }
+  }
+
+  if (foundRow > 0) {
+    sh.getRange(foundRow, col('Full_Name')).setValue(fullName);
+    sh.getRange(foundRow, col('Role')).setValue(role);
+    sh.getRange(foundRow, col('Default_Plate')).setValue(payload.defaultPlate || '');
+    sh.getRange(foundRow, col('Active')).setValue(payload.active || 'ใช่');
+    if (pin) {
+      sh.getRange(foundRow, col('PIN_Hash')).setValue(sha256Hex_(pin));
+      sh.getRange(foundRow, col('Note')).setValue('Updated by ' + sess.userId);
+      if (col('Password_Updated_At') > 0) sh.getRange(foundRow, col('Password_Updated_At')).setValue(nowStr);
+    }
+  } else {
+    if (!pin) return { ok: false, error: 'กรุณากำหนดรหัสผ่าน / PIN สำหรับผู้ใช้ใหม่' };
+    sh.appendRow([uid, fullName, role, sha256Hex_(pin), payload.defaultPlate || '', payload.active || 'ใช่', 'Created by ' + sess.userId, nowStr]);
+  }
+  appendAudit_(sess, 'SAVE_USER', 'USER', uid, { role, passwordChanged: Boolean(pin) });
+  return { ok: true, userId: uid, role };
+}
+
+/* ============================================================
+ * BOOTSTRAP & CONFIG
+ * ============================================================ */
+function handleBootstrap_(sess) {
+  const cfg = getConfigMap_();
+  const wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+
+  const catRows = sheetToObjects_(wb1.getSheetByName('ราคาและประวัติ'));
+  const catalog = catRows.filter(r => String(r['เปิดใช้'] || '').trim() !== 'ไม่' && r['รหัสรายการ']).map(r => ({
+    id: String(r['รหัสรายการ']),
+    category: String(r['หมวด'] || 'air').toLowerCase(),
+    nameTh: String(r['ชื่อไทย'] || ''),
+    nameEn: String(r['ชื่ออังกฤษ'] || ''),
+    nameZh: String(r['ชื่อจีน'] || ''),
+    price: Number(r['ราคา THB'] || 0),
+    unit: String(r['หน่วย'] || 'ชิ้น'),
+    pricingMode: String(r['วิธีคิด'] || 'fixed'),
+    stockSku: String(r['รหัสสต็อก (Consum)'] || '').trim()
+  }));
+
+  const pkgRows = sheetToObjects_(wb1.getSheetByName('แพ็กเกจและประวัติ'));
+  const packages = pkgRows.filter(r => r['รหัสแพ็กเกจ']).map(r => ({
+    id: String(r['รหัสแพ็กเกจ']),
+    category: String(r['หมวด'] || 'air').toLowerCase(),
+    name: String(r['รายการมาตรฐาน'] || ''),
+    includedQty: Number(r['จำนวนที่รวม'] || 0),
+    unit: String(r['หน่วย'] || '')
+  }));
+
+  const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
+  let users = [];
+  if (normalizeUserRole_(sess.userId, sess.role) !== 'TECHNICIAN') {
+    users = sheetToObjects_(wb3.getSheetByName('Users_Auth')).filter(u => u.User_ID).map(u => ({
+      userId: String(u.User_ID),
+      fullName: String(u.Full_Name || ''),
+      role: normalizeUserRole_(u.User_ID, u.Role),
+      defaultPlate: String(u.Default_Plate || ''),
+      active: String(u.Active || 'ใช่')
+    }));
+  }
+
+  return {
+    ok: true,
+    company: {
+      nameTh: cfg.COMPANY_NAME_TH || '',
+      nameEn: cfg.COMPANY_NAME_EN || '',
+      taxId: String(cfg.COMPANY_TAX_ID || '0105568165636').replace(/^'/, ''),
+      branch: cfg.COMPANY_BRANCH || 'สำนักงานใหญ่',
+      address: cfg.COMPANY_ADDRESS || '',
+      phone: cfg.COMPANY_PHONE || '-',
+      site: cfg.SITE_NAME || 'Bangna 邦纳',
+      bankName: cfg.BANK_NAME || '',
+      bankAccountNo: cfg.BANK_ACCOUNT_NO || '',
+      bankAccountName: cfg.BANK_ACCOUNT_NAME || '',
+      vatRate: Number(cfg.DEFAULT_VAT_RATE || 7),
+      orderPrefix: cfg.ORDER_PREFIX || 'ASTH',
+      orderLength: Number(cfg.ORDER_LENGTH || 18),
+      managerDriveEmail: cfg.MANAGER_DRIVE_EMAIL || DEFAULT_MANAGER_EMAIL,
+      taxInvoiceSheetId: cfg.TAX_INVOICE_SHEET_ID || '',
+      taxInvoiceSheetUrl: cfg.TAX_INVOICE_SHEET_URL || (cfg.TAX_INVOICE_SHEET_ID ? 'https://docs.google.com/spreadsheets/d/' + cfg.TAX_INVOICE_SHEET_ID + '/edit' : '')
+    },
+    catalog,
+    packages,
+    vehicles,
+    users
+  };
+}
+
+function handleUpdateCompanyConfig_(sess, payload) {
+  Object.keys(payload || {}).forEach(k => setConfigKey_(k, payload[k]));
+  appendAudit_(sess, 'UPDATE_CONFIG', 'CONFIG', 'Company_Config', { keys: Object.keys(payload || {}) });
+  return { ok: true };
+}
+
+/* ============================================================
+ * LOCK-FREE PER-FILE MEDIA UPLOAD TO MANAGER GOOGLE DRIVE
+ * Structure: PCT_Technician_Files / YYYY-MM / DD-MM-YYYY / SO_<order>
+ * ============================================================ */
+function getOrCreateJobFolder_(soNumber, serviceDate, existingFolderId) {
+  if (existingFolderId) {
+    try { return DriveApp.getFolderById(existingFolderId); } catch (e) {}
+  }
+  const cfg = getConfigMap_();
+  const rootId = cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID;
+  const root = DriveApp.getFolderById(rootId);
+  const d = String(serviceDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')).slice(0, 10);
+  const parts = d.split('-');
+  const ymName = parts.length === 3 ? (parts[0] + '-' + parts[1]) : Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM');
+  const dmyName = parts.length === 3 ? (parts[2] + '-' + parts[1] + '-' + parts[0]) : Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd-MM-yyyy');
+
+  const ymFolder = getOrCreateSubFolder_(root, ymName);
+  const dayFolder = getOrCreateSubFolder_(ymFolder, dmyName);
+  return getOrCreateSubFolder_(dayFolder, 'SO_' + String(soNumber || 'DRAFT').replace(/[^\w-]/g, ''));
+}
+
+function handleUploadJobMedia_(sess, payload) {
+  const dataUrl = String(payload.dataUrl || '');
+  const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return { ok: false, error: 'Invalid base64 dataUrl' };
+  const mime = m[1];
+  const bytes = Utilities.base64Decode(m[2]);
+  const folder = getOrCreateJobFolder_(payload.soNumber, payload.serviceDate, payload.folderId);
+  const fileName = String(payload.fileName || ((payload.tag || 'MEDIA') + '.jpg'));
+  const blob = Utilities.newBlob(bytes, mime, fileName);
+  const file = folder.createFile(blob);
+  return {
+    ok: true,
+    fileId: file.getId(),
+    url: file.getUrl(),
+    folderId: folder.getId(),
+    folderUrl: folder.getUrl()
+  };
+}
+
+/* ============================================================
+ * ORDER VALIDATION, PRE-SAVE DRAFT, PRIVATE FEEDBACK & SUBMIT JOB
+ * ============================================================ */
+function validateOrderServer_(rawSo) {
+  const cfg = getConfigMap_();
+  const prefixes = String(cfg.ORDER_PREFIX || 'ASTH').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  const len = Number(cfg.ORDER_LENGTH || 18);
+  const clean = String(rawSo || '').replace(/\s+/g, '').toUpperCase();
+  const matched = prefixes.find(p => clean.startsWith(p));
+  if (!matched || clean.length !== len || !/^\d+$/.test(clean.slice(matched.length))) {
+    throw new Error('INVALID_ORDER: เลข Order ต้องขึ้นต้นด้วย ' + prefixes.join('/') + ' และครบ ' + len + ' หลักเท่านั้น');
+  }
+  return clean;
+}
+
+function handleSavePreInstallDraft_(sess, payload) {
+  const so = validateOrderServer_(payload.soNumber);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const shF = wb3.getSheetByName('Digital_Forms');
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL']);
+
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  const jobId = payload.jobId || nextSeq_('SEQ_JOB', 'JOB');
+  const rows = shH.getDataRange().getValues();
+  let existingRow = -1;
+  for (let r = 1; r < rows.length; r++) {
+    if (String(rows[r][0]) === jobId || (String(rows[r][1]) === so && String(rows[r][23]) === 'PRE_INSTALL')) {
+      existingRow = r + 1; break;
+    }
+  }
+
+  const hdrH = rows[0];
+  const rowObj = {
+    Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayIso_(), Site: 'Bangna 邦纳',
+    Category: payload.category || 'air', Tech_ID: sess.userId, Tech_Name: sess.fullName,
+    Plate_No: payload.plateNo || sess.defaultPlate || '', Customer_Name: payload.customerName || '',
+    Customer_Phone: payload.customerPhone || '', Drive_Folder_URL: payload.driveFolderUrl || '',
+    Review_Status: 'PRE_INSTALL', Created_At: nowIso
+  };
+  if (existingRow > 0) writeRowByHeader_(shH, existingRow, hdrH, rowObj);
+  else appendByHeader_(shH, hdrH, rowObj);
+
+  const photos = payload.riskWaiverImageUrl ? [{ tag: 'RISK_WAIVER_IMG', label: 'Risk Waiver', url: payload.riskWaiverImageUrl }] : [];
+  appendByHeader_(shF, shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0], {
+    Job_ID: jobId, SO_Number: so,
+    Risk_Waiver_Enabled: payload.riskWaiverEnabled ? 'ใช่' : 'ไม่',
+    Risk_Waiver_JSON: JSON.stringify(payload.riskWaiverData || {}),
+    Risk_Waiver_Sig_URL: payload.riskWaiverSigUrl || '',
+    Photos_JSON: JSON.stringify(photos),
+    Drive_Folder_URL: payload.driveFolderUrl || '',
+    Submitted_At: nowIso,
+    Custom_Risk_Note: payload.customRiskNote || ''
+  });
+
+  return { ok: true, jobId, soNumber: so, status: 'PRE_INSTALL' };
+}
+
+function handleGetMyDrafts_(sess, payload) {
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Review_Status === 'PRE_INSTALL');
+  const forms = sheetToObjects_(wb3.getSheetByName('Digital_Forms'));
+  const formMap = {};
+  forms.forEach(f => { formMap[f.Job_ID] = f; });
+  const plate = payload.plate || '';
+  const filtered = jobs.filter(j => !plate || j.Plate_No === plate || normalizeUserRole_(sess.userId, sess.role) !== 'TECHNICIAN');
+  return {
+    ok: true,
+    drafts: filtered.map(j => Object.assign({}, j, { Custom_Risk_Note: (formMap[j.Job_ID] && formMap[j.Job_ID].Custom_Risk_Note) || '' }))
+  };
+}
+
+function handleSubmitPrivateFeedback_(payload, source) {
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  let sh = wb3.getSheetByName('Private_Feedback');
+  if (!sh) {
+    sh = wb3.insertSheet('Private_Feedback');
+    sh.appendRow(['Feedback_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category', 'Lang', 'Answers_JSON', 'Private_Note', 'Signature_URL', 'Source', 'Submitted_At']);
+  }
+  const fbId = 'FB-' + Date.now().toString(36).toUpperCase();
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  let sigUrl = '';
+  if (payload.signatureDataUrl && String(payload.signatureDataUrl).startsWith('data:')) {
+    try {
+      const up = handleUploadJobMedia_({}, {
+        soNumber: payload.soNumber || 'SURVEY',
+        serviceDate: payload.serviceDate || todayIso_(),
+        tag: 'SURVEY_SIG', fileName: 'SURVEY_SIG_' + fbId + '.png',
+        dataUrl: payload.signatureDataUrl
+      });
+      if (up.ok) sigUrl = up.url;
+    } catch (e) {}
+  }
+  sh.appendRow([
+    fbId, String(payload.soNumber || ''), payload.serviceDate || todayIso_(), payload.plateNo || '',
+    payload.category || 'air', payload.lang || 'th', JSON.stringify(payload.answers || {}),
+    String(payload.privateNote || ''), sigUrl, source || 'DEVICE_LOCKED', nowIso
+  ]);
+  return { ok: true, feedbackId: fbId };
+}
+
+function handleSubmitJob_(sess, payload) {
+  const so = validateOrderServer_(payload.soNumber);
+  const wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+
+  const catMap = {};
+  sheetToObjects_(wb1.getSheetByName('ราคาและประวัติ')).forEach(r => { if (r['รหัสรายการ']) catMap[String(r['รหัสรายการ'])] = r; });
+
+  const whCostMap = buildVanUnitCostMap_(wb2);
+  const items = (payload.items || []).map((sel, i) => {
+    const isCustom = sel.isCustom || sel.itemId === 'CUSTOM';
+    const c = isCustom ? null : catMap[String(sel.itemId)];
+    const qty = Number(sel.qty || 0);
+    const unitPrice = isCustom ? Number(sel.customUnitPrice || 0) : (c && String(c['วิธีคิด']) === 'accessory50' ? round2_(Number(sel.accessoryBasePrice || 0) * 0.5) : Number((c && c['ราคา THB']) || 0));
+    const sku = isCustom ? '' : String((c && c['รหัสสต็อก (Consum)']) || '').trim();
+    const unitCost = sku ? (whCostMap[sku] || 0) : 0;
+    return {
+      lineNo: i + 1, itemId: isCustom ? 'CUSTOM' : String(sel.itemId),
+      stockSku: sku,
+      name: isCustom ? String(sel.customName || 'Custom') : String((c && c['ชื่อไทย']) || sel.itemId),
+      qty, unit: isCustom ? String(sel.customUnit || 'ชิ้น') : String((c && c['หน่วย']) || 'ชิ้น'),
+      unitPrice, lineTotal: round2_(qty * unitPrice),
+      unitCostSnapshot: unitCost, lineCost: round2_(qty * unitCost)
+    };
+  }).filter(x => x.qty > 0);
+
+  const subtotal = round2_(items.reduce((s, it) => s + it.lineTotal, 0));
+  const discount = round2_(Math.min(subtotal, Math.max(0, Number(payload.extraDiscount || 0))));
+  const beforeVat = round2_(subtotal - discount);
+  const vatRate = Number(getConfigMap_().DEFAULT_VAT_RATE || 7);
+  const vatAmt = round2_(beforeVat * (vatRate / 100));
+  const grandTotal = round2_(beforeVat + vatAmt);
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  const editCode = String(Math.floor(100000 + Math.random() * 900000));
+
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const hdrH = shH.getRange(1, 1, 1, shH.getLastColumn()).getValues()[0];
+  const jobId = payload.preSavedJobId || nextSeq_('SEQ_JOB', 'JOB');
+
+  // Remove old PRE_INSTALL row if upgrading
+  const hData = shH.getDataRange().getValues();
+  let upgradeRow = -1;
+  for (let r = 1; r < hData.length; r++) {
+    if (String(hData[r][0]) === jobId && String(hData[r][23]) === 'PRE_INSTALL') { upgradeRow = r + 1; break; }
+  }
+
+  const headObj = {
+    Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayIso_(), Site: 'Bangna 邦纳',
+    Category: payload.category || 'air', Tech_ID: sess.userId, Tech_Name: sess.fullName,
+    Plate_No: payload.plateNo || sess.defaultPlate || '', Customer_Name: payload.customerName || '',
+    Customer_Phone: payload.customerPhone || '', Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
+    Customer_Branch: payload.customerBranch || '', Customer_Address: payload.customerAddress || '',
+    Subtotal: subtotal, Discount_Amount: discount, Discount_Note: payload.discountNote || '',
+    Before_VAT: beforeVat, VAT_Rate: vatRate, VAT_Amount: vatAmt, Grand_Total: grandTotal,
+    Payment_Method: payload.paymentMethod || 'TRANSFER',
+    Slip_Drive_URL: payload.slipDriveUrl || '', Drive_Folder_URL: payload.driveFolderUrl || '',
+    Review_Status: 'PENDING_REVIEW', Created_At: nowIso, Edit_Code: editCode
+  };
+  if (upgradeRow > 0) writeRowByHeader_(shH, upgradeRow, hdrH, headObj);
+  else appendByHeader_(shH, hdrH, headObj);
+
+  const shI = wb3.getSheetByName('Job_Items');
+  ensureHeaders_(shI, ['Unit_Cost_Snapshot', 'Line_Cost']);
+  const hdrI = shI.getRange(1, 1, 1, shI.getLastColumn()).getValues()[0];
+  items.forEach(it => {
+    const deducted = Boolean(it.stockSku);
+    appendByHeader_(shI, hdrI, {
+      Line_ID: jobId + '-' + String(it.lineNo).padStart(2, '0'),
+      Job_ID: jobId, SO_Number: so, Plate_No: headObj.Plate_No, Category: headObj.Category,
+      Item_ID: it.itemId, Stock_SKU: it.stockSku, Item_Name: it.name, Qty: it.qty, Unit: it.unit,
+      Locked_Unit_Price: it.unitPrice, Line_Discount: 0, Line_Total: it.lineTotal,
+      Track_Stock: deducted ? 'ใช่' : 'ไม่', Stock_Deducted: deducted ? 'TRUE' : 'FALSE',
+      Created_At: nowIso, Unit_Cost_Snapshot: it.unitCostSnapshot, Line_Cost: it.lineCost
+    });
+    if (deducted) {
+      adjustVanBalance_(wb2, headObj.Plate_No, it.stockSku, 'Total_Job_Used', it.qty, -it.qty, 'JOB_USE', jobId, sess.userId, it.unitCostSnapshot, 'Order ' + so);
+    }
+  });
+
+  const shF = wb3.getSheetByName('Digital_Forms');
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL']);
+  const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
+  appendByHeader_(shF, hdrF, {
+    Job_ID: jobId, SO_Number: so,
+    Statement_Sig_Cust_URL: payload.sigCustUrl || '',
+    Statement_Sig_Tech_URL: payload.sigTechUrl || '',
+    Risk_Waiver_Enabled: payload.riskWaiverEnabled ? 'ใช่' : 'ไม่',
+    Risk_Waiver_JSON: JSON.stringify(payload.riskWaiverData || {}),
+    Risk_Waiver_Sig_URL: payload.sigWaiverUrl || '',
+    Checklist_JSON: JSON.stringify(payload.checklistData || {}),
+    Checklist_Passed: payload.checklistPassed ? 'ใช่' : 'ไม่',
+    Survey_Category: payload.surveyCategory || headObj.Category,
+    Survey_JSON: '{}', // Kept private in Private_Feedback tab!
+    Photos_JSON: JSON.stringify(payload.uploadedPhotos || []),
+    Drive_Folder_URL: payload.driveFolderUrl || '',
+    Submitted_At: nowIso,
+    Custom_Risk_Note: payload.customRiskNote || '',
+    Survey_Photo_URL: payload.surveyPhotoUrl || ''
+  });
+
+  return { ok: true, jobId, soNumber: so, grandTotal };
+}
+
+function handleGetMyJobs_(sess, payload) {
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const isAdm = normalizeUserRole_(sess.userId, sess.role) !== 'TECHNICIAN';
+  let jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
+  if (payload.status) jobs = jobs.filter(j => j.Review_Status === payload.status);
+  if (payload.plate) jobs = jobs.filter(j => j.Plate_No === payload.plate);
+  if (!isAdm && !payload.plate) jobs = jobs.filter(j => j.Tech_ID === sess.userId);
+
+  const itemsAll = sheetToObjects_(wb3.getSheetByName('Job_Items'));
+  const formsAll = sheetToObjects_(wb3.getSheetByName('Digital_Forms'));
+  const itemsByJob = {};
+  itemsAll.forEach(it => { (itemsByJob[it.Job_ID] = itemsByJob[it.Job_ID] || []).push(it); });
+  const formByJob = {};
+  formsAll.forEach(f => { formByJob[f.Job_ID] = f; });
+
+  // ONLY load Private_Feedback for ADMIN / MANAGER (NEVER expose to TECHNICIAN!)
+  const fbBySo = {};
+  if (isAdm) {
+    const shFb = wb3.getSheetByName('Private_Feedback');
+    if (shFb) {
+      sheetToObjects_(shFb).forEach(fb => {
+        if (fb.SO_Number) fbBySo[String(fb.SO_Number).trim()] = fb.Private_Note || '';
+      });
+    }
+  }
+
+  jobs.reverse();
+  return {
+    ok: true,
+    jobs: jobs.slice(0, 250).map(j => {
+      const out = Object.assign({}, j, {
+        items: itemsByJob[j.Job_ID] || [],
+        forms: formByJob[j.Job_ID] || {}
+      });
+      if (isAdm) out.privateFeedback = fbBySo[String(j.SO_Number).trim()] || '';
+      else delete out.Edit_Code; // Keep edit code hidden from technician
+      return out;
+    })
+  };
+}
+
+function handleRestoreVoidJob_(sess, payload) {
+  const jobId = String(payload.jobId || '');
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const data = shH.getDataRange().getValues();
+  const hdr = data[0];
+  const iStatus = hdr.indexOf('Review_Status');
+  const iPlate = hdr.indexOf('Plate_No');
+  let rowIdx = -1, plate = '';
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === jobId) {
+      if (String(data[r][iStatus]) !== 'VOID') return { ok: false, error: 'เคสนี้ไม่ได้อยู่ในสถานะ VOID' };
+      rowIdx = r + 1; plate = String(data[r][iPlate]); break;
+    }
+  }
+  if (rowIdx < 0) return { ok: false, error: 'ไม่พบใบงาน ' + jobId };
+
+  shH.getRange(rowIdx, iStatus + 1).setValue('PENDING_REVIEW');
+  const whCostMap = buildVanUnitCostMap_(wb2);
+  sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === jobId && it.Stock_SKU).forEach(it => {
+    const q = Number(it.Qty || 0);
+    if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', q, -q, 'RESTORE_JOB', jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, 'Restored by ' + sess.userId);
+  });
+  appendAudit_(sess, 'RESTORE_JOB', 'JOB', jobId, { plate });
+  return { ok: true, jobId };
+}
+
+function handleAdminCreateJob_(sess, payload) {
+  return handleSubmitJob_(sess, payload);
+}
+
+/* ============================================================
+ * WB5 SEPARATE TAX INVOICES & RECEIPTS
+ * ============================================================ */
+function getTaxInvoiceSheet_() {
+  const cfg = getConfigMap_();
+  if (cfg.TAX_INVOICE_SHEET_ID) {
+    try { return SpreadsheetApp.openById(cfg.TAX_INVOICE_SHEET_ID).getSheetByName('Documents_INV_RE'); } catch (e) {}
+  }
+  return SpreadsheetApp.openById(WB_IDS.JOBS).getSheetByName('Documents_INV_RE');
+}
+
+function handleGetDocuments_() {
+  const sh = getTaxInvoiceSheet_();
+  const docs = sheetToObjects_(sh).filter(d => d.Doc_No).reverse();
+  return { ok: true, documents: docs.slice(0, 300) };
+}
+
+function handleIssueDocument_(sess, payload) {
+  const sh = getTaxInvoiceSheet_();
+  const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const isRe = payload.docType === 'RECEIPT';
+  const docNo = nextSeq_(isRe ? 'SEQ_RE' : 'SEQ_INV', isRe ? 'RE' : 'INV');
+  const items = payload.items || [];
+  const sub = round2_(items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0));
+  const disc = round2_(Number(payload.discountAmount || 0));
+  const beforeVat = round2_(sub - disc);
+  const vatRate = Number(payload.vatRate || 7);
+  const vatAmt = round2_(beforeVat * (vatRate / 100));
+  const grand = round2_(beforeVat + vatAmt);
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+
+  const doc = {
+    Doc_No: docNo, Doc_Type: payload.docType || 'TAX_INVOICE', Doc_Date: payload.docDate || todayIso_(),
+    Source_Job_ID: payload.sourceJobId || '', SO_Number: payload.soNumber || '',
+    Customer_Name: payload.customerName || '', Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
+    Branch_Code: payload.branchCode || 'สำนักงานใหญ่', Customer_Address: payload.customerAddress || '',
+    Customer_Phone: payload.customerPhone || '', Items_JSON: JSON.stringify(items),
+    Subtotal: sub, Discount_Amount: disc, Before_VAT: beforeVat, VAT_Rate: vatRate, VAT_Amount: vatAmt, Grand_Total: grand,
+    Payment_Status: 'ACTIVE', Payment_Method: payload.paymentMethod || 'TRANSFER', Issued_By: sess.userId, Issued_At: nowIso
+  };
+  appendByHeader_(sh, hdr, doc);
+
+  if (payload.sourceJobId) {
+    const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+    const shH = wb3.getSheetByName('Jobs_Header');
+    const hData = shH.getDataRange().getValues();
+    const hHdr = hData[0];
+    for (let r = 1; r < hData.length; r++) {
+      if (String(hData[r][0]) === payload.sourceJobId) {
+        shH.getRange(r + 1, hHdr.indexOf('Review_Status') + 1).setValue('INVOICED');
+        shH.getRange(r + 1, hHdr.indexOf('Linked_Doc_No') + 1).setValue(docNo);
+        break;
+      }
+    }
+  }
+  return { ok: true, doc };
+}
+
+function handleVoidDocument_(sess, payload) {
+  const sh = getTaxInvoiceSheet_();
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.docNo) {
+      sh.getRange(r + 1, hdr.indexOf('Payment_Status') + 1).setValue('VOID');
+      sh.getRange(r + 1, hdr.indexOf('Void_Reason') + 1).setValue(payload.reason || '');
+      sh.getRange(r + 1, hdr.indexOf('Voided_By') + 1).setValue(sess.userId);
+      sh.getRange(r + 1, hdr.indexOf('Voided_At') + 1).setValue(new Date().toISOString());
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Document not found' };
+}
+
+/* ============================================================
+ * CREATE NEW SKU IN CENTRAL WAREHOUSE (Admin #2)
+ * ============================================================ */
+function handleCreateWarehouseSku_(sess, payload) {
+  const sku = String(payload.sku || '').trim().toUpperCase();
+  const nameTh = String(payload.nameTh || '').trim();
+  if (!sku || !nameTh) return { ok: false, error: 'SKU และชื่อสินค้าไทยห้ามว่าง' };
+
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const shWh = wb2.getSheetByName('Warehouse_Stock');
+  ensureHeaders_(shWh, ['Item_Name_EN', 'WH_Unit_Cost', 'Van_Unit_Cost']);
+  const whRows = sheetToObjects_(shWh);
+  if (whRows.some(w => String(w.Stock_SKU || '').trim().toUpperCase() === sku)) {
+    return { ok: false, error: 'รหัส SKU ' + sku + ' มีอยู่ในคลังแล้ว' };
+  }
+
+  const conv = Math.max(0.001, Number(payload.conversionFactor || 1));
+  const whCost = Number(payload.whUnitCost || 0);
+  const vanCost = round2_(whCost / conv);
+  const openQty = Number(payload.openingQty || 0);
+  const minQty = Number(payload.minReorderQty || 10);
+  const cap = Number(payload.defaultMaxCap || 10);
+  const vanUnit = payload.vanUnit || payload.unit || 'ชิ้น';
+  const nowStr = todayIso_();
+
+  const whHdr = shWh.getRange(1, 1, 1, shWh.getLastColumn()).getValues()[0];
+  appendByHeader_(shWh, whHdr, {
+    Stock_SKU: sku, Item_Name_TH: nameTh, Item_Name_EN: payload.nameEn || '', Item_Name_ZH: payload.nameZh || '',
+    Unit: payload.unit || 'ชิ้น', Conversion_Factor: conv, Van_Unit: vanUnit,
+    WH_On_Hand: openQty, Min_Reorder_Qty: minQty, Status: openQty <= minQty ? 'ใกล้หมด' : 'ปกติ',
+    Last_Updated: nowStr, WH_Unit_Cost: whCost, Van_Unit_Cost: vanCost
+  });
+
+  // Add to every active vehicle in Vehicle_Cap_Config & Vehicle_Stock_Balance
+  const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
+  const shCap = wb2.getSheetByName('Vehicle_Cap_Config');
+  const shBal = wb2.getSheetByName('Vehicle_Stock_Balance');
+  vehicles.forEach(v => {
+    shCap.appendRow([v.Plate_No, sku, nameTh, vanUnit, 0, cap, nowStr, sess.userId]);
+    shBal.appendRow([v.Plate_No, sku, nameTh, vanUnit, 0, 0, 0, 0, 0, 0, cap, cap, 'ปกติ']);
+  });
+
+  if (openQty > 0) {
+    appendLedger_(wb2, 'WH-BANGNA', sku, nameTh, payload.unit || 'ชิ้น', 'NEW_SKU_OPEN', openQty, 'NEW-' + sku, sess.userId, whCost, 'สร้าง SKU ใหม่');
+  }
+
+  // Optionally link to WB1 Master Catalog for customer pricing
+  if (payload.linkToCatalog) {
+    const wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+    const shCat = wb1.getSheetByName('ราคาและประวัติ');
+    const itemId = (payload.catalogCategory || 'air') + '-' + sku.toLowerCase();
+    shCat.appendRow([
+      itemId, '2.0', nowStr, 'เผยแพร่', 'ใช่', payload.catalogCategory || 'air',
+      nameTh, payload.nameEn || nameTh, payload.nameZh || nameTh,
+      Number(payload.sellingPrice || 0), vanUnit, 'fixed', 'exclusive', 'Admin Created', '', '',
+      'Created via Admin v2', sess.userId, 'New SKU', nowStr, sku, 'ใช่', cap, minQty
+    ]);
+  }
+
+  appendAudit_(sess, 'CREATE_SKU', 'SKU', sku, { nameTh, whCost, vanCost, linkToCatalog: Boolean(payload.linkToCatalog) });
+  return { ok: true, sku, vanCost };
+}
+
+/* ============================================================
+ * MANAGER GOOGLE DRIVE HEALTH & APPROVED-ONLY END-OF-DAY WIPE (Admin #5)
+ * ============================================================ */
+function handleGetDriveHealth_() {
+  const cfg = getConfigMap_();
+  const rootId = cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID;
+  const folder = DriveApp.getFolderById(rootId);
+  let ownerEmail = '';
+  try { ownerEmail = folder.getOwner() ? folder.getOwner().getEmail() : Session.getEffectiveUser().getEmail(); } catch (e) { ownerEmail = Session.getEffectiveUser().getEmail(); }
+  return {
+    ok: true,
+    folderId: folder.getId(),
+    folderName: folder.getName(),
+    folderUrl: folder.getUrl(),
+    ownerEmail: ownerEmail,
+    expectedManagerEmail: cfg.MANAGER_DRIVE_EMAIL || DEFAULT_MANAGER_EMAIL
+  };
+}
+
+function handleListDriveMediaDates_() {
+  const cfg = getConfigMap_();
+  const root = DriveApp.getFolderById(cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID);
+  const dates = [];
+  const ymIter = root.getFolders();
+  while (ymIter.hasNext()) {
+    const ymF = ymIter.next();
+    const dayIter = ymF.getFolders();
+    while (dayIter.hasNext()) {
+      const dayF = dayIter.next();
+      let fileCount = 0, videoCount = 0, totalBytes = 0;
+      const soIter = dayF.getFolders();
+      while (soIter.hasNext()) {
+        const fi = soIter.next().getFiles();
+        while (fi.hasNext()) {
+          const f = fi.next();
+          fileCount++;
+          if (String(f.getMimeType()).indexOf('video/') === 0) videoCount++;
+          totalBytes += f.getSize();
+        }
+      }
+      if (fileCount > 0) {
+        dates.push({ folderId: dayF.getId(), dateLabel: dayF.getName(), fileCount, videoCount, sizeMB: round2_(totalBytes / (1024 * 1024)) });
+      }
+    }
+  }
+  dates.sort((a, b) => String(b.dateLabel).localeCompare(String(a.dateLabel)));
+  return { ok: true, dates };
+}
+
+function handleCleanupApprovedDailyMedia_(sess, payload) {
+  const rawDate = String(payload.date || todayIso_()).trim();
+  const dmyTarget = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? (rawDate.slice(8, 10) + '-' + rawDate.slice(5, 7) + '-' + rawDate.slice(0, 4)) : rawDate;
+  const isoTarget = /^\d{2}-\d{2}-\d{4}$/.test(rawDate) ? (rawDate.slice(6, 10) + '-' + rawDate.slice(3, 5) + '-' + rawDate.slice(0, 2)) : rawDate;
+
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header'));
+  const approvedSet = {};
+  let skippedPending = 0;
+  jobs.forEach(j => {
+    const jd = String(j.Service_Date || '').slice(0, 10);
+    if (jd === isoTarget || jd === dmyTarget) {
+      if (j.Review_Status === 'APPROVED' || j.Review_Status === 'INVOICED') {
+        approvedSet['SO_' + String(j.SO_Number).replace(/[^\w-]/g, '')] = true;
+      } else if (j.Review_Status === 'PENDING_REVIEW') {
+        skippedPending++;
+      }
+    }
+  });
+
+  const cfg = getConfigMap_();
+  const root = DriveApp.getFolderById(cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID);
+  let deletedJobs = 0, deletedFiles = 0, freedBytes = 0;
+  const ymIter = root.getFolders();
+  while (ymIter.hasNext()) {
+    const dayIter = ymIter.next().getFoldersByName(dmyTarget);
+    while (dayIter.hasNext()) {
+      const dayF = dayIter.next();
+      const soIter = dayF.getFolders();
+      while (soIter.hasNext()) {
+        const soF = soIter.next();
+        if (!approvedSet[soF.getName()]) continue;
+        const fi = soF.getFiles();
+        let touched = false;
+        while (fi.hasNext()) {
+          const f = fi.next();
+          freedBytes += f.getSize();
+          f.setTrashed(true);
+          deletedFiles++;
+          touched = true;
+        }
+        if (touched) deletedJobs++;
+      }
+    }
+  }
+  appendAudit_(sess, 'WIPE_APPROVED_MEDIA', 'DRIVE', dmyTarget, { deletedJobs, deletedFiles, skippedPending });
+  return { ok: true, deletedJobs, deletedFiles, freedMB: round2_(freedBytes / (1024 * 1024)), skippedPending };
+}
+
+/* ============================================================
+ * TEAM / VEHICLE COST & SPARE PARTS ANALYTICS (Admin #6)
+ * 100% Automatic: Actual Qty Used * (WH_Unit_Cost / Conversion_Factor)
+ * ============================================================ */
+function handleGetCostAnalytics_(payload) {
+  const mode = String(payload.mode || 'MONTH');
+  const periodA = String(payload.periodA || todayIso_().slice(0, 7));
+  const periodB = String(payload.periodB || '');
+
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const wh = sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU);
+  const vanCostMap = buildVanUnitCostMap_(wb2);
+
+  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID && j.Review_Status !== 'VOID' && j.Review_Status !== 'PRE_INSTALL');
+  const jobMap = {};
+  jobs.forEach(j => { jobMap[j.Job_ID] = j; });
+  const items = sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Stock_SKU && jobMap[it.Job_ID]);
+
+  function inPeriod(dateVal, p) {
+    const d = normalizeDateStr_(dateVal);
+    if (!p) return true;
+    if (/^\d{4}-\d{2}$/.test(p)) return d.indexOf(p) === 0;
+    const qm = p.match(/^(\d{4})-Q([1-4])$/);
+    if (qm) {
+      const m = Number(d.slice(5, 7));
+      const q = Number(qm[2]);
+      return d.indexOf(qm[1]) === 0 && m >= (q - 1) * 3 + 1 && m <= q * 3;
+    }
+    return true;
+  }
+
+  function calcPeriod(p) {
+    const veh = {}, parts = {};
+    wh.forEach(w => { parts[w.Stock_SKU] = { sku: w.Stock_SKU, name: w.Item_Name_TH, unit: w.Van_Unit || w.Unit, qty: 0, totalCost: 0 }; });
+    let totalCost = 0, totalQty = 0;
+    const jobCounted = {};
+    jobs.filter(j => inPeriod(j.Service_Date, p)).forEach(j => {
+      jobCounted[j.Job_ID] = true;
+      const pl = j.Plate_No || 'UNKNOWN';
+      if (!veh[pl]) veh[pl] = { plate: pl, jobs: 0, qty: 0, totalCost: 0 };
+      veh[pl].jobs++;
+    });
+    items.forEach(it => {
+      if (!jobCounted[it.Job_ID]) return;
+      const j = jobMap[it.Job_ID];
+      const pl = j.Plate_No || 'UNKNOWN';
+      const sku = String(it.Stock_SKU).trim();
+      const q = Number(it.Qty || 0);
+      const uCost = Number(it.Unit_Cost_Snapshot || vanCostMap[sku] || 0);
+      const lineC = round2_(Number(it.Line_Cost || (q * uCost)));
+      if (!veh[pl]) veh[pl] = { plate: pl, jobs: 0, qty: 0, totalCost: 0 };
+      veh[pl].qty = round2_(veh[pl].qty + q);
+      veh[pl].totalCost = round2_(veh[pl].totalCost + lineC);
+      totalQty = round2_(totalQty + q);
+      totalCost = round2_(totalCost + lineC);
+      if (!parts[sku]) parts[sku] = { sku, name: it.Item_Name || sku, unit: it.Unit || '', qty: 0, totalCost: 0 };
+      parts[sku].qty = round2_(parts[sku].qty + q);
+      parts[sku].totalCost = round2_(parts[sku].totalCost + lineC);
+    });
+    return { veh, parts: Object.keys(parts).map(k => parts[k]), totalCost, totalJobs: Object.keys(jobCounted).length, totalQty };
+  }
+
+  const a = calcPeriod(periodA);
+  const b = periodB ? calcPeriod(periodB) : null;
+  const vehicles = Object.keys(a.veh).map(pl => {
+    const v = a.veh[pl];
+    const prev = b && b.veh[pl] ? b.veh[pl].totalCost : null;
+    const diff = prev != null ? round2_(v.totalCost - prev) : null;
+    const pct = (prev && prev > 0) ? round2_((diff / prev) * 100) : null;
+    return { plate: pl, jobs: v.jobs, qty: v.qty, totalCost: v.totalCost, avgPerJob: v.jobs ? round2_(v.totalCost / v.jobs) : 0, prevCost: prev, diff, pct };
+  }).sort((x, y) => y.totalCost - x.totalCost);
+
+  const topParts = a.parts.slice().sort((x, y) => y.qty - x.qty || y.totalCost - x.totalCost).slice(0, 15);
+  const leastParts = a.parts.slice().sort((x, y) => x.qty - y.qty || x.totalCost - y.totalCost).slice(0, 15);
+
+  return {
+    ok: true,
+    periodLabel: periodB ? (periodA + ' vs ' + periodB) : periodA,
+    summary: {
+      totalCost: a.totalCost, prevTotalCost: b ? b.totalCost : null,
+      totalJobs: a.totalJobs, totalQty: a.totalQty,
+      avgPerVehicle: vehicles.length ? round2_(a.totalCost / vehicles.length) : 0,
+      topPart: topParts[0] || null
+    },
+    vehicles, topParts, leastParts
+  };
+}
+
+/* ============================================================
+ * KNOWLEDGE BASE (+ XIAOMI PRODUCT SPECS FROM WB4)
+ * ============================================================ */
+function handleGetKnowledgeBase_() {
+  const wb4 = SpreadsheetApp.openById(WB_IDS.KNOWLEDGE);
+  const prodMap = { 'Error_แอร์': 'ac', 'Error_เครื่องซักผ้า': 'washer', 'Error_ตู้เย็น': 'fridge', 'Error_ทีวี': 'tv', 'Error_เครื่องดูดฝุ่น': 'vacuum' };
+  const errors = [];
+  Object.keys(prodMap).forEach(tab => {
+    const sh = wb4.getSheetByName(tab);
+    if (!sh) return;
+    sheetToObjects_(sh).forEach(r => {
+      if (!r['รหัส Error']) return;
+      errors.push({
+        product: prodMap[tab], code: String(r['รหัส Error']), meaning: String(r['ความหมาย / อาการ'] || ''),
+        severity: String(r['ระดับความรุนแรง'] || 'standard'), rootCause: String(r['สาเหตุที่เป็นไปได้'] || ''),
+        steps: String(r['ขั้นตอนตรวจสอบและแก้ไข'] || ''), keywords: String(r['คำค้นหาเพิ่มเติม'] || '')
+      });
+    });
+  });
+
+  const qaMap = { 'ข้อมูล_QA_แอร์': 'ac', 'ข้อมูล_QA_เครื่องซักผ้า': 'washer', 'ข้อมูล_QA_ตู้เย็น': 'fridge' };
+  const articles = [];
+  Object.keys(qaMap).forEach(tab => {
+    const sh = wb4.getSheetByName(tab);
+    if (!sh) return;
+    sheetToObjects_(sh).forEach(r => {
+      if (!r['หัวข้อ / คำถาม']) return;
+      articles.push({ product: qaMap[tab], type: String(r['ประเภท'] || 'ข้อมูลทั่วไป'), title: String(r['หัวข้อ / คำถาม']), content: String(r['รายละเอียด / คำตอบ'] || '') });
+    });
+  });
+
+  const productSpecs = [];
+  const shSpecs = wb4.getSheetByName('Product_Specs');
+  if (shSpecs) {
+    sheetToObjects_(shSpecs).forEach(r => {
+      if (!r.Model_Code) return;
+      productSpecs.push({
+        id: r.Model_ID || r.Model_Code, category: String(r.Category || 'ac').toLowerCase(),
+        modelCode: r.Model_Code, nameTh: r.Name_TH, nameEn: r.Name_EN, nameZh: r.Name_ZH,
+        mainDims: r.Main_Dims, subDims: r.Sub_Dims, w: Number(r.W_mm || 0), d: Number(r.D_mm || 0), h: Number(r.H_mm || 0),
+        subW: Number(r.Sub_W_mm || 0), subD: Number(r.Sub_D_mm || 0), subH: Number(r.Sub_H_mm || 0),
+        vesa: r.VESA || '', weight: r.Weight || '', clearanceTh: r.Clearance_TH || '', clearanceEn: r.Clearance_EN || '',
+        clearanceZh: r.Clearance_ZH || '', imageUrl: r.Image_URL || '', refUrl: r.Ref_URL || 'https://www.mi.com/th/smart-home/', keywords: r.Keywords || ''
+      });
+    });
+  }
+  return { ok: true, errors, articles, productSpecs, updatedAt: new Date().toISOString() };
+}
+
+/* ============================================================
+ * INVENTORY, TRANSFERS, STOCK-IN, AUDIT & STANDARD ENDPOINTS
+ * ============================================================ */
+function handleGetMyVanStock_(payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const all = sheetToObjects_(wb2.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No === payload.plate);
+  return { ok: true, stock: all };
+}
+
+function handleGetInventoryMatrix_() {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  return {
+    ok: true,
+    warehouse: sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU),
+    vanBalances: sheetToObjects_(wb2.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No && r.Stock_SKU)
+  };
+}
+
+function handleStockInPO_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const shWh = wb2.getSheetByName('Warehouse_Stock');
+  ensureHeaders_(shWh, ['Item_Name_EN', 'WH_Unit_Cost', 'Van_Unit_Cost']);
+  const shPo = wb2.getSheetByName('Stock_In_PO');
+  const poNo = nextSeq_('SEQ_PO', 'PO');
+  const data = shWh.getDataRange().getValues();
+  const hdr = data[0];
+  const iSku = hdr.indexOf('Stock_SKU'), iQty = hdr.indexOf('WH_On_Hand'), iConv = hdr.indexOf('Conversion_Factor');
+  const iWhCost = hdr.indexOf('WH_Unit_Cost'), iVanCost = hdr.indexOf('Van_Unit_Cost'), iName = hdr.indexOf('Item_Name_TH'), iUnit = hdr.indexOf('Unit');
+
+  (payload.items || []).forEach(it => {
+    for (let r = 1; r < data.length; r++) {
+      if (String(data[r][iSku]).trim() === String(it.sku).trim()) {
+        const newQty = round2_(Number(data[r][iQty] || 0) + Number(it.qty || 0));
+        const conv = Math.max(0.001, Number(data[r][iConv] || 1));
+        shWh.getRange(r + 1, iQty + 1).setValue(newQty);
+        if (Number(it.unitCost) > 0) {
+          shWh.getRange(r + 1, iWhCost + 1).setValue(Number(it.unitCost));
+          shWh.getRange(r + 1, iVanCost + 1).setValue(round2_(Number(it.unitCost) / conv));
+        }
+        shPo.appendRow([poNo, payload.date || todayIso_(), payload.supplier || '', it.sku, data[r][iName], it.qty, data[r][iUnit], it.unitCost || 0, round2_(it.qty * (it.unitCost || 0)), '', sess.userId, new Date().toISOString()]);
+        appendLedger_(wb2, 'WH-BANGNA', it.sku, data[r][iName], data[r][iUnit], 'STOCK_IN_PO', it.qty, poNo, sess.userId, it.unitCost || 0, payload.supplier || '');
+        break;
+      }
+    }
+  });
+  return { ok: true, poNo };
+}
+
+function handleGetAdminDashboard_() {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
+  const ym = todayIso_().slice(0, 7);
+  const pendingReviewJobs = jobs.filter(j => j.Review_Status === 'PENDING_REVIEW').length;
+  const monthRevenue = round2_(jobs.filter(j => j.Review_Status !== 'VOID' && normalizeDateStr_(j.Service_Date).indexOf(ym) === 0).reduce((s, j) => s + Number(j.Grand_Total || 0), 0));
+  const tfs = sheetToObjects_(wb2.getSheetByName('Stock_Transfer_TF'));
+  const wh = sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU);
+  const lowStock = wh.filter(w => Number(w.WH_On_Hand || 0) <= Number(w.Min_Reorder_Qty || 0));
+  const docs = sheetToObjects_(getTaxInvoiceSheet_()).filter(d => d.Doc_No && d.Payment_Status !== 'VOID');
+
+  return {
+    ok: true,
+    kpis: { pendingReviewJobs, pendingTransfers: tfs.filter(t => t.Status === 'PENDING').length, monthRevenue, lowStockCount: lowStock.length, issuedDocsCount: docs.length },
+    recentJobs: jobs.slice(-10).reverse(),
+    lowStock: lowStock.slice(0, 12)
+  };
+}
+
+function handleReviewJob_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const data = shH.getDataRange().getValues();
+  const hdr = data[0];
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.jobId) {
+      const oldStatus = String(data[r][hdr.indexOf('Review_Status')]);
+      const plate = String(data[r][hdr.indexOf('Plate_No')]);
+      shH.getRange(r + 1, hdr.indexOf('Review_Status') + 1).setValue(payload.status);
+      shH.getRange(r + 1, hdr.indexOf('Reviewed_By') + 1).setValue(sess.userId);
+      shH.getRange(r + 1, hdr.indexOf('Reviewed_At') + 1).setValue(new Date().toISOString());
+      if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
+      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(payload.customerPhone);
+      if (payload.customerTaxId != null) shH.getRange(r + 1, hdr.indexOf('Customer_Tax_ID') + 1).setValue(payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '');
+      if (payload.customerBranch != null) shH.getRange(r + 1, hdr.indexOf('Customer_Branch') + 1).setValue(payload.customerBranch);
+      if (payload.customerAddress != null) shH.getRange(r + 1, hdr.indexOf('Customer_Address') + 1).setValue(payload.customerAddress);
+
+      if (payload.status === 'VOID' && oldStatus !== 'VOID') {
+        const whCostMap = buildVanUnitCostMap_(wb2);
+        sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === payload.jobId && it.Stock_SKU).forEach(it => {
+          const q = Number(it.Qty || 0);
+          if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', -q, q, 'VOID_RETURN', payload.jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, payload.reason || 'VOID');
+        });
+      }
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Job not found' };
+}
+
+function handleRegenerateEditCode_(sess, payload) {
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const sh = wb3.getSheetByName('Jobs_Header');
+  const data = sh.getDataRange().getValues();
+  const col = data[0].indexOf('Edit_Code') + 1;
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.jobId) { sh.getRange(r + 1, col).setValue(code); return { ok: true, editCode: code }; }
+  }
+  return { ok: false, error: 'Job not found' };
+}
+
+function handleVerifyAndEditJob_(sess, payload) {
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const data = shH.getDataRange().getValues();
+  const hdr = data[0];
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.jobId) {
+      if (String(data[r][hdr.indexOf('Edit_Code')]).trim() !== String(payload.editCode || '').trim()) {
+        return { ok: false, error: 'รหัสสุ่ม 6 หลักไม่ถูกต้อง' };
+      }
+      shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
+      if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
+      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(payload.customerPhone);
+      if (payload.discountNote != null) shH.getRange(r + 1, hdr.indexOf('Discount_Note') + 1).setValue(payload.discountNote);
+      appendAudit_(sess, 'EDIT_JOB', 'JOB', payload.jobId, { itemsCount: (payload.items || []).length });
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Job not found' };
+}
+
+function handleGetTransfers_(payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  let rows = sheetToObjects_(wb2.getSheetByName('Stock_Transfer_TF')).filter(t => t.TF_No);
+  if (payload.plate) rows = rows.filter(t => t.Plate_No === payload.plate);
+  return { ok: true, transfers: rows.reverse() };
+}
+
+function handleRequestTransfer_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const tfNo = nextSeq_('SEQ_TF', 'TF');
+  wb2.getSheetByName('Stock_Transfer_TF').appendRow([
+    tfNo, todayIso_(), payload.type || 'REQUEST', payload.plate, sess.userId, sess.fullName,
+    JSON.stringify(payload.items || []), (payload.items || []).length, 'PENDING', payload.note || '', '', '', '', ''
+  ]);
+  return { ok: true, tfNo };
+}
+
+function handleApproveTransfer_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const sh = wb2.getSheetByName('Stock_Transfer_TF');
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.tfNo) {
+      const st = payload.decision === 'REJECT' ? 'REJECTED' : (payload.instantReceive ? 'RECEIVED' : 'APPROVED');
+      sh.getRange(r + 1, hdr.indexOf('Status') + 1).setValue(st);
+      sh.getRange(r + 1, hdr.indexOf('Approved_By') + 1).setValue(sess.userId);
+      sh.getRange(r + 1, hdr.indexOf('Approved_At') + 1).setValue(new Date().toISOString());
+      return { ok: true, status: st };
+    }
+  }
+  return { ok: false, error: 'TF not found' };
+}
+
+function handleConfirmTransferReceipt_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const sh = wb2.getSheetByName('Stock_Transfer_TF');
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === payload.tfNo) {
+      sh.getRange(r + 1, hdr.indexOf('Status') + 1).setValue('RECEIVED');
+      sh.getRange(r + 1, hdr.indexOf('Received_At') + 1).setValue(new Date().toISOString());
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'TF not found' };
+}
+
+function handleGetStockLedger_(payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  let rows = sheetToObjects_(wb2.getSheetByName('Stock_Ledger')).filter(r => r.Ledger_ID);
+  if (payload.location) rows = rows.filter(r => r.Location === payload.location);
+  if (payload.sku) rows = rows.filter(r => String(r.Stock_SKU).toUpperCase().indexOf(String(payload.sku).toUpperCase()) >= 0);
+  return { ok: true, ledger: rows.reverse().slice(0, 300) };
+}
+
+function handleUpdateVehicleCap_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const sh = wb2.getSheetByName('Vehicle_Stock_Balance');
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  (payload.updates || []).forEach(u => {
+    for (let r = 1; r < data.length; r++) {
+      if (String(data[r][0]) === payload.plate && String(data[r][1]) === u.sku) {
+        sh.getRange(r + 1, hdr.indexOf('Opening_Qty') + 1).setValue(u.openingQty);
+        sh.getRange(r + 1, hdr.indexOf('Max_Cap') + 1).setValue(u.maxCap);
+        break;
+      }
+    }
+  });
+  return { ok: true };
+}
+
+function handleSubmitStockAudit_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const sh = wb2.getSheetByName('Stock_Audit');
+  (payload.counts || []).forEach(c => {
+    const aid = nextSeq_('SEQ_AUD', 'AUD');
+    sh.appendRow([aid, todayIso_(), payload.plate, c.sku, c.sku, '', 0, c.physicalCount, 0, 'บันทึกแล้ว', sess.userId, c.note || '']);
+  });
+  return { ok: true };
+}
+
+function handleGetAudits_() {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  return { ok: true, audits: sheetToObjects_(wb2.getSheetByName('Stock_Audit')).filter(a => a.Audit_ID).reverse() };
+}
+
+function handleSaveVehicle_(sess, payload) {
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const shV = wb2.getSheetByName('Vehicles');
+  const nextId = 'VEH-' + String(shV.getLastRow()).padStart(2, '0');
+  shV.appendRow([nextId, payload.plate, 'Bangna 邦纳', '', '', 'ใช้งาน', 'Added by ' + sess.userId]);
+  return { ok: true, plate: payload.plate };
+}
+
+function handleCleanupDailyMedia_(sess, payload) {
+  const dayF = DriveApp.getFolderById(payload.folderId);
+  let deletedCount = 0, freed = 0;
+  const soIter = dayF.getFolders();
+  while (soIter.hasNext()) {
+    const fi = soIter.next().getFiles();
+    while (fi.hasNext()) {
+      const f = fi.next();
+      if (payload.mode === 'VIDEO_ONLY' && String(f.getMimeType()).indexOf('video/') !== 0) continue;
+      freed += f.getSize(); f.setTrashed(true); deletedCount++;
+    }
+  }
+  return { ok: true, deletedCount, freedMB: round2_(freed / (1024 * 1024)) };
+}
+
+/* ============================================================
+ * INTERNAL UTILITIES
+ * ============================================================ */
+function buildVanUnitCostMap_(wb2) {
+  const map = {};
+  sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).forEach(w => {
+    if (!w.Stock_SKU) return;
+    const conv = Math.max(0.001, Number(w.Conversion_Factor || 1));
+    map[String(w.Stock_SKU).trim()] = round2_(Number(w.Van_Unit_Cost || (Number(w.WH_Unit_Cost || 0) / conv)));
+  });
+  return map;
+}
+
+function adjustVanBalance_(wb2, plate, sku, colName, colDelta, ledgerDelta, moveType, refDoc, actorId, unitCost, note) {
+  const sh = wb2.getSheetByName('Vehicle_Stock_Balance');
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  const iCol = hdr.indexOf(colName);
+  const iCur = hdr.indexOf('Current_On_Van');
+  const iCap = hdr.indexOf('Max_Cap');
+  const iAvail = hdr.indexOf('Available_To_Request');
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === plate && String(data[r][1]) === sku) {
+      if (iCol >= 0) sh.getRange(r + 1, iCol + 1).setValue(round2_(Number(data[r][iCol] || 0) + colDelta));
+      const newCur = round2_(Number(data[r][iCur] || 0) + ledgerDelta);
+      sh.getRange(r + 1, iCur + 1).setValue(newCur);
+      if (iAvail >= 0 && iCap >= 0) sh.getRange(r + 1, iAvail + 1).setValue(Math.max(0, round2_(Number(data[r][iCap] || 0) - newCur)));
+      appendLedger_(wb2, plate, sku, data[r][2], data[r][3], moveType, ledgerDelta, refDoc, actorId, unitCost, note);
+      return;
+    }
+  }
+}
+
+function appendLedger_(wb2, location, sku, name, unit, moveType, qtyDelta, refDoc, actorId, unitCost, note) {
+  const sh = wb2.getSheetByName('Stock_Ledger');
+  ensureHeaders_(sh, ['Unit_Cost_Snapshot', 'Total_Cost']);
+  const id = 'LED-' + String(sh.getLastRow()).padStart(5, '0');
+  sh.appendRow([id, new Date().toISOString(), location, sku, name, unit, moveType, qtyDelta, refDoc, actorId, note || '', unitCost || 0, round2_(Math.abs(qtyDelta) * Number(unitCost || 0))]);
+}
+
+function appendAudit_(sess, action, targetType, targetId, details) {
+  try {
+    const sh = SpreadsheetApp.openById(WB_IDS.JOBS).getSheetByName('Audit_Log');
+    const id = 'LOG-' + String(sh.getLastRow()).padStart(6, '0');
+    sh.appendRow([id, Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'"), sess.userId, sess.role, action, targetType, targetId, JSON.stringify(details || {})]);
+  } catch (e) {}
+}
+
+function getConfigMap_() {
+  const sh = SpreadsheetApp.openById(WB_IDS.JOBS).getSheetByName('Company_Config');
+  const map = {};
+  sh.getDataRange().getValues().slice(1).forEach(r => { if (r[0]) map[String(r[0]).trim()] = r[1]; });
+  return map;
+}
+
+function setConfigKey_(key, val, desc) {
+  const sh = SpreadsheetApp.openById(WB_IDS.JOBS).getSheetByName('Company_Config');
+  const data = sh.getDataRange().getValues();
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]).trim() === key) { sh.getRange(r + 1, 2).setValue(val); return; }
+  }
+  sh.appendRow([key, val, desc || '']);
+}
+
+function nextSeq_(key, prefix) {
+  const cfg = getConfigMap_();
+  const n = Number(cfg[key] || 0) + 1;
+  setConfigKey_(key, n);
+  const ym = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMM');
+  return prefix + '-' + ym + '-' + String(n).padStart(4, '0');
+}
+
+function ensureHeaders_(sh, extraCols) {
+  if (!sh) return;
+  const hdr = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
+  extraCols.forEach(c => {
+    if (hdr.indexOf(c) === -1) {
+      sh.getRange(1, sh.getLastColumn() + 1).setValue(c);
+      hdr.push(c);
+    }
+  });
+}
+
+function sheetToObjects_(sh) {
+  if (!sh || sh.getLastRow() < 2) return [];
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0].map(h => String(h || '').trim());
+  return data.slice(1).map(r => {
+    const obj = {};
+    hdr.forEach((h, i) => { if (h) obj[h] = r[i]; });
+    return obj;
+  });
+}
+
+function appendByHeader_(sh, hdr, obj) {
+  sh.appendRow(hdr.map(h => obj[h] !== undefined ? obj[h] : ''));
+}
+
+function writeRowByHeader_(sh, rowNum, hdr, obj) {
+  hdr.forEach((h, i) => {
+    if (obj[h] !== undefined) sh.getRange(rowNum, i + 1).setValue(obj[h]);
+  });
+}
+
+function getOrCreateSubFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function normalizeDateStr_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Bangkok', 'yyyy-MM-dd');
+  return String(v || '').slice(0, 10);
+}
+
+function todayIso_() { return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd'); }
+function round2_(n) { return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100; }
+function jsonOut_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }

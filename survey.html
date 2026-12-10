@@ -4,164 +4,211 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0F4C81" />
-  <title>แบบสำรวจความพึงพอใจลูกค้า — PCT Service</title>
-  <link rel="stylesheet" href="./mobile.css" />
+  <title>PCT Customer Survey</title>
+  <link rel="stylesheet" href="./mobile.css?v=200" />
 </head>
 <body style="padding-bottom:24px;">
   <header class="topbar">
     <div class="topbar-brand">
       <div class="topbar-title">PCT Customer Survey</div>
-      <div class="topbar-sub">แบบสำรวจความพึงพอใจหลังการติดตั้ง (ส่วนตัว)</div>
+      <div class="topbar-sub" id="srv-sub-title">แบบสำรวจความพึงพอใจหลังการติดตั้ง (ส่วนตัว)</div>
     </div>
-    <span class="mode-pill" id="srv-so-pill">SO</span>
+    <div class="topbar-actions">
+      <span class="mode-pill" id="srv-so-pill">SO</span>
+      <select id="srv-lang-select" class="lang-select" aria-label="Language">
+        <option value="th">ไทย</option>
+        <option value="en">EN</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
   </header>
 
   <main class="container">
     <!-- SURVEY FORM -->
     <section id="srv-form-card" class="card">
       <div class="card-title">
-        <span>⭐ ประเมินความพึงพอใจการติดตั้ง (<span id="srv-cat-label">เครื่องปรับอากาศ</span>)</span>
+        <span>⭐ <span id="srv-heading">ประเมินความพึงพอใจการติดตั้ง</span> (<span id="srv-cat-label">เครื่องปรับอากาศ</span>)</span>
       </div>
-      <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">
-        ข้อมูลการประเมินนี้จะส่งตรงไปยังศูนย์บริการโดยไม่แสดงให้ช่างผู้ติดตั้งเห็น เพื่อนำไปพัฒนาคุณภาพบริการครับ
+      <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;" id="srv-privacy-desc">
+        ข้อมูลการประเมินและหมายเหตุปรับปรุงจะส่งตรงไปยังศูนย์บริการโดยไม่แสดงให้ช่างผู้ติดตั้งเห็น เพื่อนำไปพัฒนาคุณภาพบริการครับ
       </p>
       <div id="srv-questions"></div>
 
+      <!-- PRIVATE CUSTOMER IMPROVEMENT FEEDBACK -->
+      <div class="private-feedback-box">
+        <div class="field" style="margin:0;">
+          <label style="color:#5B21B6;" id="srv-note-label" data-i18n="s5.private_note_label">🔒 หมายเหตุ / ส่วนที่ต้องการให้ปรับปรุงเพิ่มเติม (ส่งตรงถึงศูนย์บริการ ช่างจะมองไม่เห็น)</label>
+          <textarea id="srv-private-note" rows="3" data-i18n-placeholder="s5.private_note_ph" placeholder="พิมพ์ข้อเสนอแนะหรือจุดที่ควรปรับปรุงได้เลยครับ..."></textarea>
+        </div>
+      </div>
+
       <div class="field" style="margin-top:14px;">
-        <label style="display:flex;justify-content:space-between;color:var(--danger);">
-          <span>✍️ ลงลายมือชื่อผู้รับบริการ (บังคับต้องเซ็นก่อนส่ง) *</span>
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-srv-clear">ล้างลายเซ็น</button>
+        <label style="display:flex;justify-content:space-between;color:var(--danger);align-items:center;">
+          <span data-i18n="s5.sig_label">✍️ ลงลายมือชื่อผู้รับบริการ (บังคับต้องเซ็นก่อนส่ง) *</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-srv-clear" data-i18n="common.clear_sig">ล้างลายเซ็น</button>
         </label>
         <div class="sig-wrap" style="border-color:var(--primary);"><canvas id="srv-sig" class="sig-canvas"></canvas></div>
       </div>
 
-      <button id="btn-srv-submit" class="btn btn-success btn-block" style="margin-top:14px;padding:12px;">
+      <button id="btn-srv-submit" class="btn btn-success btn-block" style="margin-top:14px;padding:12px;" data-i18n="s5.confirm_btn">
         ✅ ส่งแบบประเมินความพึงพอใจ
       </button>
     </section>
 
     <!-- POST-SURVEY LINE OA + COPY ORDER NUMBER -->
     <section id="srv-done-card" class="card hidden" style="text-align:center;border:2px solid #06C755;">
-      <div style="font-size:20px;font-weight:800;color:#06C755;margin-bottom:6px;">🎉 ขอบคุณสำหรับการประเมินครับ!</div>
-      <p style="font-size:13px;color:#334155;margin:0 0 12px;">
-        แอดไลน์ <strong>LINE OA ศูนย์บริการ</strong> เพื่อทักข้อความแจ้งเลข Order รับบริการหลังการขาย หรือขอใบกำกับภาษีได้เลยครับ
+      <div style="font-size:20px;font-weight:800;color:#06C755;margin-bottom:6px;" data-i18n="s5.thanks">🎉 ขอบคุณสำหรับการประเมินครับ!</div>
+      <p style="font-size:13px;color:#334155;margin:0 0 12px;" data-i18n="s5.line_desc">
+        แอดไลน์ LINE OA ศูนย์บริการ เพื่อทักข้อความแจ้งเลข Order รับบริการหลังการขาย หรือขอใบกำกับภาษีได้เลยครับ
       </p>
       <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA QR" class="qr-img" loading="eager" decoding="sync" />
       <div style="font-size:15px;font-weight:800;margin-bottom:10px;">LINE ID: <span style="color:#06C755;">@703mukgs</span></div>
 
       <div style="background:#F0FDF4;border:1.5px dashed #06C755;border-radius:12px;padding:14px;margin:10px 0;">
-        <div style="font-size:11px;color:var(--muted);">เลข Order ของคุณ (คัดลอกส่งใน LINE OA ได้ทันที)</div>
+        <div style="font-size:11px;color:var(--muted);" data-i18n="s5.order_box">เลข Order ของคุณ (คัดลอกส่งใน LINE OA ได้ทันที)</div>
         <div style="font-size:22px;font-weight:800;color:var(--primary);margin:4px 0;" id="done-so-text">-</div>
         <div class="btn-row" style="justify-content:center;margin-top:10px;">
-          <button type="button" class="btn btn-success" id="btn-copy-order">📋 คัดลอกเลข Order</button>
-          <a href="https://lin.ee/PiNJCZ6" target="_blank" class="btn btn-outline" style="text-decoration:none;border-color:#06C755;color:#059669;">💬 เปิด LINE OA ทักข้อความ</a>
+          <button type="button" class="btn btn-success" id="btn-copy-order" data-i18n="s5.copy_order">📋 คัดลอกเลข Order</button>
+          <a href="https://lin.ee/PiNJCZ6" target="_blank" class="btn btn-outline" style="text-decoration:none;border-color:#06C755;color:#059669;" data-i18n="s5.open_line">💬 เปิด LINE OA ทักข้อความ</a>
         </div>
       </div>
       <p style="font-size:11.5px;color:var(--muted);margin:12px 0 0;">
-        หากมีข้อสงสัยหรือพบปัญหาเกี่ยวกับผลิตภัณฑ์ ติดต่อได้ที่ 1800014171 (จันทร์–เสาร์ 09:00–20:00 น.)
+        Hotline: 1800-014-171 (Mon–Sat 09:00–20:00)
       </p>
     </section>
   </main>
 
-  <script src="./config.js"></script>
-  <script src="./catalog-seed.js"></script>
-  <script src="./shared.js"></script>
+  <script src="./config.js?v=200"></script>
+  <script src="./i18n.js?v=200"></script>
+  <script src="./shared.js?v=200"></script>
   <script>
     (function () {
       const params = new URLSearchParams(location.search);
       const soNumber = (params.get('so') || '').trim() || 'SO-ONLINE';
       const cat = (params.get('cat') || 'air').toLowerCase();
       const apiParam = params.get('api');
+      const langParam = params.get('lang');
       if (apiParam) PCT.setApiUrl(apiParam);
+      if (langParam && ['th', 'en', 'zh'].includes(langParam)) PCT_I18N.setLang(langParam);
 
-      const CAT_LABELS = { air: 'เครื่องปรับอากาศ', washer: 'เครื่องซักผ้า', fridge: 'ตู้เย็น', tv: 'ทีวี' };
-      const QS = {
-        air: [
-          { id: 'q1', text: 'เครื่องปรับอากาศได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเครื่องปรับอากาศหลังการติดตั้งหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q5', text: 'พึงพอใจความเรียบร้อยของการติดตั้ง (ท่อ/สายไฟ/ตำแหน่ง)?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q6', text: 'ความสะอาดของผลิตภัณฑ์หลังติดตั้ง (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q7', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q8', text: 'ประสิทธิภาพการทำความเย็นของเครื่องปรับอากาศ', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q9', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
-        ],
-        washer: [
-          { id: 'q1', text: 'เครื่องซักผ้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเครื่องซักผ้าหลังการติดตั้งหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q5', text: 'พึงพอใจความเรียบร้อยของการติดตั้ง (ท่อ/สายไฟ/ตำแหน่ง)?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q6', text: 'ความสะอาดของผลิตภัณฑ์หลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q7', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q8', text: 'ประสิทธิภาพการซักของเครื่องซักผ้า', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q9', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
-        ],
-        fridge: [
-          { id: 'q1', text: 'ตู้เย็นได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q2', text: 'เจ้าหน้าที่ได้ตรวจสอบระดับและแนะนำการใช้งานเรียบร้อยหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q3', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q4', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q5', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
-        ],
-        tv: [
-          { id: 'q1', text: 'ทีวีได้รับการติดตั้งในตำแหน่งและระดับที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเปิดภาพ/เสียงและเชื่อมต่อเบื้องต้นเรียบร้อยหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q3', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-          { id: 'q4', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-          { id: 'q5', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
-        ]
+      const CAT_LABELS = {
+        th: { air: 'เครื่องปรับอากาศ', washer: 'เครื่องซักผ้า', fridge: 'ตู้เย็น', tv: 'ทีวี', vacuum: 'เครื่องดูดฝุ่น', oow: 'งานซ่อม' },
+        en: { air: 'Air Conditioner', washer: 'Washing Machine', fridge: 'Refrigerator', tv: 'TV', vacuum: 'Vacuum Cleaner', oow: 'Repair Service' },
+        zh: { air: '空调', washer: '洗衣机', fridge: '冰箱', tv: '电视', vacuum: '吸尘器/扫地机', oow: '维修服务' }
       };
 
+      const OPTS_YN = { th: ['ใช่', 'ไม่ใช่'], en: ['Yes', 'No'], zh: ['是', '否'] };
+      const OPTS_SAT = { th: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'], en: ['Very Satisfied', 'Satisfied', 'Unsatisfied'], zh: ['非常满意', '满意', '不满意'] };
+
+      function getQuestions(c, lang) {
+        const yn = OPTS_YN[lang] || OPTS_YN.th;
+        const sat = OPTS_SAT[lang] || OPTS_SAT.th;
+        const base = {
+          th: [
+            { id: 'q1', text: 'สินค้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: yn },
+            { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของสินค้าหลังการติดตั้งหรือไม่?', opts: yn },
+            { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: yn },
+            { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: yn },
+            { id: 'q5', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: sat },
+            { id: 'q6', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: sat }
+          ],
+          en: [
+            { id: 'q1', text: 'Was the appliance installed in the agreed location correctly?', opts: yn },
+            { id: 'q2', text: 'Did the technician test the appliance thoroughly after installation?', opts: yn },
+            { id: 'q3', text: 'Confirmed no abnormal noise, vibration, or leakage?', opts: yn },
+            { id: 'q4', text: 'Were all extra charges clearly explained and transparent?', opts: yn },
+            { id: 'q5', text: 'Cleanliness of the product and work area after installation', opts: sat },
+            { id: 'q6', text: 'Overall satisfaction with the installation service', opts: sat }
+          ],
+          zh: [
+            { id: 'q1', text: '设备是否按双方约定位置正确安装？', opts: yn },
+            { id: 'q2', text: '安装完成后工程师是否进行了试机检测？', opts: yn },
+            { id: 'q3', text: '是否确认无异常噪音、震动或漏水现象？', opts: yn },
+            { id: 'q4', text: '费用明细是否清晰透明、合理？', opts: yn },
+            { id: 'q5', text: '安装后产品及现场环境的整洁度', opts: sat },
+            { id: 'q6', text: '对本次安装服务的总体满意度', opts: sat }
+          ]
+        };
+        return base[lang] || base.th;
+      }
+
       document.getElementById('srv-so-pill').textContent = soNumber;
-      document.getElementById('srv-cat-label').textContent = CAT_LABELS[cat] || CAT_LABELS.air;
       document.getElementById('done-so-text').textContent = soNumber;
 
       const answers = {};
-      const list = QS[cat] || QS.air;
-      function renderQs() {
+      const langSel = document.getElementById('srv-lang-select');
+      langSel.value = PCT_I18N.getLang();
+
+      function renderAll() {
+        const lang = PCT_I18N.getLang();
+        PCT_I18N.applyDom();
+        document.getElementById('srv-cat-label').textContent = (CAT_LABELS[lang] || CAT_LABELS.th)[cat] || cat;
+        const subMap = {
+          th: 'แบบสำรวจความพึงพอใจหลังการติดตั้ง (ส่วนตัว)',
+          en: 'Post-Installation Satisfaction Survey (Private)',
+          zh: '安装后客户满意度评价（私密直达后台）'
+        };
+        const headMap = { th: 'ประเมินความพึงพอใจการติดตั้ง', en: 'Installation Satisfaction Survey', zh: '安装服务满意度评价' };
+        const descMap = {
+          th: 'ข้อมูลการประเมินและหมายเหตุปรับปรุงจะส่งตรงไปยังศูนย์บริการโดยไม่แสดงให้ช่างผู้ติดตั้งเห็น เพื่อนำไปพัฒนาคุณภาพบริการครับ',
+          en: 'Your rating and improvement notes are sent directly to our Head Office and are NEVER shown to the technician.',
+          zh: '您的评分与改进建议将直接发送至服务中心后台，安装工程师无法查看，请放心填写。'
+        };
+        document.getElementById('srv-sub-title').textContent = subMap[lang] || subMap.th;
+        document.getElementById('srv-heading').textContent = headMap[lang] || headMap.th;
+        document.getElementById('srv-privacy-desc').textContent = descMap[lang] || descMap.th;
+
+        const list = getQuestions(cat, lang);
         document.getElementById('srv-questions').innerHTML = list.map((q, idx) => `
           <div class="survey-q">
             <div style="font-size:13.5px;font-weight:600;">${idx + 1}. ${PCT.esc(q.text)}</div>
             <div class="survey-opts">
-              ${q.opts.map(o => `<button type="button" class="survey-opt ${answers[q.id] === o ? 'selected' : ''}" data-q="${q.id}" data-o="${o}">${o}</button>`).join('')}
+              ${q.opts.map(o => `<button type="button" class="survey-opt ${answers[q.id] === o ? 'selected' : ''}" data-q="${q.id}" data-o="${PCT.esc(o)}">${PCT.esc(o)}</button>`).join('')}
             </div>
           </div>`).join('');
         document.querySelectorAll('.survey-opt').forEach(b => {
-          b.addEventListener('click', () => { answers[b.dataset.q] = b.dataset.o; renderQs(); });
+          b.addEventListener('click', () => { answers[b.dataset.q] = b.dataset.o; renderAll(); });
         });
       }
-      renderQs();
+
+      langSel.addEventListener('change', e => {
+        PCT_I18N.setLang(e.target.value);
+        renderAll();
+      });
+      renderAll();
 
       const sigPad = PCT.createSignaturePad(document.getElementById('srv-sig'));
       document.getElementById('btn-srv-clear').addEventListener('click', () => sigPad.clear());
 
       document.getElementById('btn-srv-submit').addEventListener('click', async () => {
         if (sigPad.isEmpty()) {
-          return PCT.toast('กรุณาลงลายมือชื่อก่อนส่งแบบสำรวจครับ', 'error');
+          const msg = { th: 'กรุณาลงลายมือชื่อก่อนส่งแบบสำรวจครับ', en: 'Please sign before submitting', zh: '提交前请先签名' };
+          return PCT.toast(msg[PCT_I18N.getLang()] || msg.th, 'error');
         }
         const btn = document.getElementById('btn-srv-submit');
-        btn.disabled = true; btn.textContent = '⏳ กำลังส่งแบบประเมิน...';
+        btn.disabled = true;
+        const privateNote = (document.getElementById('srv-private-note').value || '').trim();
         try {
           const res = await PCT.api('submitPublicSurvey', {
-            soNumber, category: cat, answers, signatureDataUrl: sigPad.toDataURL()
+            soNumber, category: cat, lang: PCT_I18N.getLang(),
+            answers, privateNote, signatureDataUrl: sigPad.toDataURL()
           });
-          if (!res.ok) return PCT.toast(res.error || 'ส่งไม่สำเร็จ', 'error');
+          if (!res.ok) return PCT.toast(res.error || 'Submit failed', 'error');
+          document.getElementById('srv-private-note').value = '';
           document.getElementById('srv-form-card').classList.add('hidden');
           document.getElementById('srv-done-card').classList.remove('hidden');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } catch (e) {
-          PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+          PCT.toast('Error: ' + e.message, 'error');
         } finally {
-          btn.disabled = false; btn.textContent = '✅ ส่งแบบประเมินความพึงพอใจ';
+          btn.disabled = false;
         }
       });
 
       document.getElementById('btn-copy-order').addEventListener('click', () => {
-        const txt = 'แจ้งข้อมูลลูกค้า เลข Order: ' + soNumber;
+        const txt = 'Order: ' + soNumber;
         navigator.clipboard && navigator.clipboard.writeText(txt);
-        PCT.toast('คัดลอก "' + txt + '" แล้ว! กดเปิด LINE OA เพื่อส่งได้เลย', 'success');
+        PCT.toast('Copied: ' + txt, 'success');
       });
     })();
   </script>

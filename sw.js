@@ -1,15 +1,21 @@
-const CACHE_NAME = 'pct-v1.0.8-live';
+const CACHE_NAME = 'pct-v2.0.0-live';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './admin.html',
   './download.html',
   './survey.html',
   './mobile.css',
+  './admin.css',
   './config.js',
+  './i18n.js',
+  './db.js',
   './catalog-seed.js',
   './knowledge-seed.js',
+  './product-specs-seed.js',
   './shared.js',
   './mobile.js',
+  './admin.js',
   './vendor/qrcode.js',
   './manifest.webmanifest',
   './assets/qr-payment.jpg',
@@ -35,7 +41,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== location.origin) return; // Don't cache Apps Script API calls
+  if (url.origin !== location.origin) return;
   event.respondWith(
     fetch(event.request)
       .then(res => {

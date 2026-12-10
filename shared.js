@@ -1,5 +1,7 @@
 /**
- * PCT v1 — Shared Production API Client (100% Live Google Apps Script + Utilities)
+ * PCT v2 — Shared Production API Client, RBAC, Order Validation, Media Uploader & Utilities
+ * Built for 35-50+ concurrent technicians on Google Apps Script with retry+jitter
+ * and clean API Adapter interface for future Supabase migration.
  */
 (function (global) {
   'use strict';
@@ -90,46 +92,210 @@
   }
 
   /* ============================================================
-   * LIVE-ONLY API DISPATCHER (NO DEMO MODE)
+   * 3-TIER RBAC HELPERS (MANAGER = ADMIN01 > ADMIN > TECHNICIAN)
    * ============================================================ */
-  async function api(action, payload = {}) {
+  function normalizeRole(sess) {
+    if (!sess) return 'GUEST';
+    const uid = String(sess.userId || '').trim().toUpperCase();
+    const r = String(sess.role || '').trim().toUpperCase();
+    if (r === 'MANAGER' || uid === 'ADMIN01') return 'MANAGER';
+    if (r === 'ADMIN') return 'ADMIN';
+    return 'TECHNICIAN';
+  }
+
+  function isManager(sess) {
+    return normalizeRole(sess || getSession()) === 'MANAGER';
+  }
+
+  function isAdminOrManager(sess) {
+    const r = normalizeRole(sess || getSession());
+    return r === 'MANAGER' || r === 'ADMIN';
+  }
+
+  /* ============================================================
+   * STRICT ORDER NUMBER VALIDATOR (Default: ASTH + 14 digits = 18 chars)
+   * ============================================================ */
+  function getOrderRule(companyConfig) {
+    const cfg = global.PCT_CONFIG && global.PCT_CONFIG.orderRule ? global.PCT_CONFIG.orderRule : {};
+    const rawPrefixes = (companyConfig && (companyConfig.orderPrefix || companyConfig.ORDER_PREFIX))
+      || (cfg.prefixes ? cfg.prefixes.join(',') : 'ASTH');
+    const prefixes = String(rawPrefixes).split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    const length = Number((companyConfig && (companyConfig.orderLength || companyConfig.ORDER_LENGTH)) || cfg.length || 18);
+    return {
+      prefixes: prefixes.length ? prefixes : ['ASTH'],
+      length: length > 0 ? length : 18,
+      example: cfg.example || 'ASTH26120380021900'
+    };
+  }
+
+  function validateOrderNumber(raw, companyConfig) {
+    const rule = getOrderRule(companyConfig);
+    const normalized = String(raw || '').replace(/\s+/g, '').toUpperCase();
+    const len = normalized.length;
+    if (!normalized) {
+      return { valid: false, normalized, length: 0, rule, reason: 'EMPTY' };
+    }
+    const matchedPrefix = rule.prefixes.find(p => normalized.startsWith(p));
+    if (!matchedPrefix) {
+      return { valid: false, normalized, length: len, rule, reason: 'PREFIX' };
+    }
+    if (len !== rule.length) {
+      return { valid: false, normalized, length: len, rule, reason: 'LENGTH' };
+    }
+    const suffix = normalized.slice(matchedPrefix.length);
+    if (!/^\d+$/.test(suffix)) {
+      return { valid: false, normalized, length: len, rule, reason: 'DIGITS' };
+    }
+    return { valid: true, normalized, length: len, rule, reason: 'OK' };
+  }
+
+  /* ============================================================
+   * RESILIENT API ADAPTER (Auto-Retry + Exponential Backoff + Jitter)
+   * ============================================================ */
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  function isRetryableError(errMsg) {
+    const s = String(errMsg || '').toLowerCase();
+    return s.includes('failed to fetch') || s.includes('network') || s.includes('429')
+      || s.includes('too many') || s.includes('lock') || s.includes('timeout')
+      || s.includes('busy') || s.includes('503') || s.includes('502');
+  }
+
+  async function api(action, payload = {}, opts = {}) {
     const url = getApiUrl();
     if (!url) {
       return {
         ok: false,
-        error: 'ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script (/exec) กรุณากดปุ่ม "⚙️ ตั้งค่าลิงก์ Google Script" ก่อนเข้าใช้งาน'
+        error: global.PCT_I18N
+          ? global.PCT_I18N.t('err.no_api_url')
+          : 'ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script (/exec)'
       };
     }
+    const maxRetries = opts.retries != null ? opts.retries : (action === 'submitJob' ? 2 : 3);
     const sess = getSession();
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, token: sess ? sess.token : '', payload })
-    });
-    const data = await resp.json();
-    if (!data.ok && String(data.error || '').startsWith('UNAUTHORIZED')) {
-      setSession(null);
+    let lastErr = null;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action, token: sess ? sess.token : '', payload })
+        });
+        if (!resp.ok) {
+          throw new Error('HTTP ' + resp.status);
+        }
+        const text = await resp.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (parseErr) {
+          throw new Error('INVALID_JSON_RESPONSE');
+        }
+        if (!data.ok && String(data.error || '').startsWith('UNAUTHORIZED')) {
+          setSession(null);
+          return data;
+        }
+        if (!data.ok && attempt < maxRetries && isRetryableError(data.error)) {
+          const delay = Math.round((700 * Math.pow(2, attempt)) + Math.random() * 500);
+          await sleep(delay);
+          continue;
+        }
+        return data;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxRetries) {
+          const delay = Math.round((800 * Math.pow(2, attempt)) + Math.random() * 600);
+          await sleep(delay);
+          continue;
+        }
+      }
     }
-    return data;
+    return {
+      ok: false,
+      offline: !navigator.onLine,
+      error: (lastErr && lastErr.message) || 'Network error'
+    };
   }
 
   /* ============================================================
-   * SIGNATURE PAD + IMAGE COMPRESSION + CSV EXPORT + TOAST
+   * LOCK-FREE SEQUENTIAL MEDIA UPLOADER (Prevents GAS 30-concurrent Lock Bottleneck)
    * ============================================================ */
-  function createSignaturePad(canvas) {
+  async function uploadMediaList(mediaList, meta, onProgress) {
+    const results = {};
+    const valid = (mediaList || []).filter(m => m && m.dataUrl && String(m.dataUrl).startsWith('data:'));
+    let folderId = meta.folderId || '';
+    let folderUrl = meta.folderUrl || '';
+
+    for (let i = 0; i < valid.length; i++) {
+      const m = valid[i];
+      if (onProgress) onProgress(i + 1, valid.length, m.label || m.tag);
+      const res = await api('uploadJobMedia', {
+        soNumber: meta.soNumber,
+        serviceDate: meta.serviceDate,
+        folderId,
+        tag: m.tag,
+        fileName: m.fileName || (m.tag + (m.type === 'video' ? '.' + (m.ext || 'mp4') : '.jpg')),
+        type: m.type || 'image',
+        dataUrl: m.dataUrl
+      }, { retries: 3 });
+
+      if (!res.ok) {
+        // Fallback compatibility: if backend is still v1 without uploadJobMedia, signal caller
+        if (String(res.error || '').toLowerCase().includes('unknown action')) {
+          return { ok: false, unsupported: true, results, folderId, folderUrl };
+        }
+        return { ok: false, error: res.error || 'Upload failed: ' + m.tag, results, folderId, folderUrl };
+      }
+      if (res.folderId) folderId = res.folderId;
+      if (res.folderUrl) folderUrl = res.folderUrl;
+      results[m.tag] = {
+        tag: m.tag,
+        label: m.label || m.tag,
+        type: m.type || 'image',
+        url: res.url,
+        fileId: res.fileId || ''
+      };
+    }
+    return { ok: true, results, folderId, folderUrl };
+  }
+
+  /* ============================================================
+   * SIGNATURE PAD (With Restore Support for Auto-Save!)
+   * ============================================================ */
+  function createSignaturePad(canvas, onChange) {
     const ctx = canvas.getContext('2d');
     let drawing = false, hasDrawn = false;
-    function resize() {
-      const rect = canvas.getBoundingClientRect();
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(300, Math.floor(rect.width * ratio));
-      canvas.height = Math.max(120, Math.floor(rect.height * ratio));
-      ctx.scale(ratio, ratio);
+    function setupStroke() {
       ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
       ctx.strokeStyle = '#0F172A';
     }
-    resize();
+    function resize(preserve) {
+      const prev = preserve && hasDrawn ? canvas.toDataURL('image/png') : '';
+      const rect = canvas.getBoundingClientRect();
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(300, Math.floor((rect.width || 300) * ratio));
+      canvas.height = Math.max(120, Math.floor((rect.height || 130) * ratio));
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(ratio, ratio);
+      setupStroke();
+      if (prev) loadDataURL(prev);
+    }
+    function loadDataURL(dataUrl) {
+      if (!dataUrl || !String(dataUrl).startsWith('data:image')) return;
+      const img = new Image();
+      img.onload = () => {
+        const rect = canvas.getBoundingClientRect();
+        const w = rect.width || 300;
+        const h = rect.height || 130;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        hasDrawn = true;
+      };
+      img.src = dataUrl;
+    }
+    resize(false);
     function pos(e) {
       const r = canvas.getBoundingClientRect();
       const t = e.touches ? e.touches[0] : e;
@@ -147,7 +313,12 @@
       const p = pos(e);
       ctx.lineTo(p.x, p.y); ctx.stroke();
     }
-    function end() { drawing = false; }
+    function end() {
+      if (drawing) {
+        drawing = false;
+        if (typeof onChange === 'function') onChange();
+      }
+    }
     canvas.addEventListener('mousedown', start);
     canvas.addEventListener('mousemove', move);
     window.addEventListener('mouseup', end);
@@ -156,9 +327,14 @@
     canvas.addEventListener('touchend', end);
 
     return {
-      clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); hasDrawn = false; },
+      clear() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        hasDrawn = false;
+        if (typeof onChange === 'function') onChange();
+      },
       isEmpty() { return !hasDrawn; },
       toDataURL() { return hasDrawn ? canvas.toDataURL('image/png') : ''; },
+      loadDataURL,
       resize
     };
   }
@@ -212,15 +388,17 @@
       document.body.appendChild(box);
     }
     const el = document.createElement('div');
-    const bg = type === 'error' ? '#DC2626' : (type === 'success' ? '#059669' : '#0F172A');
+    const bg = type === 'error' ? '#DC2626' : (type === 'success' ? '#059669' : (type === 'warning' ? '#D97706' : '#0F172A'));
     el.style.cssText = `background:${bg};color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.22);font-family:inherit;`;
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.remove(), 3800);
   }
 
   global.PCT = {
-    api, getApiUrl, setApiUrl, getSession, setSession,
+    api, uploadMediaList, getApiUrl, setApiUrl, getSession, setSession,
+    normalizeRole, isManager, isAdminOrManager,
+    getOrderRule, validateOrderNumber,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
     createSignaturePad, compressImageFile, exportCsv, toast

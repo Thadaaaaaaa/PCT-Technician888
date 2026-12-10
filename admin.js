@@ -1,113 +1,179 @@
 /**
- * PCT FlowAccount-Style Back-Office Controller
+ * PCT Back-Office v2 — Admin Console
+ * Features:
+ *  - Responsive Mobile/Tablet + Collapsible Sidebar
+ *  - 3-Language UI (TH / EN / ZH) via PCT_I18N
+ *  - 3-Tier RBAC: ADMIN01 = MANAGER (exclusive user/password & system config management)
+ *  - Central Warehouse New SKU Creation (with Conversion_Factor & Unit Cost + optional WB1 Catalog link)
+ *  - Separate Workbook 5 (Tax Invoices & Receipts) integration
+ *  - Restore VOID Jobs + Admin Create New Order (with 18-char Order validation)
+ *  - Manager Google Drive Owner Verification + One-Click Approved-Only End-of-Day Bulk Media Wipe
+ *  - 100% Automatic Team/Vehicle Cost & Most/Least Used Spare Parts Analytics (Month / MoM / Quarter / QoQ)
+ *  - Private Customer Feedback Viewer (Admin/Manager ONLY)
  */
 (function () {
   'use strict';
 
   const state = {
     boot: null,
-    currentPage: 'dashboard',
+    page: 'dashboard',
     jobs: [],
     docs: [],
-    matrix: null,
+    matrix: { warehouse: [], vanBalances: [] },
     transfers: [],
-    ledgerRows: [],
-    manualItems: []
+    ledger: [],
+    analytics: null,
+    manualItems: [],
+    adminOrderItems: []
   };
 
   const $ = id => document.getElementById(id);
+  const T = (k, p) => (window.PCT_I18N ? PCT_I18N.t(k, p) : k);
 
-  const PAGE_TITLES = {
-    dashboard: 'ภาพรวมระบบ (Dashboard)',
-    jobs: 'งานหน้างาน & ตรวจสลิป (Job Inbox)',
-    documents: 'ใบเสร็จรับเงิน / ใบกำกับภาษี (FlowAccount Style)',
-    warehouse: 'สต็อกคลังกลาง Bangna (Warehouse)',
-    vans: 'สต็อกแยกรถ & เพดานเบิกสูงสุด (Vehicle Stock)',
-    transfers: 'ใบเบิกของขึ้นรถ / คืนคลัง (Stock Transfer TF)',
-    ledger: 'Stock Card ประวัติเคลื่อนไหวสินค้า',
-    audit: 'ตรวจนับสต็อกจริงบนรถ (Stock Audit)',
-    settings: 'ตั้งค่าระบบ & Google Sheets'
-  };
+  /* ============================================================
+   * SIDEBAR TOGGLE (DESKTOP COLLAPSE + MOBILE/TABLET DRAWER)
+   * ============================================================ */
+  function toggleSidebar() {
+    const app = $('admin-app');
+    if (window.innerWidth <= 1024) {
+      app.classList.toggle('sidebar-open');
+    } else {
+      app.classList.toggle('sidebar-collapsed');
+      localStorage.setItem('pct.v2.admSidebarCollapsed', app.classList.contains('sidebar-collapsed') ? '1' : '0');
+    }
+  }
 
-  async function init() {
+  function closeMobileSidebar() {
+    $('admin-app').classList.remove('sidebar-open');
+  }
+
+  function init() {
+    const lang = PCT_I18N.getLang();
+    PCT_I18N.setLang(lang);
+    [$('adm-lang-login'), $('adm-lang-select')].forEach(sel => {
+      if (!sel) return;
+      sel.value = lang;
+      sel.addEventListener('change', e => {
+        const l = PCT_I18N.setLang(e.target.value);
+        if ($('adm-lang-login')) $('adm-lang-login').value = l;
+        if ($('adm-lang-select')) $('adm-lang-select').value = l;
+        updatePageHeading();
+        if (state.boot) refreshCurrent();
+      });
+    });
+
+    if (localStorage.getItem('pct.v2.admSidebarCollapsed') === '1' && window.innerWidth > 1024) {
+      $('admin-app').classList.add('sidebar-collapsed');
+    }
+
     $('btn-adm-login').addEventListener('click', doLogin);
     $('adm-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-    $('btn-adm-api-login').addEventListener('click', promptApiUrl);
     $('btn-adm-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
+    $('btn-adm-api-login').addEventListener('click', promptApiUrl);
 
-    document.querySelectorAll('.sidebar .sb-item').forEach(btn => {
-      btn.addEventListener('click', () => goPage(btn.dataset.page));
+    document.querySelectorAll('.sb-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        goPage(btn.dataset.page);
+        closeMobileSidebar();
+      });
     });
 
     $('wh-search').addEventListener('input', renderWarehouseTable);
     $('van-matrix-plate').addEventListener('change', renderVansTable);
     $('van-matrix-search').addEventListener('input', renderVansTable);
     $('tf-filter-plate').addEventListener('change', loadTransfers);
+    $('filter-job-search').addEventListener('input', renderJobsTable);
+
+    // Default Analytics month & Wipe date
+    const now = new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevYm = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+    if ($('an-month-a')) $('an-month-a').value = ym;
+    if ($('an-month-b')) $('an-month-b').value = prevYm;
+    if ($('wipe-date')) $('wipe-date').value = PCT.todayStr();
 
     const sess = PCT.getSession();
-    if (sess && sess.token && sess.user && sess.user.role === 'ADMIN') {
-      await enterConsole();
+    if (sess && PCT.isAdminOrManager(sess)) {
+      enterConsole();
     }
   }
 
   async function doLogin() {
-    const userId = $('adm-uid').value.trim();
+    const uid = $('adm-uid').value.trim();
     const pin = $('adm-pin').value.trim();
-    $('btn-adm-login').disabled = true;
-    try {
-      const res = await PCT.api('login', { userId, pin });
-      if (!res.ok) return PCT.toast(res.error || 'เข้าสู่ระบบไม่สำเร็จ', 'error');
-      if (res.user.role !== 'ADMIN') return PCT.toast('บัญชีนี้เป็นสิทธิ์ช่างหน้างาน ไม่สามารถเข้าหลังบ้านได้', 'error');
-      PCT.setSession({ token: res.token, user: res.user });
-      await enterConsole();
-    } catch (e) {
-      PCT.toast('เชื่อมต่อไม่สำเร็จ: ' + e.message, 'error');
-    } finally {
-      $('btn-adm-login').disabled = false;
+    if (!uid || !pin) return PCT.toast('กรุณากรอกรหัสผู้ดูแลระบบและรหัสผ่าน', 'error');
+    const res = await PCT.api('login', { userId: uid, pin });
+    if (!res.ok) return PCT.toast(res.error || 'เข้าสู่ระบบไม่สำเร็จ', 'error');
+    if (!PCT.isAdminOrManager(res.session)) {
+      return PCT.toast('บัญชีนี้เป็นสิทธิ์ช่างหน้างาน ไม่มีสิทธิ์เข้าหลังบ้าน', 'error');
     }
+    PCT.setSession(res.session);
+    enterConsole();
   }
 
   async function enterConsole() {
     const res = await PCT.api('bootstrap');
-    if (!res.ok) { PCT.setSession(null); return PCT.toast(res.error, 'error'); }
+    if (!res.ok) return PCT.toast(res.error || 'โหลดข้อมูลไม่สำเร็จ', 'error');
     state.boot = res;
+    const sess = PCT.getSession();
+    const role = PCT.normalizeRole(sess);
+
     $('admin-login-view').classList.add('hidden');
     $('admin-app').classList.remove('hidden');
-    $('sb-user-name').textContent = `${res.user.fullName} (${res.user.userId})`;
-    $('sb-mode-label').textContent = '🟢 ระบบจริง (Google Sheets)';
+    $('sb-user-name').innerHTML = `${PCT.esc(sess.fullName)} <span class="badge ${role === 'MANAGER' ? 'badge-amber' : 'badge-blue'}" style="margin-left:4px;">${role}</span>`;
+    $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • LIVE Sheets v2`;
 
     populatePlateSelects();
     goPage('dashboard');
   }
 
   function populatePlateSelects() {
-    const vOpts = (state.boot.vehicles || []).map(v => `<option value="${PCT.esc(v.Plate_No)}">${PCT.esc(v.Plate_No)}</option>`).join('');
-    $('filter-job-plate').innerHTML = '<option value="">รถทุกคัน</option>' + vOpts;
-    $('van-matrix-plate').innerHTML = vOpts;
-    $('tf-filter-plate').innerHTML = '<option value="">รถทุกคัน</option>' + vOpts;
-    $('led-loc').innerHTML = '<option value="">ทุกตำแหน่ง (คลัง+รถ)</option><option value="WH-BANGNA">WH-BANGNA (คลังกลาง)</option>' + vOpts;
-    $('audit-plate').innerHTML = vOpts;
+    const plates = (state.boot.vehicles || []).map(v => v.Plate_No);
+    const optsAll = '<option value="">รถทุกคัน</option>' + plates.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
+    const optsOnly = plates.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
+    $('filter-job-plate').innerHTML = optsAll;
+    $('tf-filter-plate').innerHTML = optsAll;
+    $('van-matrix-plate').innerHTML = optsOnly;
+    $('audit-plate').innerHTML = optsOnly;
+    $('led-loc').innerHTML = '<option value="">ทุกตำแหน่ง</option><option value="WH-BANGNA">WH-BANGNA (คลังกลาง)</option>' + optsOnly;
+  }
+
+  function updatePageHeading() {
+    const map = {
+      dashboard: 'adm.nav_dashboard',
+      analytics: 'adm.nav_analytics',
+      jobs: 'adm.nav_jobs',
+      documents: 'adm.nav_documents',
+      warehouse: 'adm.nav_warehouse',
+      vans: 'adm.nav_vans',
+      transfers: 'adm.nav_transfers',
+      ledger: 'adm.nav_ledger',
+      audit: 'adm.nav_audit',
+      settings: 'adm.nav_settings'
+    };
+    $('page-heading').textContent = T(map[state.page] || 'adm.nav_dashboard');
   }
 
   function goPage(page) {
-    state.currentPage = page;
-    document.querySelectorAll('.adm-page').forEach(p => p.classList.add('hidden'));
-    document.querySelectorAll('.sidebar .sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+    state.page = page;
+    document.querySelectorAll('.adm-page').forEach(s => s.classList.add('hidden'));
     $('page-' + page).classList.remove('hidden');
-    $('page-heading').textContent = PAGE_TITLES[page] || page;
+    document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+    updatePageHeading();
     refreshCurrent();
   }
 
   async function refreshCurrent() {
-    const p = state.currentPage;
-    if (p === 'dashboard') await loadDashboard();
-    else if (p === 'jobs') await loadJobs();
-    else if (p === 'documents') await loadDocuments();
-    else if (p === 'warehouse' || p === 'vans') await loadMatrix();
-    else if (p === 'transfers') await loadTransfers();
-    else if (p === 'ledger') await loadLedger();
-    else if (p === 'audit') { await loadMatrix(); loadAuditForm(); await loadAuditsHistory(); }
-    else if (p === 'settings') renderSettings();
+    if (state.page === 'dashboard') await loadDashboard();
+    else if (state.page === 'analytics') await loadAnalytics();
+    else if (state.page === 'jobs') await loadJobs();
+    else if (state.page === 'documents') await loadDocuments();
+    else if (state.page === 'warehouse' || state.page === 'vans') await loadMatrix();
+    else if (state.page === 'transfers') await loadTransfers();
+    else if (state.page === 'ledger') await loadLedger();
+    else if (state.page === 'audit') { await loadMatrix(); loadAuditForm(); loadAuditsHistory(); }
+    else if (state.page === 'settings') renderSettings();
   }
 
   /* ============================================================
@@ -115,57 +181,231 @@
    * ============================================================ */
   async function loadDashboard() {
     const res = await PCT.api('getAdminDashboard');
-    if (!res.ok) return PCT.toast(res.error, 'error');
-    const k = res.kpi;
+    if (!res.ok) return PCT.toast(res.error || 'Dashboard error', 'error');
+    const k = res.kpis || {};
     $('dash-kpis').innerHTML = `
-      <div class="kpi-card green"><div class="kpi-label">ยอดขายหน้างานวันนี้ (รวม VAT)</div><div class="kpi-value">฿${PCT.fmtMoney(k.todaySales)}</div></div>
-      <div class="kpi-card"><div class="kpi-label">ยอดขายสะสมเดือนนี้</div><div class="kpi-value">฿${PCT.fmtMoney(k.monthSales)}</div></div>
-      <div class="kpi-card amber"><div class="kpi-label">ใบงานรอตรวจสลิป / ใบเบิกรออนุมัติ</div><div class="kpi-value">${k.pendingJobs} งาน / ${k.pendingTransfers} TF</div></div>
-      <div class="kpi-card ${k.lowStockCount > 0 ? 'red' : 'green'}"><div class="kpi-label">สินค้าคลังกลางใกล้หมด / บิลที่ออกแล้ว</div><div class="kpi-value">${k.lowStockCount} SKU / ${k.issuedDocsCount} บิล</div></div>
-    `;
+      <div class="kpi-card amber"><div class="kpi-label">งานรอตรวจสลิป (Pending)</div><div class="kpi-value">${k.pendingReviewJobs || 0} งาน</div></div>
+      <div class="kpi-card"><div class="kpi-label">ใบเบิกรออนุมัติ (TF)</div><div class="kpi-value">${k.pendingTransfers || 0} ใบ</div></div>
+      <div class="kpi-card green"><div class="kpi-label">ยอดเก็บเงินเดือนนี้</div><div class="kpi-value">฿${PCT.fmtMoney(k.monthRevenue || 0)}</div></div>
+      <div class="kpi-card ${(k.lowStockCount || 0) > 0 ? 'red' : 'green'}"><div class="kpi-label">สต็อกต่ำ / บิล WB5</div><div class="kpi-value">${k.lowStockCount || 0} SKU / ${k.issuedDocsCount || 0} บิล</div></div>`;
 
     $('dash-recent-jobs').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>SO / Job</th><th>วันที่</th><th>รถ</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>Order / Job</th><th>วันที่</th><th>รถ</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th></tr></thead>
         <tbody>
           ${(res.recentJobs || []).map(j => `
             <tr>
-              <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Job_ID)}</div></td>
-              <td>${PCT.esc(j.Service_Date)}</td>
+              <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Name || '-')}</div></td>
+              <td>${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</td>
               <td>${PCT.esc(j.Plate_No)}</td>
-              <td>${PCT.esc(j.Customer_Name || '-')}</td>
               <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
               <td>${jobStatusBadge(j.Review_Status)}</td>
-            </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ยังไม่มีใบงานเข้ามา</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ยังไม่มีใบงาน</td></tr>'}
         </tbody>
       </table>`;
 
     $('dash-low-stock').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>SKU / สินค้า</th><th class="num">คงเหลือ</th><th class="num">จุดสั่งซื้อ</th></tr></thead>
+        <thead><tr><th>SKU / สินค้า</th><th class="num">คงเหลือ</th><th class="num">ขั้นต่ำ</th></tr></thead>
         <tbody>
-          ${(res.lowStockItems || []).map(w => `
+          ${(res.lowStock || []).map(w => `
             <tr>
-              <td><strong>${PCT.esc(w.Item_Name_TH)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(w.Stock_SKU)}</div></td>
-              <td class="num" style="color:var(--danger);font-weight:700;">${w.WH_On_Hand} ${PCT.esc(w.Unit)}</td>
+              <td><strong>${PCT.esc(w.Stock_SKU)}</strong> ${PCT.esc(w.Item_Name_TH)}</td>
+              <td class="num" style="color:var(--danger);font-weight:700;">${w.WH_On_Hand}</td>
               <td class="num">${w.Min_Reorder_Qty}</td>
-            </tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--success);font-weight:600;">✅ สต็อกคลังกลางทุกรายการอยู่ในเกณฑ์ปกติ</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--success);">✅ สต็อกคลังกลางทุกรายการอยู่ในเกณฑ์ปกติ</td></tr>'}
         </tbody>
       </table>`;
   }
 
   function jobStatusBadge(st) {
     const m = {
+      PRE_INSTALL: '<span class="badge badge-purple">ความเสี่ยงล่วงหน้า</span>',
       PENDING_REVIEW: '<span class="badge badge-amber">รอตรวจสลิป</span>',
-      APPROVED: '<span class="badge badge-blue">อนุมัติแล้ว</span>',
+      APPROVED: '<span class="badge badge-blue">ตรวจผ่านแล้ว</span>',
       INVOICED: '<span class="badge badge-green">ออกบิลแล้ว</span>',
-      VOID: '<span class="badge badge-red">ยกเลิก</span>'
+      VOID: '<span class="badge badge-red">ยกเลิก (VOID)</span>'
     };
     return m[st] || `<span class="badge badge-gray">${PCT.esc(st)}</span>`;
   }
 
   /* ============================================================
-   * 2. JOB INBOX & REVIEW -> ISSUE TAX INVOICE
+   * 1B. TEAM / VEHICLE COST & SPARE PARTS ANALYTICS (Admin #6)
+   * ============================================================ */
+  function onAnalyticsModeChange() {
+    const m = $('an-mode').value;
+    $('an-month-a').classList.toggle('hidden', !(m === 'MONTH' || m === 'MOM'));
+    $('an-month-b').classList.toggle('hidden', m !== 'MOM');
+    $('an-quarter-a').classList.toggle('hidden', !(m === 'QUARTER' || m === 'QOQ'));
+    $('an-quarter-b').classList.toggle('hidden', m !== 'QOQ');
+  }
+
+  async function loadAnalytics() {
+    onAnalyticsModeChange();
+    const mode = $('an-mode').value;
+    const periodA = (mode === 'MONTH' || mode === 'MOM') ? $('an-month-a').value : $('an-quarter-a').value;
+    const periodB = mode === 'MOM' ? $('an-month-b').value : (mode === 'QOQ' ? $('an-quarter-b').value : '');
+
+    $('an-vehicles-wrap').innerHTML = '<p style="color:var(--muted);font-size:13px;">⏳ กำลังคำนวณต้นทุนสต็อกรายคันและสถิติอะไหล่...</p>';
+
+    const res = await PCT.api('getCostAnalytics', { mode, periodA, periodB });
+    if (res.ok && res.summary) {
+      state.analytics = res;
+      renderAnalytics(res);
+      return;
+    }
+
+    // Client-side fallback calculation from live jobs & warehouse stock if GAS hasn't been upgraded yet
+    const [jobsRes, matRes] = await Promise.all([PCT.api('getMyJobs', {}), PCT.api('getInventoryMatrix')]);
+    const jobs = (jobsRes.ok ? jobsRes.jobs : []).filter(j => j.Review_Status !== 'VOID' && j.Review_Status !== 'PRE_INSTALL');
+    const wh = (matRes.ok ? matRes.warehouse : []) || [];
+    const costMap = {};
+    wh.forEach(w => {
+      const conv = Math.max(0.001, Number(w.Conversion_Factor || 1));
+      const vanCost = Number(w.Van_Unit_Cost || (Number(w.WH_Unit_Cost || 0) / conv));
+      costMap[w.Stock_SKU] = { name: w.Item_Name_TH, unit: w.Van_Unit || w.Unit, unitCost: vanCost };
+    });
+
+    function matchPeriod(dateStr, period) {
+      const d = String(dateStr || '').slice(0, 10);
+      if (!period) return true;
+      if (/^\d{4}-\d{2}$/.test(period)) return d.startsWith(period);
+      const qm = period.match(/^(\d{4})-Q([1-4])$/);
+      if (qm) {
+        const y = qm[1], q = Number(qm[2]);
+        const m = Number(d.slice(5, 7));
+        return d.startsWith(y) && m >= (q - 1) * 3 + 1 && m <= q * 3;
+      }
+      return true;
+    }
+
+    function agg(period) {
+      const veh = {};
+      const parts = {};
+      wh.forEach(w => {
+        parts[w.Stock_SKU] = { sku: w.Stock_SKU, name: w.Item_Name_TH, unit: w.Van_Unit || w.Unit, qty: 0, totalCost: 0 };
+      });
+      let totalCost = 0, totalJobs = 0, totalQty = 0;
+      jobs.filter(j => matchPeriod(j.Service_Date, period)).forEach(j => {
+        totalJobs++;
+        const plate = j.Plate_No || 'UNKNOWN';
+        if (!veh[plate]) veh[plate] = { plate, jobs: 0, qty: 0, totalCost: 0, revenue: 0 };
+        veh[plate].jobs++;
+        veh[plate].revenue += Number(j.Grand_Total || 0);
+        (j.items || []).forEach(it => {
+          const sku = it.Stock_SKU;
+          if (!sku) return;
+          const q = Number(it.Qty || 0);
+          const uCost = Number(it.Unit_Cost_Snapshot || (costMap[sku] ? costMap[sku].unitCost : 0));
+          const c = PCT.round2(q * uCost);
+          veh[plate].qty = PCT.round2(veh[plate].qty + q);
+          veh[plate].totalCost = PCT.round2(veh[plate].totalCost + c);
+          totalCost = PCT.round2(totalCost + c);
+          totalQty = PCT.round2(totalQty + q);
+          if (!parts[sku]) parts[sku] = { sku, name: it.Item_Name || sku, unit: it.Unit || '', qty: 0, totalCost: 0 };
+          parts[sku].qty = PCT.round2(parts[sku].qty + q);
+          parts[sku].totalCost = PCT.round2(parts[sku].totalCost + c);
+        });
+      });
+      return { veh, parts: Object.values(parts), totalCost, totalJobs, totalQty };
+    }
+
+    const a = agg(periodA);
+    const b = periodB ? agg(periodB) : null;
+    const vehicles = Object.values(a.veh).map(v => {
+      const prevV = b && b.veh[v.plate] ? b.veh[v.plate] : null;
+      const diff = prevV ? PCT.round2(v.totalCost - prevV.totalCost) : null;
+      const pct = prevV && prevV.totalCost > 0 ? PCT.round2((diff / prevV.totalCost) * 100) : null;
+      return Object.assign({}, v, { avgPerJob: v.jobs ? PCT.round2(v.totalCost / v.jobs) : 0, prevCost: prevV ? prevV.totalCost : null, diff, pct });
+    }).sort((x, y) => y.totalCost - x.totalCost);
+
+    const sortedParts = [...a.parts].sort((x, y) => y.qty - x.qty || y.totalCost - x.totalCost);
+    const leastParts = [...a.parts].sort((x, y) => x.qty - y.qty || x.totalCost - y.totalCost);
+
+    const built = {
+      ok: true,
+      periodLabel: periodB ? `${periodA} vs ${periodB}` : periodA,
+      summary: {
+        totalCost: a.totalCost,
+        prevTotalCost: b ? b.totalCost : null,
+        totalJobs: a.totalJobs,
+        totalQty: a.totalQty,
+        avgPerVehicle: vehicles.length ? PCT.round2(a.totalCost / vehicles.length) : 0,
+        topPart: sortedParts[0] || null
+      },
+      vehicles,
+      topParts: sortedParts.slice(0, 15),
+      leastParts: leastParts.slice(0, 15)
+    };
+    state.analytics = built;
+    renderAnalytics(built);
+  }
+
+  function renderAnalytics(data) {
+    const s = data.summary || {};
+    $('an-period-badge').textContent = data.periodLabel || '-';
+    const deltaHtml = (s.prevTotalCost != null)
+      ? `<div class="kpi-sub">ช่วงก่อน: ฿${PCT.fmtMoney(s.prevTotalCost)} (${s.totalCost >= s.prevTotalCost ? '▲' : '▼'} ฿${PCT.fmtMoney(Math.abs(s.totalCost - s.prevTotalCost))})</div>`
+      : '';
+
+    $('an-kpis').innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">ต้นทุนสต็อกใช้จริงรวม</div><div class="kpi-value">฿${PCT.fmtMoney(s.totalCost || 0)}</div>${deltaHtml}</div>
+      <div class="kpi-card green"><div class="kpi-label">ต้นทุนเฉลี่ยต่อรถ 1 คัน</div><div class="kpi-value">฿${PCT.fmtMoney(s.avgPerVehicle || 0)}</div><div class="kpi-sub">${(data.vehicles || []).length} คันที่มีการใช้งาน</div></div>
+      <div class="kpi-card amber"><div class="kpi-label">จำนวนงาน & สต็อกที่ใช้</div><div class="kpi-value">${s.totalJobs || 0} งาน</div><div class="kpi-sub">รวม ${PCT.fmtMoney(s.totalQty || 0)} หน่วย</div></div>
+      <div class="kpi-card purple"><div class="kpi-label">อะไหล่ใช้มากที่สุด</div><div class="kpi-value" style="font-size:17px;">${s.topPart ? PCT.esc(s.topPart.name) : '-'}</div><div class="kpi-sub">${s.topPart ? `${s.topPart.qty} ${PCT.esc(s.topPart.unit)} (฿${PCT.fmtMoney(s.topPart.totalCost)})` : ''}</div></div>`;
+
+    const maxCost = Math.max(1, ...(data.vehicles || []).map(v => Number(v.totalCost || 0)));
+    $('an-vehicles-wrap').innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>ทะเบียนรถ / ทีม</th><th class="num">จำนวนงาน</th><th class="num">สต็อกใช้ไป</th><th class="num">ต้นทุนรวม (฿)</th><th class="num">เฉลี่ย/งาน</th><th>สัดส่วนต้นทุน</th>${s.prevTotalCost != null ? '<th class="num">เทียบช่วงก่อน</th>' : ''}</tr></thead>
+        <tbody>
+          ${(data.vehicles || []).map(v => {
+            const pctBar = Math.round((Number(v.totalCost || 0) / maxCost) * 100);
+            const cmp = v.diff != null
+              ? `<span style="color:${v.diff > 0 ? 'var(--danger)' : 'var(--success)'};font-weight:700;">${v.diff >= 0 ? '+' : ''}฿${PCT.fmtMoney(v.diff)}${v.pct != null ? ` (${v.pct}%)` : ''}</span>`
+              : '-';
+            return `
+              <tr>
+                <td><strong>${PCT.esc(v.plate)}</strong></td>
+                <td class="num">${v.jobs}</td>
+                <td class="num">${PCT.fmtMoney(v.qty)}</td>
+                <td class="num"><strong style="color:var(--primary);">฿${PCT.fmtMoney(v.totalCost)}</strong></td>
+                <td class="num">฿${PCT.fmtMoney(v.avgPerJob)}</td>
+                <td><div class="bar-track"><div class="bar-fill" style="width:${pctBar}%"></div></div></td>
+                ${s.prevTotalCost != null ? `<td class="num">${cmp}</td>` : ''}
+              </tr>`;
+          }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">ยังไม่มีข้อมูลการใช้สต็อกในช่วงเวลานี้ (กรุณาระบุราคาทุน SKU ในคลังกลางหรือรับเข้า PO)</td></tr>'}
+        </tbody>
+      </table>`;
+
+    const renderPartTbl = list => `
+      <table class="data-table">
+        <thead><tr><th>SKU</th><th>ชื่ออะไหล่</th><th class="num">จำนวนที่ใช้</th><th class="num">ต้นทุนรวม (฿)</th></tr></thead>
+        <tbody>
+          ${(list || []).map(p => `
+            <tr>
+              <td><code>${PCT.esc(p.sku)}</code></td>
+              <td>${PCT.esc(p.name)}</td>
+              <td class="num"><strong>${PCT.fmtMoney(p.qty)}</strong> ${PCT.esc(p.unit || '')}</td>
+              <td class="num">฿${PCT.fmtMoney(p.totalCost)}</td>
+            </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);">-</td></tr>'}
+        </tbody>
+      </table>`;
+    $('an-top-parts-wrap').innerHTML = renderPartTbl(data.topParts);
+    $('an-bottom-parts-wrap').innerHTML = renderPartTbl(data.leastParts);
+  }
+
+  function exportAnalyticsCsv() {
+    if (!state.analytics) return;
+    const headers = ['Period', 'Plate_No', 'Jobs', 'Qty_Used', 'Total_Cost_THB', 'Avg_Cost_Per_Job'];
+    const rows = (state.analytics.vehicles || []).map(v => [
+      state.analytics.periodLabel, v.plate, v.jobs, v.qty, v.totalCost, v.avgPerJob
+    ]);
+    PCT.exportCsv(`PCT_Team_Cost_${state.analytics.periodLabel}.csv`, headers, rows);
+  }
+
+  /* ============================================================
+   * 2. JOB INBOX, PRIVATE FEEDBACK, RESTORE VOID & CREATE ORDER
    * ============================================================ */
   async function loadJobs() {
     const status = $('filter-job-status').value;
@@ -173,23 +413,34 @@
     const res = await PCT.api('getMyJobs', { status, plate });
     if (!res.ok) return PCT.toast(res.error, 'error');
     state.jobs = res.jobs || [];
+    renderJobsTable();
+  }
+
+  function renderJobsTable() {
+    const q = ($('filter-job-search') ? $('filter-job-search').value.trim().toLowerCase() : '');
+    const list = state.jobs.filter(j => !q || `${j.SO_Number} ${j.Job_ID} ${j.Customer_Name} ${j.Plate_No}`.toLowerCase().includes(q));
     $('jobs-table-wrap').innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>เลขงาน / SO</th><th>วันที่</th><th>ช่าง / รถ</th><th>ลูกค้า</th><th class="num">ส่วนลด</th><th class="num">ยอดสุทธิ (VAT)</th><th>สถานะ</th><th>จัดการ</th></tr>
+          <tr><th>Order / Job</th><th>วันที่</th><th>ช่าง / รถ</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr>
         </thead>
         <tbody>
-          ${state.jobs.map((j, idx) => `
-            <tr>
-              <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Job_ID)}</div></td>
-              <td>${PCT.esc(j.Service_Date)}</td>
-              <td>${PCT.esc(j.Tech_Name)}<div style="font-size:11px;color:var(--primary);font-weight:600;">${PCT.esc(j.Plate_No)}</div></td>
-              <td>${PCT.esc(j.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Phone || '')}</div></td>
-              <td class="num">${Number(j.Discount_Amount) > 0 ? `<span style="color:var(--danger);">-฿${PCT.fmtMoney(j.Discount_Amount)}</span><div style="font-size:10px;color:var(--muted);">${PCT.esc(j.Discount_Note || '')}</div>` : '-'}</td>
-              <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
-              <td>${jobStatusBadge(j.Review_Status)} ${j.Linked_Doc_No ? `<div style="font-size:11px;font-weight:700;color:var(--success);">${PCT.esc(j.Linked_Doc_No)}</div>` : ''}</td>
-              <td><button class="btn btn-primary btn-sm" onclick="AdminApp.inspectJob(${idx})">🔍 ตรวจ & ออกบิล</button></td>
-            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบใบงานตามเงื่อนไข</td></tr>'}
+          ${list.map(j => {
+            const idx = state.jobs.indexOf(j);
+            return `
+              <tr>
+                <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Job_ID)}</div></td>
+                <td>${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</td>
+                <td>${PCT.esc(j.Tech_Name)}<div style="font-size:11px;color:var(--primary);font-weight:600;">${PCT.esc(j.Plate_No)}</div></td>
+                <td>${PCT.esc(j.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Phone || '')}</div></td>
+                <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
+                <td>${jobStatusBadge(j.Review_Status)} ${j.Linked_Doc_No ? `<div style="font-size:11px;font-weight:700;color:var(--success);">${PCT.esc(j.Linked_Doc_No)}</div>` : ''}</td>
+                <td style="white-space:nowrap;">
+                  <button class="btn btn-primary btn-sm" onclick="AdminApp.inspectJob(${idx})">🔍 ตรวจ</button>
+                  ${j.Review_Status === 'VOID' ? `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืน</button>` : ''}
+                </td>
+              </tr>`;
+          }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">ไม่พบใบงานตามเงื่อนไข</td></tr>'}
         </tbody>
       </table>`;
   }
@@ -200,6 +451,10 @@
     const f = j.forms || {};
     let photos = [];
     try { photos = JSON.parse(f.Photos_JSON || '[]'); } catch (e) {}
+    let riskObj = {};
+    try { riskObj = JSON.parse(f.Risk_Waiver_JSON || '{}'); } catch (e) {}
+    const customRiskNote = f.Custom_Risk_Note || riskObj.customRiskNote || '';
+    const privateFeedback = j.privateFeedback || f.Private_Feedback || '';
 
     const imgPreview = url => {
       if (!url) return '<span style="color:var(--muted);font-size:12px;">ไม่มีรูป</span>';
@@ -208,28 +463,40 @@
     };
 
     $('adm-modal-body').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
         <div>
-          <h3 style="margin:0;">ตรวจใบงาน SO: ${PCT.esc(j.SO_Number)} (${PCT.esc(j.Job_ID)})</h3>
-          <div style="font-size:12px;color:var(--muted);">ช่าง: ${PCT.esc(j.Tech_Name)} | ทะเบียนรถ: ${PCT.esc(j.Plate_No)} | วันที่: ${PCT.esc(j.Service_Date)}</div>
+          <h3 style="margin:0;">Order: ${PCT.esc(j.SO_Number)} (${PCT.esc(j.Job_ID)})</h3>
+          <div style="font-size:12px;color:var(--muted);">ช่าง: ${PCT.esc(j.Tech_Name)} | รถ: ${PCT.esc(j.Plate_No)} | วันที่: ${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</div>
         </div>
         ${jobStatusBadge(j.Review_Status)}
       </div>
 
+      ${privateFeedback ? `
+        <div style="background:#F5F3FF;border:1.5px solid #C4B5FD;border-radius:10px;padding:12px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:800;color:#5B21B6;margin-bottom:4px;">🔒 หมายเหตุปรับปรุงลับจากลูกค้า (Private Feedback — ช่างมองไม่เห็น)</div>
+          <div style="font-size:13.5px;color:#1E1B4B;white-space:pre-line;">${PCT.esc(typeof privateFeedback === 'string' ? privateFeedback : (privateFeedback.privateNote || JSON.stringify(privateFeedback)))}</div>
+        </div>` : ''}
+
+      ${customRiskNote ? `
+        <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:700;color:#991B1B;">⚠️ หมายเหตุความเสี่ยงอื่นๆ ที่แจ้งลูกค้าก่อนติดตั้ง:</div>
+          <div style="font-size:13px;color:#7F1D1D;margin-top:3px;">${PCT.esc(customRiskNote)}</div>
+        </div>` : ''}
+
       ${j.Edit_Code ? `
       <div style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div>
-          <div style="font-size:11px;font-weight:700;color:#92400E;">🔑 รหัสสุ่มสำหรับปลดล็อกแก้ไขเคสนี้ (แสดงเฉพาะหน้าหลังบ้านเท่านั้น)</div>
+          <div style="font-size:11px;font-weight:700;color:#92400E;">🔑 รหัสสุ่มสำหรับปลดล็อกแก้ไขเคสนี้</div>
           <div style="font-size:20px;font-weight:900;letter-spacing:4px;color:#B45309;" id="adm-edit-code-val">${PCT.esc(j.Edit_Code)}</div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn btn-warning btn-sm" onclick="AdminApp.copyEditCode('${PCT.esc(j.Edit_Code)}')">📋 คัดลอกส่งช่าง</button>
-          <button class="btn btn-ghost btn-sm" onclick="AdminApp.regenEditCode('${PCT.esc(j.Job_ID)}')">🔄 สุ่มรหัสใหม่</button>
+          <button class="btn btn-warning btn-sm" onclick="AdminApp.copyEditCode('${PCT.esc(j.Edit_Code)}')">📋 คัดลอก</button>
+          <button class="btn btn-ghost btn-sm" onclick="AdminApp.regenEditCode('${PCT.esc(j.Job_ID)}')">🔄 สุ่มใหม่</button>
         </div>
       </div>` : ''}
 
       <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;">
-        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">ข้อมูลลูกค้าสำหรับออกใบกำกับภาษี / ใบเสร็จ</div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">ข้อมูลลูกค้าสำหรับออกใบกำกับภาษี (WB5)</div>
         <div class="form-grid">
           <div class="field"><label>ชื่อลูกค้า / นิติบุคคล</label><input id="rev-cname" class="input" value="${PCT.esc(j.Customer_Name || '')}" /></div>
           <div class="field"><label>เบอร์โทร</label><input id="rev-cphone" class="input" value="${PCT.esc(j.Customer_Phone || '')}" /></div>
@@ -239,67 +506,52 @@
         <div class="field"><label>ที่อยู่</label><input id="rev-caddr" class="input" value="${PCT.esc(j.Customer_Address || '')}" /></div>
       </div>
 
-      <table class="data-table" style="margin-bottom:12px;">
-        <thead><tr><th>รายการ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม (฿)</th><th>ตัดสต็อกรถ</th></tr></thead>
-        <tbody>
-          ${(j.items || []).map(it => `
-            <tr>
-              <td>${PCT.esc(it.Item_Name)} ${String(it.Item_ID) === 'CUSTOM' ? '<span class="badge badge-amber">✏️ รายการพิมพ์เอง</span>' : `<span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU || it.Item_ID)})</span>`}</td>
-              <td class="num">${it.Qty} ${PCT.esc(it.Unit)}</td>
-              <td class="num">${PCT.fmtMoney(it.Locked_Unit_Price)}</td>
-              <td class="num">${PCT.fmtMoney(it.Line_Total)}</td>
-              <td>${it.Stock_Deducted === 'TRUE' ? '<span class="badge badge-green">ตัดแล้ว</span>' : '<span class="badge badge-gray">บริการ</span>'}</td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-
-      <div style="display:flex;justify-content:space-between;background:#EFF6FF;padding:12px;border-radius:10px;margin-bottom:12px;font-size:13px;">
-        <div>
-          <strong>วิธีชำระ:</strong> ${PCT.esc(j.Payment_Method)}<br/>
-          <strong>หมายเหตุส่วนลดจากช่าง:</strong> ${PCT.esc(j.Discount_Note || 'ไม่มี')}
-        </div>
-        <div style="text-align:right;">
-          รวม: ฿${PCT.fmtMoney(j.Subtotal)} | ส่วนลด: -฿${PCT.fmtMoney(j.Discount_Amount)}<br/>
-          ก่อน VAT: ฿${PCT.fmtMoney(j.Before_VAT)} | VAT ${j.VAT_Rate}%: ฿${PCT.fmtMoney(j.VAT_Amount)}<br/>
-          <strong style="font-size:16px;color:var(--primary);">ยอดสุทธิ: ฿${PCT.fmtMoney(j.Grand_Total)}</strong>
-        </div>
+      <div class="table-wrap" style="margin-bottom:12px;">
+        <table class="data-table">
+          <thead><tr><th>รายการ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม (฿)</th><th>สต็อก</th></tr></thead>
+          <tbody>
+            ${(j.items || []).map(it => `
+              <tr>
+                <td>${PCT.esc(it.Item_Name)} <span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU || it.Item_ID)})</span></td>
+                <td class="num">${it.Qty} ${PCT.esc(it.Unit)}</td>
+                <td class="num">${PCT.fmtMoney(it.Locked_Unit_Price)}</td>
+                <td class="num">${PCT.fmtMoney(it.Line_Total)}</td>
+                <td>${it.Stock_Deducted === 'TRUE' ? '<span class="badge badge-green">ตัดแล้ว</span>' : '<span class="badge badge-gray">บริการ</span>'}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+      <div class="grid-equal" style="margin-bottom:14px;">
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
           <div style="font-weight:700;font-size:12px;margin-bottom:6px;">💳 หลักฐานสลิปโอนเงิน</div>
           ${imgPreview(j.Slip_Drive_URL)}
         </div>
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
-          <div style="font-weight:700;font-size:12px;margin-bottom:6px;">📂 หลักฐานปิดงาน 8 ช่อง (${photos.length} ไฟล์)</div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;">📂 หลักฐานปิดงาน (${photos.length} ไฟล์)</div>
           <div style="font-size:12px;line-height:1.6;">
-            • Risk Waiver: <strong>${f.Risk_Waiver_Enabled || (f.riskWaiverEnabled ? 'ใช่' : 'ไม่')}</strong> |
-            SO Checklist ผ่าน: <strong>${f.Checklist_Passed || (f.checklistPassed ? 'ใช่' : 'ไม่')}</strong><br/>
-            ${photos.map(ph => {
-              const isVid = ph.type === 'video' || ph.tag === 'CLEANING_VIDEO';
-              if (ph.url && ph.url.startsWith('data:')) {
-                return `<div style="margin-top:4px;">• <strong>${PCT.esc(ph.label || ph.tag)}</strong> ${isVid ? '(วิดีโอใน Demo)' : '(แนบแล้ว)'}</div>`;
-              }
-              return ph.url ? `<div style="margin-top:4px;">• <a href="${PCT.esc(ph.url)}" target="_blank">${isVid ? '🎬' : '🖼️'} ${PCT.esc(ph.label || ph.tag)}</a></div>` : '';
-            }).join('')}
-            ${j.Drive_Folder_URL ? `<a href="${PCT.esc(j.Drive_Folder_URL)}" target="_blank" class="btn btn-outline btn-sm" style="margin-top:8px;">📁 เปิดโฟลเดอร์ Google Drive งานนี้</a>` : ''}
+            ${photos.map(ph => ph.url ? `<div>• <a href="${PCT.esc(ph.url)}" target="_blank">${PCT.esc(ph.label || ph.tag)}</a></div>` : '').join('')}
+            ${f.Survey_Photo_URL ? `<div>• <a href="${PCT.esc(f.Survey_Photo_URL)}" target="_blank">⭐ รูปใบประเมินความพึงพอใจ</a></div>` : ''}
+            ${j.Drive_Folder_URL ? `<a href="${PCT.esc(j.Drive_Folder_URL)}" target="_blank" class="btn btn-outline btn-sm" style="margin-top:8px;">📁 เปิดโฟลเดอร์ Drive</a>` : ''}
           </div>
         </div>
       </div>
 
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
-        <div>
-          ${j.Review_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (Void & คืนสต็อกรถ)</button>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${j.Review_Status !== 'VOID'
+            ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (Void & คืนสต็อก)</button>`
+            : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน (Restore & ตัดสต็อกคืน)</button>
+               <button class="btn btn-outline btn-sm" onclick="AdminApp.openAdminCreateJobModal(${idx})">📋 คัดลอกสร้าง Order ใหม่</button>`}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ปิด</button>
           ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
-            <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จอย่างย่อ (RE)</button>
-            <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">✅ อนุมัติ & ออกใบกำกับภาษี (INV)</button>
+            <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ใบเสร็จอย่างย่อ (RE)</button>
+            <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">✅ อนุมัติ & ออกใบกำกับภาษี (WB5)</button>
           ` : ''}
         </div>
-      </div>
-    `;
+      </div>`;
     $('adm-modal').classList.remove('hidden');
   }
 
@@ -309,7 +561,98 @@
     const res = await PCT.api('reviewJob', { jobId, status: 'VOID', reason });
     if (!res.ok) return PCT.toast(res.error, 'error');
     closeModal();
-    PCT.toast('ยกเลิกใบงานและคืนสต็อกรถเรียบร้อยแล้ว', 'success');
+    PCT.toast('ยกเลิกใบงานและคืนสต็อกรถแล้ว (หากกดผิดสามารถกดกู้คืนได้ในสถานะ VOID)', 'success');
+    loadJobs();
+  }
+
+  async function restoreVoidJob(jobId) {
+    if (!confirm(`ยืนยันกู้คืนใบงาน ${jobId} กลับมาเป็น PENDING_REVIEW และตัดสต็อกรถคืนตามรายการเดิม?`)) return;
+    const res = await PCT.api('restoreVoidJob', { jobId });
+    if (!res.ok) return PCT.toast(res.error || 'กู้คืนไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast('กู้คืนใบงานและตัดสต็อกรถเรียบร้อยแล้ว!', 'success');
+    loadJobs();
+  }
+
+  /* ---- ADMIN CREATE NEW ORDER MODAL (Admin #4) ---- */
+  function openAdminCreateJobModal(cloneIdx) {
+    const src = (cloneIdx != null && state.jobs[cloneIdx]) ? state.jobs[cloneIdx] : null;
+    state.adminOrderItems = src ? (src.items || []).map(it => ({
+      itemId: it.Item_ID, qty: Number(it.Qty || 1),
+      isCustom: it.Item_ID === 'CUSTOM', customName: it.Item_Name, customUnit: it.Unit, customUnitPrice: Number(it.Locked_Unit_Price || 0)
+    })) : [];
+    const plates = (state.boot.vehicles || []).map(v => `<option value="${PCT.esc(v.Plate_No)}" ${src && src.Plate_No === v.Plate_No ? 'selected' : ''}>${PCT.esc(v.Plate_No)}</option>`).join('');
+    const catOpts = (state.boot.catalog || []).map(c => `<option value="${PCT.esc(c.id)}">[${PCT.esc(c.category)}] ${PCT.esc(c.nameTh)} (฿${PCT.fmtMoney(c.price || 0)}/${PCT.esc(c.unit)})</option>`).join('');
+
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 10px;">➕ สร้าง Order / ใบงานใหม่จากหน้า Admin</h3>
+      <div class="form-grid">
+        <div class="field">
+          <label>เลข Order (ครบ 18 หลัก เช่น ASTH26120380021900) *</label>
+          <input id="ao-so" class="input" value="${PCT.esc(src ? src.SO_Number : '')}" placeholder="ASTH26120380021900" style="text-transform:uppercase;font-weight:700;" />
+        </div>
+        <div class="field"><label>วันที่ให้บริการ</label><input id="ao-date" type="date" class="input" value="${PCT.esc(src ? src.Service_Date : PCT.todayStr())}" /></div>
+        <div class="field"><label>ทะเบียนรถ (ตัดสต็อกคันนี้) *</label><select id="ao-plate" class="input">${plates}</select></div>
+        <div class="field">
+          <label>ประเภทสินค้า</label>
+          <select id="ao-cat" class="input">
+            <option value="air">แอร์ (Air)</option><option value="washer">เครื่องซักผ้า</option>
+            <option value="fridge">ตู้เย็น</option><option value="tv">ทีวี</option><option value="vacuum">เครื่องดูดฝุ่น</option><option value="oow">OOW</option>
+          </select>
+        </div>
+        <div class="field"><label>ชื่อลูกค้า *</label><input id="ao-cname" class="input" value="${PCT.esc(src ? src.Customer_Name : '')}" /></div>
+        <div class="field"><label>เบอร์โทรลูกค้า</label><input id="ao-cphone" class="input" value="${PCT.esc(src ? src.Customer_Phone : '')}" /></div>
+      </div>
+      <div class="toolbar">
+        <select id="ao-pick" class="input" style="flex:1;"><option value="">-- เพิ่มอุปกรณ์จากราคากลาง --</option>${catOpts}</select>
+        <button class="btn btn-outline btn-sm" onclick="AdminApp.addAdminOrderItem()">➕ เพิ่ม</button>
+      </div>
+      <div id="ao-items-wrap" style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:10px;"></div>
+      <div class="form-grid">
+        <div class="field"><label>ส่วนลด (บาท)</label><input id="ao-disc" type="number" class="input" value="0" min="0" /></div>
+        <div class="field"><label>วิธีชำระเงิน</label><select id="ao-pay" class="input"><option value="TRANSFER">โอนเงิน (TRANSFER)</option><option value="CASH">เงินสด (CASH)</option><option value="NONE">ไม่มีค่าใช้จ่าย</option></select></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-success" onclick="AdminApp.submitAdminCreateJob()">✅ สร้าง Order & ตัดสต็อกรถ</button>
+      </div>`;
+    renderAdminOrderItems();
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  function renderAdminOrderItems() {
+    $('ao-items-wrap').innerHTML = state.adminOrderItems.map((it, i) => {
+      const c = (state.boot.catalog || []).find(x => x.id === it.itemId);
+      const name = it.isCustom ? it.customName : (c ? c.nameTh : it.itemId);
+      const price = it.isCustom ? it.customUnitPrice : (c ? Number(c.price || 0) : 0);
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #F1F5F9;font-size:12.5px;">
+          <span style="flex:1;"><strong>${PCT.esc(name)}</strong> (฿${PCT.fmtMoney(price)})</span>
+          <input type="number" class="input" value="${it.qty}" min="0.5" step="0.5" style="width:72px;" onchange="AdminApp.setAdminOrderQty(${i}, this.value)" />
+          <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeAdminOrderItem(${i})">✕</button>
+        </div>`;
+    }).join('') || '<div style="text-align:center;color:var(--muted);font-size:12px;">ยังไม่มีรายการอุปกรณ์</div>';
+  }
+
+  async function submitAdminCreateJob() {
+    const check = PCT.validateOrderNumber($('ao-so').value, state.boot && state.boot.company);
+    if (!check.valid) return PCT.toast(`เลข Order ไม่ครบตามรูปแบบ (${check.rule.prefixes.join('/')} + ตัวเลข รวม ${check.rule.length} หลัก)`, 'error');
+    const cname = $('ao-cname').value.trim();
+    if (!cname) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
+    const res = await PCT.api('adminCreateJob', {
+      soNumber: check.normalized,
+      serviceDate: $('ao-date').value || PCT.todayStr(),
+      plateNo: $('ao-plate').value,
+      category: $('ao-cat').value,
+      customerName: cname,
+      customerPhone: $('ao-cphone').value.trim(),
+      items: state.adminOrderItems,
+      extraDiscount: Number($('ao-disc').value || 0),
+      paymentMethod: $('ao-pay').value
+    });
+    if (!res.ok) return PCT.toast(res.error || 'สร้าง Order ไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`สร้าง Order ${check.normalized} (${res.jobId}) เรียบร้อยแล้ว!`, 'success');
     loadJobs();
   }
 
@@ -321,7 +664,6 @@
     const custBranch = $('rev-cbranch').value.trim();
     const custAddr = $('rev-caddr').value.trim();
 
-    // Update customer details on job record first
     await PCT.api('reviewJob', {
       jobId: j.Job_ID, status: 'APPROVED',
       customerName: custName, customerPhone: custPhone, customerTaxId: custTax,
@@ -338,250 +680,179 @@
       customerName: custName, customerTaxId: custTax, branchCode: custBranch,
       customerAddress: custAddr, customerPhone: custPhone,
       items, discountAmount: Number(j.Discount_Amount || 0), vatRate: Number(j.VAT_Rate || 7),
-      paymentStatus: 'PAID', paymentMethod: j.Payment_Method || 'TRANSFER', transferDate: j.Service_Date
+      paymentMethod: j.Payment_Method
     });
-    if (!res.ok) return PCT.toast(res.error, 'error');
+    if (!res.ok) return PCT.toast(res.error || 'ออกบิลไม่สำเร็จ', 'error');
     closeModal();
-    PCT.toast(`ออกเอกสารเลขที่ ${res.docNo} เรียบร้อย!`, 'success');
-    await loadDocuments();
-    goPage('documents');
-    const created = state.docs.find(d => d.Doc_No === res.docNo);
-    if (created) openPrintDoc(created);
+    PCT.toast(`ออกเอกสาร ${res.doc.Doc_No} ลงชีทใบกำกับภาษี (WB5) แล้ว!`, 'success');
+    openPrintDoc(res.doc);
+    loadJobs();
   }
 
   /* ============================================================
-   * 3. DOCUMENTS (FLOWACCOUNT-STYLE TAX INVOICE / RECEIPT + A4 PRINT)
+   * 3. DOCUMENTS (WB5 SEPARATE TAX INVOICE SHEET)
    * ============================================================ */
   async function loadDocuments() {
+    const wb5 = (state.boot && state.boot.company && state.boot.company.taxInvoiceSheetUrl) || window.PCT_CONFIG.sheets.taxInvoices;
+    const btnWb5 = $('btn-open-wb5');
+    if (btnWb5) {
+      if (wb5) { btnWb5.href = wb5; btnWb5.classList.remove('hidden'); }
+      else btnWb5.classList.add('hidden');
+    }
     const res = await PCT.api('getDocuments');
     if (!res.ok) return PCT.toast(res.error, 'error');
     state.docs = res.documents || [];
     $('docs-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เลขที่เอกสาร</th><th>ประเภท</th><th>วันที่</th><th>SO อ้างอิง</th><th>ชื่อลูกค้า</th><th class="num">ยอดรวมสุทธิ</th><th>สถานะ</th><th>ดำเนินการ</th></tr></thead>
+        <thead><tr><th>เลขที่เอกสาร</th><th>ประเภท</th><th>วันที่</th><th>Order</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
         <tbody>
           ${state.docs.map((d, idx) => `
             <tr>
               <td><strong>${PCT.esc(d.Doc_No)}</strong></td>
-              <td>${d.Doc_Type === 'RECEIPT' ? '<span class="badge badge-blue">ใบเสร็จ (RE)</span>' : '<span class="badge badge-green">ใบกำกับภาษี (INV)</span>'}</td>
-              <td>${PCT.esc(d.Doc_Date)}</td>
+              <td>${PCT.esc(d.Doc_Type)}</td>
+              <td>${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</td>
               <td>${PCT.esc(d.SO_Number || '-')}</td>
-              <td>${PCT.esc(d.Customer_Name)}<div style="font-size:11px;color:var(--muted);">${PCT.esc(d.Customer_Tax_ID || '')}</div></td>
+              <td>${PCT.esc(d.Customer_Name)}</td>
               <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
-              <td>${d.Payment_Status === 'VOID' ? '<span class="badge badge-red">ยกเลิก VOID</span>' : (d.Payment_Status === 'PAID' ? '<span class="badge badge-green">ชำระแล้ว</span>' : '<span class="badge badge-amber">รอชำระ</span>')}</td>
+              <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
               <td style="white-space:nowrap;">
-                <button class="btn btn-primary btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ พิมพ์ A4 (2 ชุด)</button>
-                ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4</button>
+                ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
               </td>
-            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีใบเสร็จ/ใบกำกับภาษีที่ออก</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีใบกำกับภาษี/ใบเสร็จใน WB5</td></tr>'}
         </tbody>
       </table>`;
   }
 
   function openManualDocModal() {
     state.manualItems = [{ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discount: 0 }];
-    const catOpts = (state.boot.catalog || []).map(c => `<option value="${PCT.esc(c.id)}">${PCT.esc(c.id)} — ${PCT.esc(c.nameTh)} (฿${c.price || 0})</option>`).join('');
+    const catOpts = (state.boot && state.boot.catalog || []).map(c => `<option value="${PCT.esc(c.id)}">${PCT.esc(c.nameTh)} (฿${PCT.fmtMoney(c.price || 0)})</option>`).join('');
     $('adm-modal-body').innerHTML = `
-      <h3 style="margin:0 0 12px;">➕ สร้างใบกำกับภาษี / ใบเสร็จรับเงิน (FlowAccount Style)</h3>
+      <h3 style="margin:0 0 10px;">➕ ออกใบกำกับภาษี / ใบเสร็จรับเงินใหม่ (WB5)</h3>
       <div class="form-grid">
-        <div class="field"><label>ประเภทเอกสาร</label>
-          <select id="md-type" class="input"><option value="TAX_INVOICE">ใบกำกับภาษี / ใบส่งสินค้า / ใบเสร็จ (INV)</option><option value="RECEIPT">ใบเสร็จรับเงินอย่างย่อ (RE)</option></select>
-        </div>
-        <div class="field"><label>วันที่เอกสาร</label><input id="md-date" class="input" type="date" value="${PCT.todayStr()}" /></div>
-        <div class="field"><label>นามลูกค้า / บริษัท *</label><input id="md-cname" class="input" placeholder="ชื่อลูกค้าหรือชื่อบริษัท" /></div>
+        <div class="field"><label>ประเภทเอกสาร</label><select id="md-type" class="input"><option value="TAX_INVOICE">ใบกำกับภาษี / ใบเสร็จรับเงิน (INV)</option><option value="RECEIPT">ใบเสร็จรับเงินอย่างย่อ (RE)</option></select></div>
+        <div class="field"><label>วันที่เอกสาร</label><input id="md-date" type="date" class="input" value="${PCT.todayStr()}" /></div>
+        <div class="field"><label>ชื่อลูกค้า / นิติบุคคล *</label><input id="md-cname" class="input" /></div>
         <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="md-ctax" class="input" maxlength="13" /></div>
         <div class="field"><label>สาขา</label><input id="md-cbranch" class="input" value="สำนักงานใหญ่" /></div>
-        <div class="field"><label>เลข SO อ้างอิง (ถ้ามี)</label><input id="md-so" class="input" placeholder="SO..." /></div>
+        <div class="field"><label>เลข Order อ้างอิง</label><input id="md-so" class="input" placeholder="ASTH26120380021900" /></div>
       </div>
-      <div class="field"><label>ที่อยู่ลูกค้า</label><input id="md-caddr" class="input" placeholder="ที่อยู่เต็มสำหรับพิมพ์บนใบกำกับภาษี" /></div>
-      <div style="display:flex;gap:8px;align-items:center;margin:10px 0;">
-        <select id="md-pick-cat" class="input" style="flex:1;"><option value="">-- เลือกเพิ่มจากราคากลาง --</option>${catOpts}</select>
+      <div class="field"><label>ที่อยู่ลูกค้า</label><input id="md-caddr" class="input" /></div>
+      <div class="toolbar">
+        <select id="md-pick-cat" class="input" style="flex:1;">${catOpts}</select>
         <button class="btn btn-outline btn-sm" onclick="AdminApp.addManualFromCatalog()">➕ เพิ่มจากราคากลาง</button>
-        <button class="btn btn-ghost btn-sm" onclick="AdminApp.addManualBlank()">+ แถวเปล่า</button>
+        <button class="btn btn-ghost btn-sm" onclick="AdminApp.addManualBlank()">➕ เพิ่มแถวเปล่า</button>
       </div>
       <div id="md-lines-wrap"></div>
-      <div class="form-grid" style="margin-top:10px;">
-        <div class="field"><label>ส่วนลดท้ายบิล (%)</label><input id="md-disc" class="input" type="number" min="0" max="100" step="0.5" value="0" oninput="AdminApp.renderManualLines()" /></div>
-        <div class="field"><label>วันที่โอนเงิน / สถานะ</label>
-          <div style="display:flex;gap:6px;">
-            <input id="md-tdate" class="input" type="date" value="${PCT.todayStr()}" style="flex:1;" />
-            <select id="md-pstat" class="input"><option value="PAID">ชำระแล้ว</option><option value="UNPAID">รอชำระ</option></select>
-          </div>
-        </div>
-      </div>
-      <div id="md-totals-box" style="background:#EFF6FF;padding:12px;border-radius:10px;text-align:right;font-size:13px;margin:10px 0;"></div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
-        <button class="btn btn-primary" onclick="AdminApp.submitManualDoc()">💾 บันทึก & ออกเลขที่เอกสาร</button>
-      </div>
-    `;
+        <button class="btn btn-success" onclick="AdminApp.submitManualDoc()">✅ ออกเอกสาร & พิมพ์ A4</button>
+      </div>`;
     renderManualLines();
     $('adm-modal').classList.remove('hidden');
   }
 
   function renderManualLines() {
-    const vatRate = Number(state.boot.company.vatRate || 7);
-    let sub = 0;
-    const rows = state.manualItems.map((it, i) => {
-      const total = PCT.round2(Number(it.qty || 0) * Number(it.unitPrice || 0));
-      sub = PCT.round2(sub + total);
-      return `
-        <tr>
-          <td><input class="input" style="width:100%;" value="${PCT.esc(it.name)}" onchange="AdminApp.setManualField(${i},'name',this.value)" placeholder="ชื่อรายการ" /></td>
-          <td><input class="input" type="number" step="0.5" style="width:70px;" value="${it.qty}" onchange="AdminApp.setManualField(${i},'qty',Number(this.value))" /></td>
-          <td><input class="input" style="width:65px;" value="${PCT.esc(it.unit)}" onchange="AdminApp.setManualField(${i},'unit',this.value)" /></td>
-          <td><input class="input" type="number" step="1" style="width:95px;" value="${it.unitPrice}" onchange="AdminApp.setManualField(${i},'unitPrice',Number(this.value))" /></td>
-          <td class="num"><strong>${PCT.fmtMoney(total)}</strong></td>
-          <td><button class="btn btn-ghost btn-sm" onclick="AdminApp.removeManualLine(${i})">✕</button></td>
-        </tr>`;
-    }).join('');
-    $('md-lines-wrap').innerHTML = `
-      <table class="data-table"><thead><tr><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th class="num">รวม</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
-    const discPct = Math.min(100, Math.max(0, Number(($('md-disc') && $('md-disc').value) || 0)));
-    const disc = PCT.round2(sub * (discPct / 100));
-    state.manualDiscountAmt = disc;
-    const beforeVat = PCT.round2(sub - disc);
-    const vat = PCT.round2(beforeVat * (vatRate / 100));
-    const grand = PCT.round2(beforeVat + vat);
-    $('md-totals-box').innerHTML = `
-      รวมเงิน: ฿${PCT.fmtMoney(sub)} | ส่วนลด (${discPct}%): -฿${PCT.fmtMoney(disc)} | มูลค่าก่อน VAT: ฿${PCT.fmtMoney(beforeVat)} | VAT ${vatRate}%: ฿${PCT.fmtMoney(vat)}<br/>
-      <strong style="font-size:17px;color:var(--primary);">ยอดรวมสุทธิ: ฿${PCT.fmtMoney(grand)} (${PCT.thaiBahtText(grand)})</strong>
-    `;
+    $('md-lines-wrap').innerHTML = state.manualItems.map((it, i) => `
+      <div style="display:grid;grid-template-columns:2fr .7fr .7fr 1fr auto;gap:6px;margin-bottom:6px;">
+        <input class="input" value="${PCT.esc(it.name)}" placeholder="รายการ" oninput="AdminApp.setManualField(${i},'name',this.value)" />
+        <input class="input" type="number" value="${it.qty}" oninput="AdminApp.setManualField(${i},'qty',Number(this.value))" />
+        <input class="input" value="${PCT.esc(it.unit)}" oninput="AdminApp.setManualField(${i},'unit',this.value)" />
+        <input class="input" type="number" value="${it.unitPrice}" oninput="AdminApp.setManualField(${i},'unitPrice',Number(this.value))" />
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeManualLine(${i})">✕</button>
+      </div>`).join('');
   }
 
   async function submitManualDoc() {
-    const valid = state.manualItems.filter(i => i.name.trim() && Number(i.qty) > 0);
-    if (!valid.length) return PCT.toast('กรุณากรอกรายการอย่างน้อย 1 รายการ', 'error');
+    const cname = $('md-cname').value.trim();
+    if (!cname) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
+    const items = state.manualItems.filter(i => i.name && Number(i.qty) > 0);
+    if (!items.length) return PCT.toast('เพิ่มอย่างน้อย 1 รายการ', 'error');
     const res = await PCT.api('issueDocument', {
       docType: $('md-type').value, docDate: $('md-date').value, soNumber: $('md-so').value.trim(),
-      customerName: $('md-cname').value.trim() || 'ลูกค้าทั่วไป', customerTaxId: $('md-ctax').value.trim(),
-      branchCode: $('md-cbranch').value.trim() || 'สำนักงานใหญ่', customerAddress: $('md-caddr').value.trim(),
-      items: valid, discountAmount: Number(state.manualDiscountAmt || 0),
-      vatRate: Number(state.boot.company.vatRate || 7),
-      paymentStatus: $('md-pstat').value, transferDate: $('md-tdate').value
+      customerName: cname, customerTaxId: $('md-ctax').value.trim(), branchCode: $('md-cbranch').value.trim(),
+      customerAddress: $('md-caddr').value.trim(), items, vatRate: 7, paymentMethod: 'TRANSFER'
     });
     if (!res.ok) return PCT.toast(res.error, 'error');
     closeModal();
-    PCT.toast(`สร้างเอกสาร ${res.docNo} เรียบร้อยแล้ว`, 'success');
-    await loadDocuments();
-    goPage('documents');
-    const created = state.docs.find(d => d.Doc_No === res.docNo);
-    if (created) openPrintDoc(created);
+    openPrintDoc(res.doc);
+    loadDocuments();
   }
 
   async function voidDoc(docNo) {
-    const reason = prompt(`ระบุเหตุผลการยกเลิก (Void) เอกสาร ${docNo}:`);
+    const reason = prompt(`เหตุผลการยกเลิก (Void) เอกสาร ${docNo}:`);
     if (!reason) return;
     const res = await PCT.api('voidDocument', { docNo, reason });
     if (!res.ok) return PCT.toast(res.error, 'error');
-    PCT.toast(`ยกเลิกเอกสาร ${docNo} แล้ว`, 'success');
+    PCT.toast('ยกเลิกเอกสารเรียบร้อยแล้ว', 'success');
     loadDocuments();
   }
 
   function openPrintDoc(doc) {
-    const c = state.boot.company;
-    const isTax = doc.Doc_Type !== 'RECEIPT';
-    const copies = [
-      { label: isTax ? 'ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า / ใบเสร็จรับเงิน' : 'ต้นฉบับใบเสร็จรับเงิน', sub: 'ORIGINAL (เอกสารออกเป็นชุด)' },
-      { label: isTax ? 'สำเนาใบกำกับภาษี / ใบส่งสินค้า / ใบเสร็จรับเงิน' : 'สำเนาใบเสร็จรับเงิน', sub: 'COPY (เอกสารออกเป็นชุด)' }
-    ];
-
-    $('print-pages').innerHTML = copies.map(cp => `
+    const comp = state.boot.company || window.PCT_CONFIG.defaultCompany;
+    let items = [];
+    try { items = typeof doc.Items_JSON === 'string' ? JSON.parse(doc.Items_JSON) : (doc.items || []); } catch (e) {}
+    const renderPage = copyLabel => `
       <div class="a4-page">
-        ${doc.Payment_Status === 'VOID' ? '<div style="position:absolute;top:40%;left:25%;font-size:72px;color:rgba(220,38,38,.22);font-weight:900;transform:rotate(-24deg);pointer-events:none;">ยกเลิก / VOID</div>' : ''}
-        <div class="inv-top" style="border-bottom:3px solid #0F4C81;padding-bottom:12px;">
-          <div style="display:flex;align-items:flex-start;gap:12px;max-width:64%;">
-            <img src="assets/icon-192.png" alt="PCT" style="width:58px;height:58px;border-radius:12px;flex-shrink:0;" />
-            <div>
-              <div style="font-size:16px;font-weight:800;color:#0D2B4E;">${PCT.esc(c.nameTh)}</div>
-              <div style="font-size:10.5px;font-weight:700;color:#0F4C81;">${PCT.esc(c.nameEn)}</div>
-              <div style="font-size:11px;margin-top:4px;line-height:1.45;color:#334155;">
-                ${PCT.esc(c.address)}<br/>
-                ทะเบียนนิติบุคคลเลขที่ / Tax ID: <strong>${PCT.esc(c.taxId)}</strong> (${PCT.esc(c.branch)}) โทร: ${PCT.esc(c.phone)}
-              </div>
-            </div>
+        ${doc.Payment_Status === 'VOID' ? '<div style="position:absolute;top:40%;left:25%;font-size:72px;color:rgba(220,38,38,.22);font-weight:900;transform:rotate(-24deg);">ยกเลิก / VOID</div>' : ''}
+        <div class="inv-top">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#0F4C81;">${PCT.esc(comp.nameTh)}</div>
+            <div style="font-size:11px;font-weight:700;">${PCT.esc(comp.nameEn)}</div>
+            <div style="font-size:11px;margin-top:3px;">${PCT.esc(comp.address)}</div>
+            <div style="font-size:11px;">เลขประจำตัวผู้เสียภาษี: <strong>${PCT.esc(String(comp.taxId || '0105568165636'))}</strong> (${PCT.esc(comp.branch)})</div>
           </div>
-          <div class="inv-doc-badge" style="background:#EFF6FF;border:2px solid #0F4C81;">
-            <div class="title-th">${cp.label}</div>
-            <div class="copy-tag">${cp.sub}</div>
+          <div class="inv-doc-badge">
+            <div class="title-th">${doc.Doc_Type === 'RECEIPT' ? 'ใบเสร็จรับเงินอย่างย่อ' : 'ใบกำกับภาษี / ใบเสร็จรับเงิน'}</div>
+            <div style="font-size:11px;">${doc.Doc_Type === 'RECEIPT' ? 'RECEIPT' : 'TAX INVOICE / RECEIPT'}</div>
+            <div class="copy-tag">${copyLabel}</div>
           </div>
         </div>
-
         <div class="inv-meta-grid">
           <div class="inv-box">
-            <strong>นามลูกค้า / Customer Name:</strong> ${PCT.esc(doc.Customer_Name)}<br/>
-            <strong>ที่อยู่ / Address:</strong> ${PCT.esc(doc.Customer_Address || '-')}<br/>
-            <strong>เลขประจำตัวผู้เสียภาษี / Tax ID:</strong> ${PCT.esc(doc.Customer_Tax_ID || '-')} &nbsp; <strong>สาขา:</strong> ${PCT.esc(doc.Branch_Code || '-')}
+            <strong>ลูกค้า:</strong> ${PCT.esc(doc.Customer_Name)}<br/>
+            <strong>ที่อยู่:</strong> ${PCT.esc(doc.Customer_Address || '-')}<br/>
+            <strong>เลขประจำตัวผู้เสียภาษี:</strong> ${PCT.esc(doc.Customer_Tax_ID || '-')} (${PCT.esc(doc.Branch_Code || 'สำนักงานใหญ่')})
           </div>
           <div class="inv-box">
-            <strong>เลขที่ / No.:</strong> <span style="font-size:13px;font-weight:800;color:#0F4C81;">${PCT.esc(doc.Doc_No)}</span><br/>
-            <strong>วันที่ / Date:</strong> ${PCT.esc(doc.Doc_Date)}<br/>
-            <strong>อ้างอิง SO:</strong> ${PCT.esc(doc.SO_Number || '-')}<br/>
-            <strong>วันที่โอนชำระ:</strong> ${PCT.esc(doc.Transfer_Date || doc.Doc_Date)}
+            <strong>เลขที่เอกสาร:</strong> ${PCT.esc(doc.Doc_No)}<br/>
+            <strong>วันที่:</strong> ${PCT.esc(PCT.formatDateDMY(doc.Doc_Date))}<br/>
+            <strong>อ้างอิง Order:</strong> ${PCT.esc(doc.SO_Number || '-')}
           </div>
         </div>
-
         <table class="inv-table">
-          <thead>
-            <tr>
-              <th style="width:40px;">ลำดับ<br/>No.</th>
-              <th style="width:82px;">รหัสสินค้า<br/>Code</th>
-              <th>รายการสินค้า / บริการ<br/>Description</th>
-              <th style="width:65px;">จำนวน<br/>Qty</th>
-              <th style="width:60px;">หน่วย<br/>Unit</th>
-              <th style="width:82px;">ราคา/หน่วย<br/>Unit Price</th>
-              <th style="width:72px;">ส่วนลด<br/>Discount</th>
-              <th style="width:92px;">รวมเงิน<br/>Amount</th>
-            </tr>
-          </thead>
+          <thead><tr><th>#</th><th>รายการ</th><th>จำนวน</th><th>ราคา/หน่วย</th><th>จำนวนเงิน (บาท)</th></tr></thead>
           <tbody>
-            ${(doc.items || []).map((it, i) => `
+            ${items.map((it, i) => `
               <tr>
                 <td style="text-align:center;">${i + 1}</td>
-                <td>${PCT.esc(it.code || '-')}</td>
                 <td>${PCT.esc(it.name)}</td>
-                <td class="num">${it.qty}</td>
-                <td style="text-align:center;">${PCT.esc(it.unit)}</td>
+                <td class="num">${it.qty} ${PCT.esc(it.unit || '')}</td>
                 <td class="num">${PCT.fmtMoney(it.unitPrice)}</td>
-                <td class="num">${Number(it.discount || 0) > 0 ? PCT.fmtMoney(it.discount) : '-'}</td>
-                <td class="num">${PCT.fmtMoney(it.total)}</td>
+                <td class="num">${PCT.fmtMoney(Number(it.qty) * Number(it.unitPrice))}</td>
               </tr>`).join('')}
-            ${Array.from({ length: Math.max(0, 8 - (doc.items || []).length) }).map(() =>
-              '<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>'
-            ).join('')}
           </tbody>
         </table>
-
         <div class="inv-summary">
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div class="inv-baht-box">ตัวอักษร: (${PCT.esc(doc.Baht_Text || PCT.thaiBahtText(doc.Grand_Total))})</div>
-            <div style="font-size:10.5px;line-height:1.5;color:#334155;">
-              1. ได้รับสินค้าและบริการตามรายการข้างต้นไว้ถูกต้องเรียบร้อยแล้ว<br/>
-              2. ชำระเงินโดย: ${doc.Payment_Method === 'CASH' ? 'เงินสด' : `โอนเข้าบัญชี ${PCT.esc(c.bankName)} ${PCT.esc(c.bankAccountNo)}`}<br/>
-              3. ใบเสร็จรับเงินนี้จะสมบูรณ์ต่อเมื่อบริษัทฯ ได้รับเงินเรียบร้อยแล้วเท่านั้น
-            </div>
-          </div>
+          <div class="inv-baht-box">(${PCT.esc(doc.Baht_Text || PCT.thaiBahtText(doc.Grand_Total))})</div>
           <table class="inv-totals" style="width:100%;border-collapse:collapse;">
-            <tr><td>รวมเงิน (Subtotal)</td><td class="num">${PCT.fmtMoney(doc.Subtotal)}</td></tr>
-            <tr><td>ส่วนลด (Discount)</td><td class="num">${PCT.fmtMoney(doc.Discount_Amount)}</td></tr>
-            <tr><td>มูลค่าสินค้าหลังหักส่วนลด</td><td class="num">${PCT.fmtMoney(doc.Before_VAT)}</td></tr>
-            <tr><td>ภาษีมูลค่าเพิ่ม VAT ${doc.VAT_Rate || 7}%</td><td class="num">${PCT.fmtMoney(doc.VAT_Amount)}</td></tr>
-            <tr style="background:#EFF6FF;font-weight:800;font-size:13px;"><td>ยอดรวมสุทธิ (GRAND TOTAL)</td><td class="num">฿${PCT.fmtMoney(doc.Grand_Total)}</td></tr>
+            <tr><td>รวมเป็นเงิน</td><td class="num">${PCT.fmtMoney(doc.Subtotal)}</td></tr>
+            <tr><td>ภาษีมูลค่าเพิ่ม ${doc.VAT_Rate || 7}%</td><td class="num">${PCT.fmtMoney(doc.VAT_Amount)}</td></tr>
+            <tr style="font-weight:800;background:#EFF6FF;"><td>จำนวนเงินรวมทั้งสิ้น</td><td class="num">฿${PCT.fmtMoney(doc.Grand_Total)}</td></tr>
           </table>
         </div>
-
         <div class="inv-sigs">
-          <div class="inv-sig-box"><div class="inv-sig-line"></div><strong>ผู้รับสินค้า / ผู้รับบริการ</strong><br/>วันที่ ____/____/______</div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div><strong>ผู้ส่งสินค้า / ผู้รับเงิน</strong><br/>วันที่ ____/____/______</div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div><strong>ผู้มีอำนาจลงนาม</strong><br/>ในนาม ${PCT.esc(c.nameTh)}</div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับบริการ / ลูกค้า</div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับเงิน</div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้มีอำนาจลงนาม</div>
         </div>
-      </div>`).join('');
-
+      </div>`;
+    $('print-pages').innerHTML = renderPage('ต้นฉบับ (ORIGINAL)') + renderPage('สำเนา (COPY)');
     $('print-overlay').classList.remove('hidden');
   }
 
   /* ============================================================
-   * 4 & 5. WAREHOUSE + VEHICLE STOCK MATRIX + CAP CONFIG
+   * 4. MAIN WAREHOUSE + CREATE NEW SKU (Admin #2) + VANS
    * ============================================================ */
   async function loadMatrix() {
     const res = await PCT.api('getInventoryMatrix');
@@ -592,79 +863,144 @@
   }
 
   function renderWarehouseTable() {
-    if (!state.matrix) return;
-    const q = $('wh-search').value.trim().toLowerCase();
-    const list = (state.matrix.warehouse || []).filter(w => !q || `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q));
+    const q = ($('wh-search').value || '').trim().toLowerCase();
+    const list = (state.matrix.warehouse || []).filter(w => !q || `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_EN || ''} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q));
     $('wh-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>รหัส CM</th><th>ชื่ออุปกรณ์ (Consum)</th><th>หน่วยคลัง</th><th>ตัวแปลง → รถ</th><th class="num">คงเหลือคลังกลาง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>SKU</th><th>ชื่อสินค้า (TH / EN / ZH)</th><th>หน่วยคลัง → รถ</th><th class="num">ทุนคลัง / ทุนรถ</th><th class="num">คงเหลือคลัง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead>
         <tbody>
-          ${list.map(w => `
-            <tr>
-              <td><code>${PCT.esc(w.Stock_SKU)}</code></td>
-              <td><strong>${PCT.esc(w.Item_Name_TH)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(w.Item_Name_ZH || '')}</div></td>
-              <td>${PCT.esc(w.Unit)}</td>
-              <td style="font-size:12px;">${Number(w.Conversion_Factor || 1) > 1 ? `1 ${PCT.esc(w.Unit)} = <strong>${w.Conversion_Factor} ${PCT.esc(w.Van_Unit || '')}</strong>` : '1 : 1'}</td>
-              <td class="num" style="font-weight:800;font-size:14px;">${w.WH_On_Hand}</td>
-              <td class="num">${w.Min_Reorder_Qty}</td>
-              <td>${w.Status === 'ต้องสั่งซื้อ' ? '<span class="badge badge-red">ต้องสั่งซื้อ</span>' : '<span class="badge badge-green">ปกติ</span>'}</td>
-            </tr>`).join('')}
+          ${list.map(w => {
+            const low = Number(w.WH_On_Hand) <= Number(w.Min_Reorder_Qty);
+            const conv = Number(w.Conversion_Factor || 1);
+            const whCost = Number(w.WH_Unit_Cost || 0);
+            const vanCost = Number(w.Van_Unit_Cost || (conv > 0 ? whCost / conv : 0));
+            return `
+              <tr>
+                <td><code>${PCT.esc(w.Stock_SKU)}</code></td>
+                <td><strong>${PCT.esc(w.Item_Name_TH)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(w.Item_Name_EN || '')} ${PCT.esc(w.Item_Name_ZH || '')}</div></td>
+                <td>1 ${PCT.esc(w.Unit)} = ${conv} ${PCT.esc(w.Van_Unit || w.Unit)}</td>
+                <td class="num">฿${PCT.fmtMoney(whCost)} <div style="font-size:11px;color:var(--muted);">฿${PCT.fmtMoney(vanCost)}/${PCT.esc(w.Van_Unit || w.Unit)}</div></td>
+                <td class="num"><strong>${w.WH_On_Hand}</strong> ${PCT.esc(w.Unit)}</td>
+                <td class="num">${w.Min_Reorder_Qty}</td>
+                <td><span class="badge ${low ? 'badge-red' : 'badge-green'}">${low ? 'ใกล้หมด' : 'ปกติ'}</span></td>
+              </tr>`;
+          }).join('')}
         </tbody>
       </table>`;
   }
 
+  function openCreateSkuModal() {
+    const nextNum = (state.matrix.warehouse || []).length + 1;
+    const suggested = 'CM' + String(nextNum).padStart(2, '0');
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 10px;">➕ สร้าง SKU สินค้าใหม่ในคลังกลาง (WH-BANGNA)</h3>
+      <div class="form-grid">
+        <div class="field"><label>รหัส SKU * (เช่น ${suggested})</label><input id="ns-sku" class="input" value="${suggested}" style="text-transform:uppercase;font-weight:700;" /></div>
+        <div class="field"><label>ชื่อสินค้า (ภาษาไทย) *</label><input id="ns-th" class="input" placeholder="เช่น ท่อทองแดง 1/4 นิ้ว" /></div>
+        <div class="field"><label>ชื่อสินค้า (English)</label><input id="ns-en" class="input" placeholder="Copper Pipe 1/4 inch" /></div>
+        <div class="field"><label>ชื่อสินค้า (中文)</label><input id="ns-zh" class="input" placeholder="1/4英寸铜管" /></div>
+        <div class="field"><label>หน่วยคลังกลาง (Unit) *</label><input id="ns-unit" class="input" value="ชิ้น" /></div>
+        <div class="field"><label>ตัวแปลงหน่วย (1 หน่วยคลัง = ? หน่วยบนรถ)</label><input id="ns-conv" type="number" step="0.1" min="0.1" class="input" value="1" oninput="AdminApp.previewSkuVanCost()" /></div>
+        <div class="field"><label>หน่วยบนรถ (Van Unit) *</label><input id="ns-vunit" class="input" value="ชิ้น" /></div>
+        <div class="field"><label>ราคาทุนต่อหน่วยคลัง (฿) — ใช้คำนวณต้นทุนทีม</label><input id="ns-cost" type="number" step="0.01" min="0" class="input" value="0" oninput="AdminApp.previewSkuVanCost()" /><span id="ns-vcost-preview" style="font-size:11px;color:var(--primary);font-weight:700;">ทุนต่อหน่วยบนรถ: ฿0.00</span></div>
+        <div class="field"><label>สต็อกตั้งต้นคลังกลาง</label><input id="ns-qty" type="number" min="0" class="input" value="0" /></div>
+        <div class="field"><label>จุดแจ้งเตือนสต็อกต่ำ (Min Reorder)</label><input id="ns-min" type="number" min="0" class="input" value="10" /></div>
+        <div class="field"><label>เพดานเบิกตั้งต้นต่อรถ 1 คัน (Max Cap)</label><input id="ns-cap" type="number" min="0" class="input" value="10" /></div>
+      </div>
+      <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:12px;margin:10px 0;">
+        <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="ns-link-cat" onchange="document.getElementById('ns-cat-box').classList.toggle('hidden', !this.checked)" />
+          ผูกเข้าตารางราคากลาง (WB1) ให้ช่างเลือกคิดเงินลูกค้าหน้างานด้วย
+        </label>
+        <div id="ns-cat-box" class="hidden form-grid" style="margin-top:10px;">
+          <div class="field"><label>หมวดหมู่ในแอปช่าง</label><select id="ns-cat" class="input"><option value="air">air (แอร์)</option><option value="washer">washer (เครื่องซักผ้า)</option><option value="oow">oow (นอกประกัน)</option></select></div>
+          <div class="field"><label>ราคาขายลูกค้าต่อหน่วยบนรถ (฿)</label><input id="ns-sell" type="number" min="0" class="input" value="0" /></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-success" onclick="AdminApp.submitCreateSku()">✅ สร้าง SKU ใหม่เข้าคลัง</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  function previewSkuVanCost() {
+    const c = Number($('ns-cost').value || 0);
+    const conv = Math.max(0.001, Number($('ns-conv').value || 1));
+    $('ns-vcost-preview').textContent = `ทุนต่อหน่วยบนรถ: ฿${PCT.fmtMoney(c / conv)}`;
+  }
+
+  async function submitCreateSku() {
+    const sku = $('ns-sku').value.trim().toUpperCase();
+    const nameTh = $('ns-th').value.trim();
+    if (!sku || !nameTh) return PCT.toast('กรุณากรอกรหัส SKU และชื่อสินค้าไทย', 'error');
+    const res = await PCT.api('createWarehouseSku', {
+      sku, nameTh,
+      nameEn: $('ns-en').value.trim(),
+      nameZh: $('ns-zh').value.trim(),
+      unit: $('ns-unit').value.trim() || 'ชิ้น',
+      conversionFactor: Number($('ns-conv').value || 1),
+      vanUnit: $('ns-vunit').value.trim() || 'ชิ้น',
+      whUnitCost: Number($('ns-cost').value || 0),
+      openingQty: Number($('ns-qty').value || 0),
+      minReorderQty: Number($('ns-min').value || 10),
+      defaultMaxCap: Number($('ns-cap').value || 10),
+      linkToCatalog: $('ns-link-cat').checked,
+      catalogCategory: $('ns-cat').value,
+      sellingPrice: Number($('ns-sell').value || 0)
+    });
+    if (!res.ok) return PCT.toast(res.error || 'สร้าง SKU ไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`สร้าง SKU ${sku} เข้าคลังกลางและกระจายให้รถทุกคันเรียบร้อย!`, 'success');
+    const b = await PCT.api('bootstrap');
+    if (b.ok) state.boot = b;
+    loadMatrix();
+  }
+
   function renderVansTable() {
-    if (!state.matrix) return;
     const plate = $('van-matrix-plate').value;
-    const q = $('van-matrix-search').value.trim().toLowerCase();
+    const q = ($('van-matrix-search').value || '').trim().toLowerCase();
     const list = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate && (!q || `${r.Stock_SKU} ${r.Item_Name}`.toLowerCase().includes(q)));
     $('vans-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead>
-          <tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ตั้งต้น</th><th class="num">เบิกเข้า</th><th class="num">ใช้จริง</th><th class="num">คืนคลัง</th><th class="num">ปรับนับ</th><th class="num">คงเหลือบนรถ</th><th class="num">เพดานสูงสุด</th><th class="num">เบิกได้อีก</th><th>สถานะ</th></tr>
-        </thead>
+        <thead><tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ตั้งต้น</th><th class="num">เบิกเข้า</th><th class="num">ใช้จริง</th><th class="num">คืนคลัง</th><th class="num">คงเหลือ</th><th class="num">เพดาน</th><th class="num">เบิกได้อีก</th></tr></thead>
         <tbody>
           ${list.map(r => `
             <tr>
               <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
-              <td><strong>${PCT.esc(r.Item_Name)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(r.Unit)})</span></td>
+              <td>${PCT.esc(r.Item_Name)}</td>
               <td class="num">${r.Opening_Qty}</td>
-              <td class="num" style="color:var(--success);">${r.Total_Transfer_In}</td>
-              <td class="num" style="color:var(--primary);">${r.Total_Job_Used}</td>
+              <td class="num">${r.Total_Transfer_In}</td>
+              <td class="num">${r.Total_Job_Used}</td>
               <td class="num">${r.Total_Return_Out}</td>
-              <td class="num">${r.Audit_Adj}</td>
-              <td class="num" style="font-weight:800;font-size:14px;color:${Number(r.Current_On_Van) < 0 ? 'var(--danger)' : 'var(--text)'};">${r.Current_On_Van}</td>
+              <td class="num"><strong>${r.Current_On_Van}</strong> ${PCT.esc(r.Unit)}</td>
               <td class="num">${r.Max_Cap}</td>
-              <td class="num" style="font-weight:700;color:var(--accent);">${r.Available_To_Request}</td>
-              <td><span class="badge ${r.Status === 'ปกติ' ? 'badge-green' : (r.Status === 'หมด' ? 'badge-amber' : 'badge-red')}">${PCT.esc(r.Status)}</span></td>
+              <td class="num">${r.Available_To_Request}</td>
             </tr>`).join('')}
         </tbody>
       </table>`;
   }
 
   function openStockInModal() {
-    const wh = (state.matrix && state.matrix.warehouse) || [];
+    const rows = (state.matrix.warehouse || []).map(w => `
+      <tr>
+        <td><code>${PCT.esc(w.Stock_SKU)}</code> ${PCT.esc(w.Item_Name_TH)}</td>
+        <td><input type="number" class="input po-qty" data-sku="${PCT.esc(w.Stock_SKU)}" min="0" placeholder="จำนวนเข้า" style="width:90px;" /></td>
+        <td><input type="number" class="input po-cost" data-sku="${PCT.esc(w.Stock_SKU)}" min="0" value="${Number(w.WH_Unit_Cost || 0)}" placeholder="ทุน/หน่วยคลัง" style="width:105px;" /></td>
+      </tr>`).join('');
     $('adm-modal-body').innerHTML = `
-      <h3 style="margin:0 0 10px;">📦 รับสินค้าเข้าคลังกลาง Bangna (Stock-In PO)</h3>
+      <h3 style="margin:0 0 10px;">📦 รับสินค้าเข้าคลังกลาง (Stock-In PO — อัปเดตราคาทุนอัตโนมัติ)</h3>
       <div class="form-grid">
-        <div class="field"><label>วันที่รับเข้า</label><input id="po-date" class="input" type="date" value="${PCT.todayStr()}" /></div>
-        <div class="field"><label>ผู้จำหน่าย / Supplier</label><input id="po-sup" class="input" placeholder="ชื่อร้าน/ซัพพลายเออร์" /></div>
+        <div class="field"><label>วันที่รับเข้า</label><input id="po-date" type="date" class="input" value="${PCT.todayStr()}" /></div>
+        <div class="field"><label>ผู้จำหน่าย (Supplier)</label><input id="po-sup" class="input" placeholder="ชื่อร้าน/บริษัท" /></div>
       </div>
-      <div style="max-height:46vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;">
-        ${wh.map(w => `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px;border-bottom:1px solid #F1F5F9;">
-            <div style="font-size:12px;"><strong>${PCT.esc(w.Item_Name_TH)}</strong> (คงเหลือ: ${w.WH_On_Hand} ${PCT.esc(w.Unit)})</div>
-            <div style="display:flex;gap:6px;">
-              <input type="number" class="input po-qty" data-sku="${PCT.esc(w.Stock_SKU)}" min="0" placeholder="จำนวนเข้า" style="width:90px;" />
-              <input type="number" class="input po-cost" data-sku="${PCT.esc(w.Stock_SKU)}" min="0" placeholder="ทุน/หน่วย" style="width:90px;" />
-            </div>
-          </div>`).join('')}
+      <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
+        <table class="data-table"><thead><tr><th>SKU / สินค้า</th><th>จำนวนเข้า</th><th>ราคาทุน/หน่วยคลัง (฿)</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
         <button class="btn btn-success" onclick="AdminApp.submitStockIn()">✅ บันทึกรับเข้าคลัง</button>
-      </div>
-    `;
+      </div>`;
     $('adm-modal').classList.remove('hidden');
   }
 
@@ -678,38 +1014,31 @@
         items.push({ sku, qty: q, unitCost: Number((costInp && costInp.value) || 0) });
       }
     });
-    if (!items.length) return PCT.toast('กรุณากรอกจำนวนอย่างน้อย 1 รายการ', 'error');
+    if (!items.length) return PCT.toast('กรอกจำนวนอย่างน้อย 1 รายการ', 'error');
     const res = await PCT.api('stockInPO', { date: $('po-date').value, supplier: $('po-sup').value.trim(), items });
     if (!res.ok) return PCT.toast(res.error, 'error');
     closeModal();
-    PCT.toast(`บันทึกรับเข้าคลังเลขที่ ${res.poNo} เรียบร้อย!`, 'success');
+    PCT.toast('รับสินค้าเข้าคลังและอัปเดตราคาทุนเรียบร้อย!', 'success');
     loadMatrix();
   }
 
   function openEditCapModal() {
     const plate = $('van-matrix-plate').value;
-    const rows = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate);
+    const rows = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate).map(r => `
+      <tr>
+        <td><code>${PCT.esc(r.Stock_SKU)}</code> ${PCT.esc(r.Item_Name)}</td>
+        <td><input type="number" class="input cap-open" data-sku="${PCT.esc(r.Stock_SKU)}" data-old="${r.Opening_Qty}" value="${r.Opening_Qty}" style="width:88px;" /></td>
+        <td><input type="number" class="input cap-max" data-sku="${PCT.esc(r.Stock_SKU)}" data-old="${r.Max_Cap}" value="${r.Max_Cap}" style="width:88px;" /></td>
+      </tr>`).join('');
     $('adm-modal-body').innerHTML = `
-      <h3 style="margin:0 0 6px;">⚙️ ตั้งค่าสต็อกตั้งต้น & เพดานเบิกสูงสุด — รถ ${PCT.esc(plate)}</h3>
-      <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">กำหนดเพดาน (Max Cap) เพื่อล็อกไม่ให้รถคันนี้เบิกของเกินจำนวนที่กำหนด</p>
-      <div style="max-height:50vh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">
-        <table class="data-table">
-          <thead><tr><th>อุปกรณ์</th><th>ตั้งต้น (Opening)</th><th>เพดานสูงสุด (Max Cap)</th></tr></thead>
-          <tbody>
-            ${rows.map(r => `
-              <tr>
-                <td><strong>${PCT.esc(r.Item_Name)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(r.Unit)})</span></td>
-                <td><input type="number" class="input cap-open" data-sku="${PCT.esc(r.Stock_SKU)}" data-old="${r.Opening_Qty}" value="${r.Opening_Qty}" style="width:90px;" /></td>
-                <td><input type="number" class="input cap-max" data-sku="${PCT.esc(r.Stock_SKU)}" data-old="${r.Max_Cap}" value="${r.Max_Cap}" style="width:90px;" /></td>
-              </tr>`).join('')}
-          </tbody>
-        </table>
+      <h3 style="margin:0 0 10px;">⚙️ ปรับสต็อกตั้งต้น & เพดานรถ ${PCT.esc(plate)}</h3>
+      <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+        <table class="data-table"><thead><tr><th>สินค้า</th><th>ตั้งต้น</th><th>เพดานสูงสุด</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
-        <button class="btn btn-primary" onclick="AdminApp.saveVehicleCap('${PCT.esc(plate)}')">💾 บันทึกการตั้งค่า</button>
-      </div>
-    `;
+        <button class="btn btn-primary" onclick="AdminApp.saveVehicleCap('${PCT.esc(plate)}')">บันทึก</button>
+      </div>`;
     $('adm-modal').classList.remove('hidden');
   }
 
@@ -718,10 +1047,8 @@
     document.querySelectorAll('.cap-max').forEach(inp => {
       const sku = inp.dataset.sku;
       const openInp = document.querySelector(`.cap-open[data-sku="${sku}"]`);
-      const newMax = Number(inp.value);
-      const oldMax = Number(inp.dataset.old);
-      const newOpen = Number(openInp.value);
-      const oldOpen = Number(openInp.dataset.old);
+      const newMax = Number(inp.value || 0), oldMax = Number(inp.dataset.old || 0);
+      const newOpen = Number(openInp.value || 0), oldOpen = Number(openInp.dataset.old || 0);
       if (newMax !== oldMax || newOpen !== oldOpen) {
         updates.push({ sku, maxCap: newMax, openingQty: newOpen, adjustOpeningDelta: newOpen !== oldOpen });
       }
@@ -730,82 +1057,57 @@
     const res = await PCT.api('updateVehicleCap', { plate, updates });
     if (!res.ok) return PCT.toast(res.error, 'error');
     closeModal();
-    PCT.toast(`อัปเดตเพดานรถ ${plate} (${updates.length} รายการ) แล้ว`, 'success');
+    PCT.toast('อัปเดตเพดานรถเรียบร้อย', 'success');
     loadMatrix();
   }
 
   /* ============================================================
-   * 6. TRANSFERS (TF)
+   * 6-8. TRANSFERS, LEDGER & AUDIT
    * ============================================================ */
   async function loadTransfers() {
-    const plate = $('tf-filter-plate').value;
-    const res = await PCT.api('getTransfers', { plate });
-    if (!res.ok) return PCT.toast(res.error, 'error');
+    const res = await PCT.api('getTransfers', { plate: $('tf-filter-plate').value });
+    if (!res.ok) return;
     state.transfers = res.transfers || [];
-    const stMap = {
-      REQUESTED: '<span class="badge badge-amber">รออนุมัติ</span>',
-      APPROVED: '<span class="badge badge-blue">อนุมัติแล้ว (รอช่างกดรับ)</span>',
-      RECEIVED: '<span class="badge badge-green">รับของเรียบร้อย</span>',
-      REJECTED: '<span class="badge badge-red">ไม่อนุมัติ</span>'
-    };
     $('tf-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เลขที่ TF</th><th>วันที่</th><th>ประเภท</th><th>ทะเบียนรถ / ช่าง</th><th>รายการ</th><th>สถานะ</th><th>อนุมัติ / จัดการ</th></tr></thead>
+        <thead><tr><th>เลข TF</th><th>วันที่</th><th>ประเภท</th><th>ทะเบียนรถ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
         <tbody>
           ${state.transfers.map(t => `
             <tr>
-              <td><strong>${PCT.esc(t.TF_No)}</strong></td>
-              <td>${PCT.esc(t.Date)}</td>
-              <td>${t.Type === 'RETURN_TO_WH' ? '<span class="badge badge-blue">↩️ คืนคลัง</span>' : '<span class="badge badge-amber">📦 เบิกขึ้นรถ</span>'}</td>
-              <td><strong>${PCT.esc(t.Plate_No)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(t.Tech_Name)}</div></td>
-              <td style="font-size:12px;">${(t.items || []).map(i => `• ${PCT.esc(i.name)}: <strong>${i.qty} ${PCT.esc(i.unit)}</strong>`).join('<br/>')}</td>
-              <td>${stMap[t.Status] || t.Status}</td>
+              <td><strong>${PCT.esc(t.TF_No)}</strong></td><td>${PCT.esc(t.Date)}</td><td>${PCT.esc(t.Type)}</td><td>${PCT.esc(t.Plate_No)}</td>
+              <td><span class="badge ${t.Status === 'RECEIVED' ? 'badge-green' : 'badge-amber'}">${PCT.esc(t.Status)}</span></td>
               <td style="white-space:nowrap;">
-                ${t.Status === 'REQUESTED' ? `
-                  <button class="btn btn-success btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',true)">✅ อนุมัติ & โอนทันที</button>
-                  ${t.Type === 'ISSUE_TO_VAN' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',false)">อนุมัติ (รอช่างกดรับ)</button>` : ''}
-                  <button class="btn btn-danger btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">ปฏิเสธ</button>
+                ${t.Status === 'PENDING' ? `
+                  <button class="btn btn-success btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',true)">✅ อนุมัติ+รับของ</button>
+                  <button class="btn btn-danger btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">✕ ปฏิเสธ</button>
                 ` : '-'}
               </td>
-            </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">ยังไม่มีรายการใบเบิก/คืนของ</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ไม่มีใบเบิก/คืน</td></tr>'}
         </tbody>
       </table>`;
   }
 
   async function decideTransfer(tfNo, decision, instantReceive) {
-    let reason = '';
-    if (decision === 'REJECT') {
-      reason = prompt('ระบุเหตุผลที่ไม่อนุมัติ:');
-      if (!reason) return;
-    }
-    const res = await PCT.api('approveTransfer', { tfNo, decision, instantReceive, reason });
+    const res = await PCT.api('approveTransfer', { tfNo, decision, instantReceive });
     if (!res.ok) return PCT.toast(res.error, 'error');
-    PCT.toast(`อัปเดตใบโอน ${tfNo} → ${res.status} เรียบร้อย`, 'success');
+    PCT.toast('อัปเดตใบเบิกเรียบร้อย', 'success');
     loadTransfers();
   }
 
-  /* ============================================================
-   * 7. STOCK LEDGER & CSV EXPORT
-   * ============================================================ */
   async function loadLedger() {
     const res = await PCT.api('getStockLedger', { location: $('led-loc').value, sku: $('led-sku').value.trim() });
-    if (!res.ok) return PCT.toast(res.error, 'error');
-    state.ledgerRows = res.rows || [];
+    if (!res.ok) return;
+    state.ledger = res.ledger || [];
     $('ledger-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เวลา</th><th>ตำแหน่ง</th><th>SKU</th><th>สินค้า</th><th>ประเภท</th><th class="num">จำนวน (+/-)</th><th>อ้างอิง</th><th>ผู้ทำรายการ</th><th>หมายเหตุ</th></tr></thead>
+        <thead><tr><th>เวลา</th><th>ตำแหน่ง</th><th>SKU</th><th>สินค้า</th><th>ประเภท</th><th class="num">จำนวน</th><th>อ้างอิง</th><th>ผู้ทำ</th></tr></thead>
         <tbody>
-          ${state.ledgerRows.map(r => `
+          ${state.ledger.slice(0, 150).map(r => `
             <tr>
-              <td style="font-size:11px;white-space:nowrap;">${PCT.esc(String(r.Timestamp || '').replace('T', ' ').slice(0, 19))}</td>
-              <td><strong>${PCT.esc(r.Location)}</strong></td>
-              <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
-              <td>${PCT.esc(r.Item_Name)}</td>
-              <td><span class="badge badge-gray">${PCT.esc(r.Move_Type)}</span></td>
-              <td class="num" style="font-weight:700;color:${Number(r.Qty_Delta) >= 0 ? 'var(--success)' : 'var(--danger)'};">${Number(r.Qty_Delta) > 0 ? '+' : ''}${r.Qty_Delta} ${PCT.esc(r.Unit)}</td>
-              <td>${PCT.esc(r.Ref_Doc_No)}</td>
-              <td>${PCT.esc(r.Actor_ID)}</td>
-              <td style="font-size:12px;color:var(--muted);">${PCT.esc(r.Note || '')}</td>
+              <td>${PCT.esc(String(r.Timestamp || '').slice(0, 16))}</td><td>${PCT.esc(r.Location)}</td><td><code>${PCT.esc(r.Stock_SKU)}</code></td>
+              <td>${PCT.esc(r.Item_Name)}</td><td>${PCT.esc(r.Move_Type)}</td>
+              <td class="num" style="font-weight:700;color:${Number(r.Qty_Delta) < 0 ? 'var(--danger)' : 'var(--success)'};">${r.Qty_Delta}</td>
+              <td>${PCT.esc(r.Ref_Doc_No)}</td><td>${PCT.esc(r.Actor_ID)}</td>
             </tr>`).join('')}
         </tbody>
       </table>`;
@@ -813,71 +1115,48 @@
 
   function exportLedgerCsv() {
     const headers = ['Ledger_ID', 'Timestamp', 'Location', 'Stock_SKU', 'Item_Name', 'Unit', 'Move_Type', 'Qty_Delta', 'Ref_Doc_No', 'Actor_ID', 'Note'];
-    const rows = state.ledgerRows.map(r => headers.map(h => r[h]));
-    PCT.exportCsv(`Stock_Ledger_${PCT.todayStr()}.csv`, headers, rows);
+    PCT.exportCsv('PCT_Stock_Ledger.csv', headers, state.ledger.map(r => headers.map(h => r[h] || '')));
   }
 
-  /* ============================================================
-   * 8. STOCK AUDIT (CYCLE COUNT & VARIANCE)
-   * ============================================================ */
   function loadAuditForm() {
-    if (!state.matrix) return;
     const plate = $('audit-plate').value;
     const rows = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate);
     $('audit-form-wrap').innerHTML = `
-      <p style="font-size:12px;color:var(--muted);margin-top:0;">กรอกยอดที่นับจริงบนรถ <strong>${PCT.esc(plate)}</strong> ระบบจะคำนวณส่วนต่าง (ของขาด/หาย) ทันที</p>
-      <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+      <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
         <table class="data-table">
-          <thead><tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ยอดในระบบ</th><th>ยอดนับจริง</th><th class="num">ส่วนต่าง</th><th>หมายเหตุ</th></tr></thead>
+          <thead><tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ระบบ</th><th>นับจริง</th><th class="num">ส่วนต่าง</th><th>หมายเหตุ</th></tr></thead>
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
-                <td>${PCT.esc(r.Item_Name)} (${PCT.esc(r.Unit)})</td>
-                <td class="num"><strong>${r.Current_On_Van}</strong></td>
-                <td><input type="number" step="0.5" class="input aud-phy" data-sku="${PCT.esc(r.Stock_SKU)}" data-sys="${r.Current_On_Van}" value="${r.Current_On_Van}" style="width:90px;" oninput="AdminApp.recalcAuditRow(this)" /></td>
+                <td><code>${PCT.esc(r.Stock_SKU)}</code></td><td>${PCT.esc(r.Item_Name)}</td><td class="num">${r.Current_On_Van}</td>
+                <td><input type="number" step="0.5" class="input aud-phy" data-sku="${PCT.esc(r.Stock_SKU)}" data-sys="${r.Current_On_Van}" value="${r.Current_On_Van}" style="width:88px;" oninput="AdminApp.recalcAuditRow(this)" /></td>
                 <td class="num aud-var" data-sku="${PCT.esc(r.Stock_SKU)}" style="font-weight:700;color:var(--success);">0</td>
-                <td><input class="input aud-note" data-sku="${PCT.esc(r.Stock_SKU)}" placeholder="หมายเหตุ..." style="width:160px;" /></td>
+                <td><input class="input aud-note" data-sku="${PCT.esc(r.Stock_SKU)}" style="width:150px;" /></td>
               </tr>`).join('')}
           </tbody>
         </table>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;flex-wrap:wrap;gap:10px;">
-        <label style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;">
-          <input type="checkbox" id="aud-apply-adj" checked /> ปรับยอดสต็อกรถในระบบให้ตรงตามยอดนับจริงอัตโนมัติ (บันทึก AUDIT_ADJ)
-        </label>
-        <button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">💾 บันทึกผลตรวจนับสต็อก</button>
-      </div>
-    `;
+      <div style="text-align:right;margin-top:10px;"><button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ</button></div>`;
   }
 
   function recalcAuditRow(inp) {
-    const v = PCT.round2(Number(inp.value || 0) - Number(inp.dataset.sys || 0));
+    const diff = PCT.round2(Number(inp.value || 0) - Number(inp.dataset.sys || 0));
     const td = document.querySelector(`.aud-var[data-sku="${inp.dataset.sku}"]`);
-    if (td) {
-      td.textContent = (v > 0 ? '+' : '') + v;
-      td.style.color = v === 0 ? 'var(--success)' : (v < 0 ? 'var(--danger)' : 'var(--warning)');
-    }
+    if (td) { td.textContent = diff; td.style.color = diff < 0 ? 'var(--danger)' : 'var(--success)'; }
   }
 
   async function submitAudit(plate) {
     const counts = [];
     document.querySelectorAll('.aud-phy').forEach(inp => {
-      const sku = inp.dataset.sku;
-      const note = document.querySelector(`.aud-note[data-sku="${sku}"]`).value.trim();
-      const phy = Number(inp.value);
-      const sys = Number(inp.dataset.sys);
-      if (phy !== sys || note) counts.push({ sku, physicalCount: phy, note });
+      const phy = Number(inp.value || 0), sys = Number(inp.dataset.sys || 0);
+      const note = document.querySelector(`.aud-note[data-sku="${inp.dataset.sku}"]`).value.trim();
+      if (phy !== sys || note) counts.push({ sku: inp.dataset.sku, physicalCount: phy, note });
     });
-    if (!counts.length) return PCT.toast('ยอดนับจริงตรงกับระบบทุกรายการ (ไม่มีส่วนต่าง)', 'info');
-    const res = await PCT.api('submitStockAudit', {
-      plate, date: PCT.todayStr(), counts, applyAdjustment: $('aud-apply-adj').checked
-    });
+    if (!counts.length) return PCT.toast('ยอดตรงทุกรายการ', 'info');
+    const res = await PCT.api('submitStockAudit', { plate, counts });
     if (!res.ok) return PCT.toast(res.error, 'error');
-    PCT.toast(`บันทึกผลตรวจนับ ${res.auditId} เรียบร้อย (${counts.length} รายการที่มีส่วนต่าง)`, 'success');
-    await loadMatrix();
-    loadAuditForm();
-    loadAuditsHistory();
+    PCT.toast('บันทึกตรวจนับเรียบร้อย', 'success');
+    loadMatrix(); loadAuditsHistory();
   }
 
   async function loadAuditsHistory() {
@@ -885,62 +1164,82 @@
     if (!res.ok) return;
     $('audit-history-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>Audit ID</th><th>วันที่</th><th>ทะเบียนรถ</th><th>สินค้า</th><th class="num">ยอดระบบ</th><th class="num">นับจริง</th><th class="num">ส่วนต่าง</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>Audit ID</th><th>วันที่</th><th>รถ</th><th>สินค้า</th><th class="num">ระบบ</th><th class="num">นับจริง</th><th class="num">ส่วนต่าง</th><th>สถานะ</th></tr></thead>
         <tbody>
           ${(res.audits || []).map(a => `
             <tr>
               <td>${PCT.esc(a.Audit_ID)}</td><td>${PCT.esc(a.Audit_Date)}</td><td><strong>${PCT.esc(a.Plate_No)}</strong></td>
               <td>${PCT.esc(a.Item_Name)}</td><td class="num">${a.System_Qty}</td><td class="num">${a.Physical_Count}</td>
               <td class="num" style="font-weight:700;color:${Number(a.Variance) < 0 ? 'var(--danger)' : 'var(--success)'};">${a.Variance}</td>
-              <td><span class="badge ${a.Status === 'ตรงยอด' ? 'badge-green' : (a.Status === 'ของขาด/หาย' ? 'badge-red' : 'badge-amber')}">${PCT.esc(a.Status)}</span></td>
-            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีประวัติการตรวจนับ</td></tr>'}
+              <td><span class="badge ${a.Status === 'ตรงยอด' ? 'badge-green' : 'badge-red'}">${PCT.esc(a.Status)}</span></td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีประวัติ</td></tr>'}
         </tbody>
       </table>`;
   }
 
   /* ============================================================
-   * 9. SETTINGS
+   * 9. SETTINGS, MANAGER DRIVE VERIFICATION, APPROVED WIPE & MANAGER RBAC
    * ============================================================ */
   function renderSettings() {
-    const c = state.boot.company;
+    const c = state.boot.company || window.PCT_CONFIG.defaultCompany;
+    const isMgr = PCT.isManager();
+    const dis = isMgr ? '' : 'disabled';
+
     $('settings-company-form').innerHTML = `
-      <div class="field"><label>ชื่อบริษัท (ภาษาไทย)</label><input id="sc-nameth" class="input" value="${PCT.esc(c.nameTh)}" /></div>
-      <div class="field"><label>ชื่อบริษัท (ภาษาอังกฤษ)</label><input id="sc-nameen" class="input" value="${PCT.esc(c.nameEn)}" /></div>
+      <div class="field"><label>ชื่อบริษัท (ไทย)</label><input id="sc-nameth" class="input" value="${PCT.esc(c.nameTh)}" ${dis} /></div>
+      <div class="field"><label>ชื่อบริษัท (EN)</label><input id="sc-nameen" class="input" value="${PCT.esc(c.nameEn)}" ${dis} /></div>
       <div class="form-grid">
-        <div class="field"><label>เลขประจำตัวผู้เสียภาษี</label><input id="sc-taxid" class="input" value="${PCT.esc(c.taxId)}" /></div>
-        <div class="field"><label>สาขา</label><input id="sc-branch" class="input" value="${PCT.esc(c.branch)}" /></div>
+        <div class="field"><label>เลขประจำตัวผู้เสียภาษี (เก็บเป็นข้อความ 13 หลัก)</label><input id="sc-taxid" class="input" value="${PCT.esc(String(c.taxId || '0105568165636'))}" ${dis} /></div>
+        <div class="field"><label>สาขา</label><input id="sc-branch" class="input" value="${PCT.esc(c.branch)}" ${dis} /></div>
       </div>
-      <div class="field"><label>ที่อยู่</label><textarea id="sc-addr" class="input" rows="2">${PCT.esc(c.address)}</textarea></div>
+      <div class="field"><label>ที่อยู่</label><textarea id="sc-addr" class="input" rows="2" ${dis}>${PCT.esc(c.address)}</textarea></div>
       <div class="form-grid">
-        <div class="field"><label>เบอร์โทร</label><input id="sc-phone" class="input" value="${PCT.esc(c.phone)}" /></div>
-        <div class="field"><label>อัตรา VAT (%)</label><input id="sc-vat" class="input" type="number" value="${c.vatRate}" /></div>
+        <div class="field"><label>Prefix เลข Order (เช่น ASTH)</label><input id="sc-oprefix" class="input" value="${PCT.esc(c.orderPrefix || 'ASTH')}" ${dis} /></div>
+        <div class="field"><label>จำนวนหลักเลข Order (เช่น 18)</label><input id="sc-olen" type="number" class="input" value="${Number(c.orderLength || 18)}" ${dis} /></div>
       </div>
       <div class="form-grid">
-        <div class="field"><label>ธนาคารรับโอน</label><input id="sc-bank" class="input" value="${PCT.esc(c.bankName)}" /></div>
-        <div class="field"><label>เลขบัญชีธนาคาร</label><input id="sc-acc" class="input" value="${PCT.esc(c.bankAccountNo)}" /></div>
+        <div class="field"><label>อีเมล Google Drive ของ Manager</label><input id="sc-mgr-email" class="input" value="${PCT.esc(c.managerDriveEmail || window.PCT_CONFIG.drive.managerEmail)}" ${dis} /></div>
+        <div class="field"><label>ID ไฟล์ชีทใบกำกับภาษี (Workbook 5)</label><input id="sc-wb5-id" class="input" value="${PCT.esc(c.taxInvoiceSheetId || '')}" placeholder="วาง Spreadsheet ID ของ WB5" ${dis} /></div>
       </div>
-      <button class="btn btn-primary btn-sm" onclick="AdminApp.saveCompanyConfig()">💾 บันทึกข้อมูลบริษัท</button>
-    `;
+      ${isMgr
+        ? `<button class="btn btn-primary btn-sm" onclick="AdminApp.saveCompanyConfig()">💾 บันทึกการตั้งค่าระบบ (Manager)</button>`
+        : `<div class="badge badge-amber">${T('adm.manager_only')}</div>`}`;
 
     $('set-api-url').value = PCT.getApiUrl();
     const s = window.PCT_CONFIG.sheets;
+    const wb5Url = c.taxInvoiceSheetUrl || (c.taxInvoiceSheetId ? `https://docs.google.com/spreadsheets/d/${c.taxInvoiceSheetId}/edit` : s.taxInvoices);
     $('sheet-links-box').innerHTML = `
-      <a href="${s.catalog}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📗 Workbook 1: ทะเบียนราคากลางและแพ็กเกจ (Master Catalog)</a>
-      <a href="${s.inventory}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📘 Workbook 2: สต็อกคลังกลางและแยกรถ (Inventory & Vehicles)</a>
-      <a href="${s.jobs}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📙 Workbook 3: ใบงาน, เอกสารดิจิทัล และใบกำกับภาษี (Jobs & Accounting)</a>
-      <a href="${s.knowledge}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📕 Workbook 4: คลังความรู้และ Error Code (Knowledge Base)</a>
-    `;
+      <a href="${s.catalog}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📗 WB1: ราคากลางและประวัติ (Master Catalog)</a>
+      <a href="${s.inventory}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📘 WB2: สต็อกคลังกลางและรายรถ (Inventory)</a>
+      <a href="${s.jobs}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📙 WB3: ใบงาน, ผู้ใช้ และ Feedback ลับ (Jobs)</a>
+      <a href="${s.knowledge}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📕 WB4: คลังความรู้และขนาดสินค้า Xiaomi (KB)</a>
+      ${wb5Url
+        ? `<a href="${PCT.esc(wb5Url)}" target="_blank" class="btn btn-success btn-sm" style="text-decoration:none;justify-content:flex-start;">🧾 WB5: ชีทใบกำกับภาษีแยกต่างหาก (Tax Invoices)</a>`
+        : `<div style="font-size:12px;color:var(--warning);font-weight:600;">⚠️ ยังไม่ได้ผูก WB5 ID — กรอกในช่อง "ID ไฟล์ชีทใบกำกับภาษี (WB5)" ด้านซ้าย (หรือให้ Code.gs v2 สร้างให้อัตโนมัติ)</div>`}`;
+
+    // RBAC User Management Guard (ONLY MANAGER / ADMIN01!)
+    $('btn-open-user-modal').classList.toggle('hidden', !isMgr);
+    $('user-rbac-hint').textContent = isMgr
+      ? '✅ คุณเข้าสู่ระบบด้วยสิทธิ์ MANAGER (ADMIN01) — สามารถเพิ่ม ID และเปลี่ยนรหัสผ่านได้ทุกคน'
+      : T('adm.manager_only');
 
     $('settings-users-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>สิทธิ์</th><th>รถประจำ</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>ID</th><th>ชื่อ-สกุล</th><th>สิทธิ์</th><th>รถประจำ</th><th>สถานะ</th>${isMgr ? '<th>จัดการรหัส</th>' : ''}</tr></thead>
         <tbody>
-          ${(state.boot.users || []).map(u => `
-            <tr>
-              <td><strong>${PCT.esc(u.userId)}</strong></td><td>${PCT.esc(u.fullName)}</td>
-              <td><span class="badge ${u.role === 'ADMIN' ? 'badge-blue' : 'badge-gray'}">${PCT.esc(u.role)}</span></td>
-              <td>${PCT.esc(u.defaultPlate || '-')}</td><td>${PCT.esc(u.active)}</td>
-            </tr>`).join('')}
+          ${(state.boot.users || []).map((u, idx) => {
+            const r = String(u.userId).toUpperCase() === 'ADMIN01' ? 'MANAGER' : (u.role || 'TECHNICIAN');
+            const badge = r === 'MANAGER' ? 'badge-amber' : (r === 'ADMIN' ? 'badge-blue' : 'badge-gray');
+            return `
+              <tr>
+                <td><strong>${PCT.esc(u.userId)}</strong></td>
+                <td>${PCT.esc(u.fullName)}</td>
+                <td><span class="badge ${badge}">${PCT.esc(r)}</span></td>
+                <td>${PCT.esc(u.defaultPlate || '-')}</td>
+                <td>${PCT.esc(u.active)}</td>
+                ${isMgr ? `<td><button class="btn btn-outline btn-sm" onclick="AdminApp.openUserModal(${idx})">🔑 แก้/รีเซ็ตรหัส</button></td>` : ''}
+              </tr>`;
+          }).join('')}
         </tbody>
       </table>`;
 
@@ -952,19 +1251,45 @@
             <tr><td>${PCT.esc(v.Vehicle_ID)}</td><td><strong>${PCT.esc(v.Plate_No)}</strong></td><td>${PCT.esc(v.Site)}</td><td>${PCT.esc(v.Status)}</td></tr>`).join('')}
         </tbody>
       </table>`;
+
     loadDriveCleanup();
   }
 
   async function loadDriveCleanup() {
+    const hCard = $('drive-health-card');
     const wrap = $('drive-cleanup-wrap');
-    if (!wrap) return;
-    wrap.innerHTML = '<div style="font-size:12px;color:var(--muted);">กำลังตรวจสอบโฟลเดอร์รายวันใน Drive...</div>';
-    const res = await PCT.api('listDriveMediaDates');
+    hCard.innerHTML = '<div style="font-size:12px;color:var(--muted);">⏳ กำลังตรวจสอบสิทธิ์เจ้าของ Google Drive ของ Manager...</div>';
+
+    const [health, res] = await Promise.all([
+      PCT.api('getDriveHealth'),
+      PCT.api('listDriveMediaDates')
+    ]);
+
+    const expectedMgr = (state.boot && state.boot.company && state.boot.company.managerDriveEmail) || window.PCT_CONFIG.drive.managerEmail;
+    if (health.ok) {
+      const match = String(health.ownerEmail || '').toLowerCase() === String(expectedMgr || '').toLowerCase();
+      hCard.innerHTML = `
+        <div class="${match ? 'health-ok' : 'health-warn'}">
+          <strong>${match ? '✅ ยืนยันแล้ว: เชื่อมต่อ Google Drive ของ Manager ถูกต้อง' : '⚠️ คำเตือน: เจ้าของโฟลเดอร์ Drive ไม่ตรงกับอีเมล Manager ที่ตั้งค่าไว้!'}</strong><br/>
+          โฟลเดอร์หลัก: <strong>${PCT.esc(health.folderName)}</strong> (<code>${PCT.esc(health.folderId)}</code>) |
+          เจ้าของ (Owner): <strong>${PCT.esc(health.ownerEmail || '-')}</strong> |
+          อีเมล Manager ที่กำหนด: <strong>${PCT.esc(expectedMgr)}</strong>
+          ${health.folderUrl ? ` &nbsp;<a href="${PCT.esc(health.folderUrl)}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;margin-left:6px;">📁 เปิด Google Drive</a>` : ''}
+        </div>`;
+    } else {
+      hCard.innerHTML = `
+        <div class="health-ok">
+          <strong>📁 โฟลเดอร์ที่ผูกในระบบ:</strong> <code>${PCT.esc(window.PCT_CONFIG.drive.rootFolderName)}</code> (${PCT.esc(window.PCT_CONFIG.drive.rootFolderId)}) |
+          Manager: <strong>${PCT.esc(expectedMgr)}</strong>
+          <a href="https://drive.google.com/drive/folders/${PCT.esc(window.PCT_CONFIG.drive.rootFolderId)}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;margin-left:8px;">📁 เปิด Drive</a>
+        </div>`;
+    }
+
     if (!res.ok) { wrap.innerHTML = `<div style="color:var(--danger);font-size:12px;">${PCT.esc(res.error)}</div>`; return; }
     const dates = res.dates || [];
     wrap.innerHTML = `
       <table class="data-table">
-        <thead><tr><th>วันที่ (DD/MM/YYYY)</th><th class="num">จำนวนไฟล์ทั้งหมด</th><th class="num">จำนวนวิดีโอ</th><th class="num">ขนาดรวม (MB)</th><th>ล้างพื้นที่ Drive</th></tr></thead>
+        <thead><tr><th>วันที่ (DD-MM-YYYY)</th><th class="num">ไฟล์ทั้งหมด</th><th class="num">วิดีโอ</th><th class="num">ขนาดรวม (MB)</th><th>จัดการพื้นที่ Drive</th></tr></thead>
         <tbody>
           ${dates.map(d => `
             <tr>
@@ -973,79 +1298,101 @@
               <td class="num">${d.videoCount} คลิป</td>
               <td class="num"><strong>${PCT.fmtMoney(d.sizeMB)} MB</strong></td>
               <td style="white-space:nowrap;">
-                <button class="btn btn-warning btn-sm" onclick="AdminApp.cleanupDrive('${PCT.esc(d.folderId)}','${PCT.esc(d.dateLabel)}','VIDEO_ONLY')">🎬 ลบเฉพาะวิดีโอ</button>
-                <button class="btn btn-danger btn-sm" onclick="AdminApp.cleanupDrive('${PCT.esc(d.folderId)}','${PCT.esc(d.dateLabel)}','ALL_MEDIA')">🗑️ ลบสื่อทั้งหมดวันนี้</button>
+                <button class="btn btn-warning btn-sm" onclick="AdminApp.cleanupDrive('${PCT.esc(d.folderId)}','${PCT.esc(d.dateLabel)}','VIDEO_ONLY')">🎬 ลบวิดีโอ</button>
+                <button class="btn btn-danger btn-sm" onclick="AdminApp.wipeApprovedDailyMedia('${PCT.esc(d.dateLabel)}')">🗑️ ลบเคสผ่านตรวจวันนี้</button>
               </td>
             </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ยังไม่มีไฟล์สื่อค้างอยู่ในโฟลเดอร์รายวัน</td></tr>'}
         </tbody>
       </table>`;
   }
 
+  async function wipeApprovedDailyMedia(dateLabelOverride) {
+    const targetDate = dateLabelOverride || ($('wipe-date') ? $('wipe-date').value : PCT.todayStr());
+    if (!confirm(`ยืนยันลบสื่อ (รูป+วิดีโอ) ทั้งหมดรวดเดียวของวันที่ ${targetDate}\nเฉพาะเคสที่ตรวจผ่าน/ออกบิลแล้ว (APPROVED / INVOICED)?\n(ระบบจะข้ามเคสที่ยังรอตรวจสลิป PENDING_REVIEW โดยอัตโนมัติ)`)) return;
+    const res = await PCT.api('cleanupApprovedDailyMedia', { date: targetDate });
+    if (!res.ok) return PCT.toast(res.error || 'ลบไม่สำเร็จ', 'error');
+    PCT.toast(`ลบสื่อเคสที่ตรวจผ่านแล้ว ${res.deletedJobs || 0} เคส (${res.deletedFiles || 0} ไฟล์, คืนพื้นที่ ~${res.freedMB || 0} MB) | ข้ามเคสรอตรวจ ${res.skippedPending || 0} เคส`, 'success');
+    loadDriveCleanup();
+  }
+
   async function cleanupDrive(folderId, dateLabel, mode) {
-    const msg = mode === 'ALL_MEDIA'
-      ? `ยืนยันลบ "รูปและวิดีโอทั้งหมด" ของวันที่ ${dateLabel} ออกจาก Google Drive? (ข้อมูลใน Google Sheets ยังอยู่ครบ)`
-      : `ยืนยันลบ "เฉพาะวีดีโอทำความสะอาด" ของวันที่ ${dateLabel} ออกจาก Google Drive?`;
-    if (!confirm(msg)) return;
+    if (!confirm(`ยืนยันลบไฟล์ (${mode}) ของวันที่ ${dateLabel}?`)) return;
     const res = await PCT.api('cleanupDailyMedia', { folderId, mode });
     if (!res.ok) return PCT.toast(res.error, 'error');
-    PCT.toast(`ล้างไฟล์วันที่ ${dateLabel} แล้ว ${res.deletedCount} ไฟล์ (คืนพื้นที่ ~${res.freedMB} MB)`, 'success');
+    PCT.toast(`ลบแล้ว ${res.deletedCount} ไฟล์`, 'success');
     loadDriveCleanup();
   }
 
   async function saveCompanyConfig() {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
     const res = await PCT.api('updateCompanyConfig', {
       COMPANY_NAME_TH: $('sc-nameth').value.trim(),
       COMPANY_NAME_EN: $('sc-nameen').value.trim(),
-      COMPANY_TAX_ID: $('sc-taxid').value.trim(),
+      COMPANY_TAX_ID: "'" + $('sc-taxid').value.trim().replace(/^'/, ''),
       COMPANY_BRANCH: $('sc-branch').value.trim(),
       COMPANY_ADDRESS: $('sc-addr').value.trim(),
-      COMPANY_PHONE: $('sc-phone').value.trim(),
-      DEFAULT_VAT_RATE: $('sc-vat').value.trim(),
-      BANK_NAME: $('sc-bank').value.trim(),
-      BANK_ACCOUNT_NO: $('sc-acc').value.trim()
+      ORDER_PREFIX: $('sc-oprefix').value.trim().toUpperCase() || 'ASTH',
+      ORDER_LENGTH: String(Number($('sc-olen').value || 18)),
+      MANAGER_DRIVE_EMAIL: $('sc-mgr-email').value.trim(),
+      TAX_INVOICE_SHEET_ID: $('sc-wb5-id').value.trim()
     });
     if (!res.ok) return PCT.toast(res.error, 'error');
     const b = await PCT.api('bootstrap');
     if (b.ok) state.boot = b;
-    PCT.toast('บันทึกข้อมูลหัวกระดาษบริษัทเรียบร้อยแล้ว', 'success');
+    renderSettings();
+    PCT.toast('บันทึกการตั้งค่าระบบเรียบร้อย!', 'success');
   }
 
-  function openUserModal() {
-    const vOpts = (state.boot.vehicles || []).map(v => `<option value="${PCT.esc(v.Plate_No)}">${PCT.esc(v.Plate_No)}</option>`).join('');
+  function openUserModal(editIdx) {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    const u = (editIdx != null && state.boot.users[editIdx]) ? state.boot.users[editIdx] : null;
+    const curRole = u ? (String(u.userId).toUpperCase() === 'ADMIN01' ? 'MANAGER' : u.role) : 'TECHNICIAN';
+    const vOpts = (state.boot.vehicles || []).map(v => `<option value="${PCT.esc(v.Plate_No)}" ${u && u.defaultPlate === v.Plate_No ? 'selected' : ''}>${PCT.esc(v.Plate_No)}</option>`).join('');
+
     $('adm-modal-body').innerHTML = `
-      <h3 style="margin:0 0 12px;">👤 เพิ่ม / แก้ไขผู้ใช้งานและรหัส PIN</h3>
+      <h3 style="margin:0 0 12px;">👤 ${u ? 'แก้ไขข้อมูล & รีเซ็ตรหัสผ่าน: ' + PCT.esc(u.userId) : 'เพิ่มผู้ใช้งานใหม่ (Manager Only)'}</h3>
       <div class="form-grid">
-        <div class="field"><label>รหัสพนักงาน (เช่น TECH12 หรือ ADMIN03)</label><input id="u-id" class="input" /></div>
-        <div class="field"><label>ชื่อ-นามสกุล</label><input id="u-name" class="input" /></div>
-        <div class="field"><label>สิทธิ์การใช้งาน</label><select id="u-role" class="input"><option value="TECHNICIAN">TECHNICIAN (ช่างหน้างาน)</option><option value="ADMIN">ADMIN (หลังบ้าน/คลัง/บัญชี)</option></select></div>
-        <div class="field"><label>รหัส PIN (ตั้งใหม่หรือรีเซ็ต)</label><input id="u-pin" class="input" placeholder="4-6 หลัก" /></div>
-        <div class="field"><label>ทะเบียนรถประจำ</label><select id="u-plate" class="input"><option value="">ไม่ผูก (Admin)</option>${vOpts}</select></div>
-        <div class="field"><label>สถานะ</label><select id="u-active" class="input"><option value="ใช่">เปิดใช้งาน</option><option value="ไม่">ปิดใช้งาน</option></select></div>
+        <div class="field"><label>รหัสพนักงาน / Admin ID *</label><input id="u-id" class="input" value="${PCT.esc(u ? u.userId : '')}" ${u ? 'readonly' : ''} placeholder="เช่น TECH12 หรือ ADMIN03" /></div>
+        <div class="field"><label>ชื่อ-นามสกุล *</label><input id="u-name" class="input" value="${PCT.esc(u ? u.fullName : '')}" /></div>
+        <div class="field">
+          <label>สิทธิ์การใช้งาน (Role)</label>
+          <select id="u-role" class="input" ${u && String(u.userId).toUpperCase() === 'ADMIN01' ? 'disabled' : ''}>
+            <option value="TECHNICIAN" ${curRole === 'TECHNICIAN' ? 'selected' : ''}>${T('adm.role_tech')}</option>
+            <option value="ADMIN" ${curRole === 'ADMIN' ? 'selected' : ''}>${T('adm.role_admin')}</option>
+            <option value="MANAGER" ${curRole === 'MANAGER' ? 'selected' : ''}>${T('adm.role_manager')}</option>
+          </select>
+        </div>
+        <div class="field"><label>ตั้งรหัสผ่าน / PIN ใหม่ ${u ? '(เว้นว่างถ้าไม่เปลี่ยน)' : '*'}</label><input id="u-pin" class="input" type="text" placeholder="ตัวเลขหรือตัวอักษร เช่น 4–20 ตัว" /></div>
+        <div class="field"><label>ทะเบียนรถประจำ</label><select id="u-plate" class="input"><option value="">ไม่ผูก (Admin/Manager)</option>${vOpts}</select></div>
+        <div class="field"><label>สถานะบัญชี</label><select id="u-active" class="input"><option value="ใช่" ${!u || u.active === 'ใช่' ? 'selected' : ''}>เปิดใช้งาน</option><option value="ไม่" ${u && u.active === 'ไม่' ? 'selected' : ''}>ปิดใช้งาน</option></select></div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
-        <button class="btn btn-primary" onclick="AdminApp.saveUser()">บันทึก</button>
-      </div>
-    `;
+        <button class="btn btn-primary" onclick="AdminApp.saveUser()">💾 บันทึกผู้ใช้งาน & รหัสผ่าน</button>
+      </div>`;
     $('adm-modal').classList.remove('hidden');
   }
 
   async function saveUser() {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
     const res = await PCT.api('saveUser', {
-      userId: $('u-id').value.trim(), fullName: $('u-name').value.trim(),
-      role: $('u-role').value, pin: $('u-pin').value.trim(),
-      defaultPlate: $('u-plate').value, active: $('u-active').value
+      userId: $('u-id').value.trim().toUpperCase(),
+      fullName: $('u-name').value.trim(),
+      role: $('u-role').value,
+      pin: $('u-pin').value.trim(),
+      defaultPlate: $('u-plate').value,
+      active: $('u-active').value
     });
     if (!res.ok) return PCT.toast(res.error, 'error');
     closeModal();
     const b = await PCT.api('bootstrap');
     if (b.ok) state.boot = b;
     renderSettings();
-    PCT.toast('บันทึกผู้ใช้งานเรียบร้อย', 'success');
+    PCT.toast('บันทึกข้อมูลผู้ใช้งานและรหัสผ่านเรียบร้อย!', 'success');
   }
 
   function openAddVehicleModal() {
-    const plate = prompt('กรอกทะเบียนรถใหม่ที่ต้องการเพิ่ม (ระบบจะสร้างแถวสต็อกและเพดานให้อัตโนมัติ):');
+    const plate = prompt('กรอกทะเบียนรถใหม่ที่ต้องการเพิ่ม:');
     if (!plate || !plate.trim()) return;
     PCT.api('saveVehicle', { plate: plate.trim() }).then(async res => {
       if (!res.ok) return PCT.toast(res.error, 'error');
@@ -1056,52 +1403,52 @@
   }
 
   function promptApiUrl() {
-    const val = prompt('วาง Google Apps Script Web App URL (/exec) สำหรับเชื่อมต่อฐานข้อมูลจริง:', PCT.getApiUrl());
+    const val = prompt('วาง Google Apps Script Web App URL (/exec):', PCT.getApiUrl());
     if (val === null) return;
-    PCT.setApiUrl(val.trim());
-    PCT.setSession(null);
-    location.reload();
+    PCT.setApiUrl(val.trim()); PCT.setSession(null); location.reload();
   }
-
-  function saveApiUrl() {
-    PCT.setApiUrl($('set-api-url').value.trim());
-    PCT.setSession(null);
-    location.reload();
-  }
-
+  function saveApiUrl() { PCT.setApiUrl($('set-api-url').value.trim()); PCT.setSession(null); location.reload(); }
   function closeModal() { $('adm-modal').classList.add('hidden'); }
   function closePrint() { $('print-overlay').classList.add('hidden'); }
 
   window.AdminApp = {
-    goPage, refreshCurrent, loadJobs, inspectJob, voidJob, convertJobToDoc,
-    copyEditCode(code) {
-      navigator.clipboard && navigator.clipboard.writeText(code);
-      PCT.toast('คัดลอกรหัสแก้ไข ' + code + ' แล้ว', 'success');
+    toggleSidebar, closeMobileSidebar, goPage, refreshCurrent,
+    onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
+    loadJobs, inspectJob, voidJob, restoreVoidJob, convertJobToDoc,
+    openAdminCreateJobModal, submitAdminCreateJob,
+    addAdminOrderItem() {
+      const id = $('ao-pick').value;
+      if (!id) return;
+      state.adminOrderItems.push({ itemId: id, qty: 1 });
+      $('ao-pick').value = '';
+      renderAdminOrderItems();
     },
+    setAdminOrderQty(i, v) { if (state.adminOrderItems[i]) state.adminOrderItems[i].qty = Math.max(0.5, Number(v || 1)); },
+    removeAdminOrderItem(i) { state.adminOrderItems.splice(i, 1); renderAdminOrderItems(); },
+    copyEditCode(code) { navigator.clipboard && navigator.clipboard.writeText(code); PCT.toast('Copied ' + code, 'success'); },
     async regenEditCode(jobId) {
       const res = await PCT.api('regenerateEditCode', { jobId });
       if (!res.ok) return PCT.toast(res.error, 'error');
-      const el = document.getElementById('adm-edit-code-val');
-      if (el) el.textContent = res.editCode;
-      PCT.toast('สุ่มรหัสแก้ไขใหม่เรียบร้อย: ' + res.editCode, 'success');
+      if ($('adm-edit-code-val')) $('adm-edit-code-val').textContent = res.editCode;
+      PCT.toast('New Edit Code: ' + res.editCode, 'success');
       loadJobs();
     },
     openManualDocModal, renderManualLines, submitManualDoc, voidDoc,
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     addManualFromCatalog() {
-      const id = $('md-pick-cat').value;
-      const c = state.boot.catalog.find(x => x.id === id);
+      const c = (state.boot.catalog || []).find(x => x.id === $('md-pick-cat').value);
       if (!c) return;
       state.manualItems.push({ code: c.id, name: c.nameTh, qty: 1, unit: c.unit, unitPrice: Number(c.price || 0), discount: 0 });
       renderManualLines();
     },
     addManualBlank() { state.manualItems.push({ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discount: 0 }); renderManualLines(); },
-    setManualField(i, k, v) { state.manualItems[i][k] = v; renderManualLines(); },
+    setManualField(i, k, v) { state.manualItems[i][k] = v; },
     removeManualLine(i) { state.manualItems.splice(i, 1); renderManualLines(); },
+    openCreateSkuModal, previewSkuVanCost, submitCreateSku,
     openStockInModal, submitStockIn, openEditCapModal, saveVehicleCap,
     decideTransfer, loadLedger, exportLedgerCsv, loadAuditForm, recalcAuditRow, submitAudit,
-    saveCompanyConfig, openUserModal, saveUser, openAddVehicleModal, saveApiUrl, loadDriveCleanup, cleanupDrive,
-    closeModal, closePrint
+    saveCompanyConfig, openUserModal, saveUser, openAddVehicleModal, saveApiUrl,
+    loadDriveCleanup, cleanupDrive, wipeApprovedDailyMedia, closeModal, closePrint
   };
 
   document.addEventListener('DOMContentLoaded', init);
