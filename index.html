@@ -175,9 +175,19 @@
             <div style="font-size:13px;font-weight:700;color:#92400E;margin-bottom:8px;">
               🔒 ส่วนลดที่คุยกับหลังบ้านแล้ว (ลูกค้าจะไม่เห็นช่องกรอก/หมายเหตุนี้)
             </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="discount-pct-presets">
+              <button type="button" class="survey-opt selected" onclick="MobileApp.setDiscountPct(0)">0%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(5)">5%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(10)">10%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(15)">15%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(20)">20%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(25)">25%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(30)">30%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(50)">50%</button>
+            </div>
             <div class="form-grid">
               <div class="field">
-                <label>ส่วนลดท้ายบิล (%)</label>
+                <label>ส่วนลดท้ายบิล (%) — แตะปุ่มด้านบนหรือพิมพ์เอง</label>
                 <input id="j-discount" type="number" min="0" max="100" step="0.5" value="0" placeholder="เช่น 5 หรือ 10" />
               </div>
               <div class="field">
@@ -543,7 +553,7 @@
   <script src="./config.js"></script>
   <script src="./catalog-seed.js"></script>
   <script src="./knowledge-seed.js"></script>
-  <script src="./shared.js"></script>
-  <script src="./mobile.js"></script>
+  <script src="./shared.js?v=108"></script>
+  <script src="./mobile.js?v=108"></script>
 </body>
 </html>

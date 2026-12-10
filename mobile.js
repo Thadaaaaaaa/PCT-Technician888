@@ -1754,9 +1754,17 @@
 
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
+  function setDiscountPct(pct) {
+    $('j-discount').value = pct;
+    document.querySelectorAll('#discount-pct-presets .survey-opt').forEach(b => {
+      b.classList.toggle('selected', b.textContent.trim() === `${pct}%`);
+    });
+    renderTechTotals();
+  }
+
   window.MobileApp = {
     goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected, onVideoSelected, regenSystemImage,
-    openQrZoom, closeQrZoom, copyBankAcc, openCustomItemModal, confirmCustomItem, syncEditMeta, copyKbText,
+    openQrZoom, closeQrZoom, copyBankAcc, openCustomItemModal, confirmCustomItem, syncEditMeta, copyKbText, setDiscountPct,
     openEditJobModal, renderEditItems, addEditItem, submitEditJob,
     updateEditQty(idx, val) { const q = Number(val); if (state.editDraft && q > 0) { state.editDraft.items[idx].qty = q; renderEditItems(); } },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
