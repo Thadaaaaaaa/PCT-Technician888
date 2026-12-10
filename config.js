@@ -1,7 +1,7 @@
 window.PCT_CONFIG = {
   appName: 'PCT v1',
   version: '1.0.0',
-  apiUrl: '', // วางลิงก์ Google Apps Script Web App (/exec) ที่นี่ หรือตั้งค่าผ่านหน้าเว็บ
+  apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec', // วางลิงก์ Google Apps Script Web App (/exec) ที่นี่ หรือตั้งค่าผ่านหน้าเว็บ
 
   sheets: {
     catalog:   'https://docs.google.com/spreadsheets/d/1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI/edit',
