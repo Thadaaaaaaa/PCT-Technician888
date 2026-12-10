@@ -1422,10 +1422,69 @@
   }
 
   function saveApiUrl() { PCT.setApiUrl($('cfg-api-url').value.trim()); PCT.setSession(null); location.reload(); }
+  function openQrZoom(kind) {
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    let html = '';
+    if (kind === 'payment' || kind === 'payment_svc') {
+      const calc = kind === 'payment' ? computeTotals() : { grandTotal: 0 };
+      const amtHtml = calc.grandTotal > 0
+        ? `<div style="background:#EFF6FF;border:1.5px solid #0F4C81;border-radius:12px;padding:10px;margin:8px 0;">
+             <div style="font-size:12px;color:#334155;font-weight:600;">ยอดชำระสุทธิ (รวม VAT ${calc.vatRate}%)</div>
+             <div style="font-size:26px;font-weight:900;color:#0F4C81;">฿${PCT.fmtMoney(calc.grandTotal)}</div>
+           </div>` : '';
+      html = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <strong style="font-size:16px;color:#0D2B4E;">💳 สแกน QR ชำระเงิน</strong>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.closeQrZoom()">✕ ปิด</button>
+        </div>
+        ${amtHtml}
+        <img src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-lightbox-img" />
+        <div style="margin-top:8px;line-height:1.6;">
+          <div style="font-size:13px;font-weight:700;color:#334155;">${PCT.esc(comp.bankName)}</div>
+          <div style="font-size:20px;font-weight:900;color:#0F4C81;letter-spacing:.5px;">เลขบัญชี: ${PCT.esc(comp.bankAccountNo)}</div>
+          <div style="font-size:12px;color:#64748B;">${PCT.esc(comp.nameTh)}</div>
+        </div>
+        <div class="btn-row" style="justify-content:center;margin-top:12px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.copyBankAcc()">📋 คัดลอกเลขบัญชี</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.closeQrZoom()">ปิดหน้าต่าง</button>
+        </div>`;
+    } else if (kind === 'line') {
+      html = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:16px;color:#06C755;">💬 สแกนแอด LINE OA ศูนย์บริการ</strong>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.closeQrZoom()">✕ ปิด</button>
+        </div>
+        <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA" class="qr-lightbox-img" />
+        <div style="font-size:15px;font-weight:800;color:#06C755;margin-top:6px;">LINE ID: @703mukgs</div>
+        <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="MobileApp.closeQrZoom()">ปิดหน้าต่าง</button>`;
+    } else if (kind === 'survey') {
+      const svg = $('online-survey-qr') ? $('online-survey-qr').innerHTML : '';
+      html = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="font-size:16px;color:#0F4C81;">⭐ สแกนประเมินความพึงพอใจ</strong>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.closeQrZoom()">✕ ปิด</button>
+        </div>
+        <div style="font-size:13px;color:#334155;">เลขที่งาน (SO): <strong>${PCT.esc($('j-so').value || '-')}</strong></div>
+        <div class="qr-lightbox-svg">${svg}</div>
+        <button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="MobileApp.closeQrZoom()">ปิดหน้าต่าง</button>`;
+    }
+    $('qr-lightbox-body').innerHTML = html;
+    $('qr-lightbox').classList.remove('hidden');
+  }
+
+  function closeQrZoom() { $('qr-lightbox').classList.add('hidden'); }
+
+  function copyBankAcc() {
+    const acc = (state.boot && state.boot.company.bankAccountNo) || '216-8-17329-9';
+    navigator.clipboard && navigator.clipboard.writeText(acc);
+    PCT.toast('คัดลอกเลขบัญชี ' + acc + ' แล้ว', 'success');
+  }
+
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
     goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected, onVideoSelected, regenSystemImage,
+    openQrZoom, closeQrZoom, copyBankAcc,
     openEditJobModal, renderEditItems, addEditItem, submitEditJob,
     updateEditQty(idx, val) { const q = Number(val); if (state.editDraft && q > 0) { state.editDraft.items[idx].qty = q; renderEditItems(); } },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },

@@ -217,7 +217,8 @@
 
           <div style="text-align:center;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#FAFCFF;">
             <div style="font-weight:700;font-size:14px;color:var(--primary);margin-bottom:8px;">สแกน QR ชำระเงินเข้าบัญชีบริษัท</div>
-            <img id="img-qr-payment-step3" src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
+            <img id="img-qr-payment-step3" src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment')" />
+            <div class="qr-tap-hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน</div>
             <div id="cust-bank-text" style="margin-top:10px;line-height:1.65;"></div>
             <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank" style="margin-top:8px;">📋 คัดลอกเลขบัญชี</button>
           </div>
@@ -311,7 +312,8 @@
             <p style="font-size:13px;color:#334155;margin:0 0 8px;">
               ให้ลูกค้าสแกน QR Code ด้านล่างด้วยมือถือของลูกค้า เพื่อประเมินความพึงพอใจและเซ็นชื่อแบบส่วนตัว (ช่างไม่เห็นคะแนน)
             </p>
-            <div id="online-survey-qr" style="display:inline-block;padding:12px;background:#fff;border:2px solid var(--primary);border-radius:14px;"></div>
+            <div id="online-survey-qr" onclick="MobileApp.openQrZoom('survey')" style="display:inline-block;padding:12px;background:#fff;border:2px solid var(--primary);border-radius:14px;cursor:zoom-in;"></div>
+            <div class="qr-tap-hint" style="margin-top:6px;">🔍 แตะที่ QR เพื่อขยายใหญ่ให้ลูกค้าสแกน</div>
             <div style="font-size:11px;color:var(--muted);margin-top:8px;word-break:break-all;" id="online-survey-url-text"></div>
             <div class="btn-row" style="justify-content:center;margin-top:10px;">
               <button type="button" class="btn btn-outline btn-sm" id="btn-copy-survey-link">📋 คัดลอกลิงก์ประเมินออนไลน์</button>
@@ -329,7 +331,8 @@
           <p style="font-size:13px;color:#334155;margin:0 0 12px;">
             แอดไลน์ <strong>LINE OA ศูนย์บริการ</strong> เพื่อรับบริการหลังการขาย ขอใบกำกับภาษี หรือแจ้งปัญหา พร้อมคัดลอกเลข Order ส่งแจ้งแอดมินได้เลยครับ
           </p>
-          <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA QR" class="qr-img" loading="eager" decoding="sync" />
+          <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA QR" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('line')" />
+          <div class="qr-tap-hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอ</div>
           <div style="font-size:14px;font-weight:700;margin-bottom:8px;">LINE ID: <span style="color:#06C755;">@703mukgs</span></div>
 
           <div style="background:#F0FDF4;border:1.5px dashed #06C755;border-radius:12px;padding:12px;margin:10px 0;">
@@ -450,13 +453,15 @@
       </div>
       <div class="card" style="text-align:center;">
         <div class="card-title"><span>💳 QR ชำระเงินบริษัท</span></div>
-        <img src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
+        <img src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment_svc')" />
+        <div class="qr-tap-hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน</div>
         <div id="svc-bank-info" style="margin-top:10px;line-height:1.65;"></div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank-svc" style="margin-top:8px;">📋 คัดลอกเลขบัญชี</button>
       </div>
       <div class="card" style="text-align:center;">
         <div class="card-title"><span>💬 LINE OA ศูนย์บริการ</span></div>
-        <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA" class="qr-img" loading="eager" decoding="sync" />
+        <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('line')" />
+        <div class="qr-tap-hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอ</div>
         <div style="font-size:13px;margin-top:6px;">LINE ID: <strong>@703mukgs</strong></div>
       </div>
       <div class="card">
@@ -478,6 +483,11 @@
     <button class="nav-btn" data-tab="history"><span class="ico">🗂️</span><span>ประวัติงาน</span></button>
     <button class="nav-btn" data-tab="service"><span class="ico">⚙️</span><span>ศูนย์บริการ</span></button>
   </nav>
+
+  <!-- FULLSCREEN QR ZOOM LIGHTBOX -->
+  <div id="qr-lightbox" class="qr-lightbox hidden" onclick="if(event.target===this) MobileApp.closeQrZoom()">
+    <div class="qr-lightbox-card" id="qr-lightbox-body"></div>
+  </div>
 
   <!-- GENERIC MODAL -->
   <div id="modal-root" class="modal-backdrop hidden">
