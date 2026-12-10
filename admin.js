@@ -589,16 +589,17 @@
   function renderWarehouseTable() {
     if (!state.matrix) return;
     const q = $('wh-search').value.trim().toLowerCase();
-    const list = (state.matrix.warehouse || []).filter(w => !q || `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_EN}`.toLowerCase().includes(q));
+    const list = (state.matrix.warehouse || []).filter(w => !q || `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q));
     $('wh-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>Stock SKU</th><th>ชื่ออุปกรณ์</th><th>หน่วย</th><th class="num">คงเหลือคลังกลาง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>รหัส CM</th><th>ชื่ออุปกรณ์ (Consum)</th><th>หน่วยคลัง</th><th>ตัวแปลง → รถ</th><th class="num">คงเหลือคลังกลาง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead>
         <tbody>
           ${list.map(w => `
             <tr>
               <td><code>${PCT.esc(w.Stock_SKU)}</code></td>
-              <td><strong>${PCT.esc(w.Item_Name_TH)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(w.Item_Name_EN || '')}</div></td>
+              <td><strong>${PCT.esc(w.Item_Name_TH)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(w.Item_Name_ZH || '')}</div></td>
               <td>${PCT.esc(w.Unit)}</td>
+              <td style="font-size:12px;">${Number(w.Conversion_Factor || 1) > 1 ? `1 ${PCT.esc(w.Unit)} = <strong>${w.Conversion_Factor} ${PCT.esc(w.Van_Unit || '')}</strong>` : '1 : 1'}</td>
               <td class="num" style="font-weight:800;font-size:14px;">${w.WH_On_Hand}</td>
               <td class="num">${w.Min_Reorder_Qty}</td>
               <td>${w.Status === 'ต้องสั่งซื้อ' ? '<span class="badge badge-red">ต้องสั่งซื้อ</span>' : '<span class="badge badge-green">ปกติ</span>'}</td>

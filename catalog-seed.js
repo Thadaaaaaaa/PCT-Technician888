@@ -12,10 +12,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF25",
+                        "stockSku":  "CM11",
                         "trackStock":  true,
-                        "defaultVanCap":  50,
-                        "minWhQty":  200
+                        "defaultVanCap":  90,
+                        "minWhQty":  5
                     },
                     {
                         "id":  "air-21",
@@ -29,10 +29,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF40",
-                        "trackStock":  true,
-                        "defaultVanCap":  30,
-                        "minWhQty":  100
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-22",
@@ -46,10 +46,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF60",
-                        "trackStock":  true,
-                        "defaultVanCap":  20,
-                        "minWhQty":  60
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-23",
@@ -63,10 +63,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-THW15",
+                        "stockSku":  "CM12",
                         "trackStock":  true,
-                        "defaultVanCap":  40,
-                        "minWhQty":  150
+                        "defaultVanCap":  100,
+                        "minWhQty":  5
                     },
                     {
                         "id":  "air-24",
@@ -80,9 +80,9 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SKU-BRK220",
+                        "stockSku":  "CM40",
                         "trackStock":  true,
-                        "defaultVanCap":  6,
+                        "defaultVanCap":  20,
                         "minWhQty":  30
                     },
                     {
@@ -97,10 +97,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PIPE1458",
+                        "stockSku":  "CM08",
                         "trackStock":  true,
                         "defaultVanCap":  30,
-                        "minWhQty":  120
+                        "minWhQty":  10
                     },
                     {
                         "id":  "air-26",
@@ -114,10 +114,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PIPE68",
-                        "trackStock":  true,
-                        "defaultVanCap":  16,
-                        "minWhQty":  60
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-27",
@@ -131,10 +131,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PIPE78",
-                        "trackStock":  true,
-                        "defaultVanCap":  12,
-                        "minWhQty":  40
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-28",
@@ -148,10 +148,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SKU-PVC-GRAY",
+                        "stockSku":  "CM10",
                         "trackStock":  true,
                         "defaultVanCap":  24,
-                        "minWhQty":  100
+                        "minWhQty":  30
                     },
                     {
                         "id":  "air-29",
@@ -165,10 +165,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SKU-BRK32-3P",
-                        "trackStock":  true,
-                        "defaultVanCap":  2,
-                        "minWhQty":  10
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-30",
@@ -182,10 +182,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-TRUNK75",
+                        "stockSku":  "CM09",
                         "trackStock":  true,
                         "defaultVanCap":  20,
-                        "minWhQty":  80
+                        "minWhQty":  40
                     },
                     {
                         "id":  "air-31",
@@ -199,10 +199,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-CABLETRK4",
+                        "stockSku":  "CM49",
                         "trackStock":  true,
                         "defaultVanCap":  16,
-                        "minWhQty":  60
+                        "minWhQty":  30
                     },
                     {
                         "id":  "air-32",
@@ -216,10 +216,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-BRKT-STD",
+                        "stockSku":  "CM14",
                         "trackStock":  true,
-                        "defaultVanCap":  6,
-                        "minWhQty":  30
+                        "defaultVanCap":  5,
+                        "minWhQty":  10
                     },
                     {
                         "id":  "air-33",
@@ -233,10 +233,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-BRKT-BSKT",
+                        "stockSku":  "CM67",
                         "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "defaultVanCap":  20,
+                        "minWhQty":  30
                     },
                     {
                         "id":  "air-34",
@@ -250,10 +250,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-GAS-R32",
+                        "stockSku":  "CM50",
                         "trackStock":  true,
-                        "defaultVanCap":  10,
-                        "minWhQty":  40
+                        "defaultVanCap":  14,
+                        "minWhQty":  6
                     },
                     {
                         "id":  "air-35",
@@ -267,10 +267,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-WALLCOV3",
-                        "trackStock":  true,
-                        "defaultVanCap":  10,
-                        "minWhQty":  40
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-36",
@@ -284,10 +284,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-GROD30",
-                        "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-37",
@@ -301,10 +301,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-GLASS-SUP",
-                        "trackStock":  true,
-                        "defaultVanCap":  2,
-                        "minWhQty":  10
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-38",
@@ -318,7 +318,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-DRILL",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -335,10 +335,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-DEFLECTOR",
-                        "trackStock":  true,
-                        "defaultVanCap":  3,
-                        "minWhQty":  15
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-40",
@@ -352,7 +352,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SVC-SCAF3M",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -369,7 +369,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SVC-SCAF4M",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -386,9 +386,9 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ตรวจหน่วย/ขนาดกับผู้ดูแลก่อนเสนอราคา เอกสารต้นทางมีข้อความที่ต้องยืนยัน",
-                        "stockSku":  "SKU-MCB20",
+                        "stockSku":  "CM59",
                         "trackStock":  true,
-                        "defaultVanCap":  6,
+                        "defaultVanCap":  20,
                         "minWhQty":  30
                     },
                     {
@@ -403,10 +403,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-DRAINPUMP",
+                        "stockSku":  "CM53",
                         "trackStock":  true,
                         "defaultVanCap":  3,
-                        "minWhQty":  15
+                        "minWhQty":  5
                     },
                     {
                         "id":  "air-44",
@@ -420,10 +420,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVC-WHT",
-                        "trackStock":  true,
-                        "defaultVanCap":  24,
-                        "minWhQty":  100
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-45",
@@ -437,10 +437,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVC-BLU1",
-                        "trackStock":  true,
-                        "defaultVanCap":  20,
-                        "minWhQty":  80
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "air-46",
@@ -454,10 +454,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVC-BLU12",
+                        "stockSku":  "CM60",
                         "trackStock":  true,
-                        "defaultVanCap":  24,
-                        "minWhQty":  100
+                        "defaultVanCap":  20,
+                        "minWhQty":  40
                     },
                     {
                         "id":  "air-47",
@@ -471,10 +471,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-TRK-FIT",
+                        "stockSku":  "CM15",
                         "trackStock":  true,
                         "defaultVanCap":  20,
-                        "minWhQty":  100
+                        "minWhQty":  30
                     },
                     {
                         "id":  "air-48",
@@ -488,7 +488,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "accessory50",
                         "vatSource":  "exclusive",
                         "note":  "เอกสารระบุค่าแรง 50% ของราคาอุปกรณ์เสริม กรุณาใส่ฐานราคาเพื่อคำนวณ",
-                        "stockSku":  "SVC-AIR-ACC50",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -505,7 +505,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-AIR-DISM",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -522,7 +522,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-AIR-INST",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -539,10 +539,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF25",
+                        "stockSku":  "CM11",
                         "trackStock":  true,
-                        "defaultVanCap":  50,
-                        "minWhQty":  200
+                        "defaultVanCap":  90,
+                        "minWhQty":  5
                     },
                     {
                         "id":  "washer-25",
@@ -556,10 +556,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF40",
-                        "trackStock":  true,
-                        "defaultVanCap":  30,
-                        "minWhQty":  100
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-26",
@@ -573,10 +573,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-VAF60",
-                        "trackStock":  true,
-                        "defaultVanCap":  20,
-                        "minWhQty":  60
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-27",
@@ -590,10 +590,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-THW15",
+                        "stockSku":  "CM12",
                         "trackStock":  true,
-                        "defaultVanCap":  40,
-                        "minWhQty":  150
+                        "defaultVanCap":  100,
+                        "minWhQty":  5
                     },
                     {
                         "id":  "washer-28",
@@ -607,10 +607,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-BRK-WM",
+                        "stockSku":  "CM40",
                         "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "defaultVanCap":  20,
+                        "minWhQty":  30
                     },
                     {
                         "id":  "washer-29",
@@ -624,9 +624,9 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-FAUCET12",
+                        "stockSku":  "CM66",
                         "trackStock":  true,
-                        "defaultVanCap":  6,
+                        "defaultVanCap":  20,
                         "minWhQty":  30
                     },
                     {
@@ -641,10 +641,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-BALLVAL12",
-                        "trackStock":  true,
-                        "defaultVanCap":  6,
-                        "minWhQty":  30
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-31",
@@ -658,10 +658,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-FAUCET3W",
-                        "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-32",
@@ -675,10 +675,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-INLETHOSE",
-                        "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-33",
@@ -692,10 +692,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVC-WMIN",
+                        "stockSku":  "CM60",
                         "trackStock":  true,
                         "defaultVanCap":  20,
-                        "minWhQty":  80
+                        "minWhQty":  40
                     },
                     {
                         "id":  "washer-34",
@@ -709,10 +709,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVC-WMOUT",
-                        "trackStock":  true,
-                        "defaultVanCap":  20,
-                        "minWhQty":  80
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-35",
@@ -726,10 +726,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-FLEXDUCT",
-                        "trackStock":  true,
-                        "defaultVanCap":  12,
-                        "minWhQty":  50
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-36",
@@ -743,10 +743,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-GROD-WM",
-                        "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-37",
@@ -760,10 +760,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-SOCK-DBL",
-                        "trackStock":  true,
-                        "defaultVanCap":  4,
-                        "minWhQty":  20
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-38",
@@ -777,10 +777,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVCCLAMP",
+                        "stockSku":  "CM64",
                         "trackStock":  true,
-                        "defaultVanCap":  30,
-                        "minWhQty":  150
+                        "defaultVanCap":  20,
+                        "minWhQty":  30
                     },
                     {
                         "id":  "washer-39",
@@ -794,10 +794,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-PVCTEE12",
+                        "stockSku":  "CM63",
                         "trackStock":  true,
                         "defaultVanCap":  20,
-                        "minWhQty":  100
+                        "minWhQty":  30
                     },
                     {
                         "id":  "washer-40",
@@ -811,10 +811,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-ELBOW90",
+                        "stockSku":  "CM61",
                         "trackStock":  true,
                         "defaultVanCap":  20,
-                        "minWhQty":  100
+                        "minWhQty":  30
                     },
                     {
                         "id":  "washer-41",
@@ -828,10 +828,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-ELBOW90BR",
+                        "stockSku":  "CM73",
                         "trackStock":  true,
-                        "defaultVanCap":  15,
-                        "minWhQty":  80
+                        "defaultVanCap":  5,
+                        "minWhQty":  10
                     },
                     {
                         "id":  "washer-42",
@@ -845,10 +845,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-CONN15",
-                        "trackStock":  true,
-                        "defaultVanCap":  15,
-                        "minWhQty":  80
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-43",
@@ -862,10 +862,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SKU-CABLECONN",
-                        "trackStock":  true,
-                        "defaultVanCap":  20,
-                        "minWhQty":  100
+                        "stockSku":  "",
+                        "trackStock":  false,
+                        "defaultVanCap":  0,
+                        "minWhQty":  0
                     },
                     {
                         "id":  "washer-44",
@@ -879,7 +879,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "accessory50",
                         "vatSource":  "exclusive",
                         "note":  "เอกสารระบุค่าแรง 50% ของราคาอุปกรณ์เสริม กรุณาใส่ฐานราคาเพื่อคำนวณ",
-                        "stockSku":  "SVC-WM-ACC50",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -896,7 +896,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-WM-DISM",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -913,7 +913,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-OOW-0",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -930,7 +930,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-OOW-1",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -947,7 +947,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-OOW-2",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -964,7 +964,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "SVC-OOW-3",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -981,7 +981,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ยืนยันวิธีนับระยะทางกับผู้ดูแลก่อนเรียกเก็บ",
-                        "stockSku":  "SVC-OOW-4",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -998,7 +998,7 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "ยืนยันวิธีนับระยะทางกับผู้ดูแลก่อนเรียกเก็บ",
-                        "stockSku":  "SVC-OOW-5",
+                        "stockSku":  "",
                         "trackStock":  false,
                         "defaultVanCap":  0,
                         "minWhQty":  0
@@ -1185,5 +1185,919 @@ window.PCT_CATALOG_SEED = {
                          "autoDeduct":  true,
                          "note":  "ใช้เมื่อเป็นแพ็กเกจมาตรฐานที่ตรงกับงานนี้เท่านั้น"
                      }
-                 ]
+                 ],
+    "consumItems":  [
+                        {
+                            "sku":  "CM01",
+                            "nameTh":  "อินซูเรชั่น 3814",
+                            "nameZh":  "อินซูเรชั่น 3814/保温管 3814",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  20,
+                            "minWh":  40,
+                            "openQty":  10,
+                            "whInit":  120
+                        },
+                        {
+                            "sku":  "CM02",
+                            "nameTh":  "อินซูเรชั่น 3838",
+                            "nameZh":  "อินซูเรชั่น 3838/保温管 3838",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  20,
+                            "minWh":  40,
+                            "openQty":  10,
+                            "whInit":  120
+                        },
+                        {
+                            "sku":  "CM03",
+                            "nameTh":  "อินซูเรชั่น 3812",
+                            "nameZh":  "อินซูเรชั่น 3812/保温管 3812",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  20,
+                            "minWh":  40,
+                            "openQty":  10,
+                            "whInit":  120
+                        },
+                        {
+                            "sku":  "CM04",
+                            "nameTh":  "อินซูเรชั่น 3858",
+                            "nameZh":  "อินซูเรชั่น 3858/保温管 3858",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  16,
+                            "minWh":  30,
+                            "openQty":  8,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM05",
+                            "nameTh":  "ท่อทองแดง5/8",
+                            "nameZh":  "ท่อทองแดง5/8/铜管 5/8",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  15,
+                            "vanUnit":  "m",
+                            "maxCap":  30,
+                            "minWh":  10,
+                            "openQty":  15,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM06",
+                            "nameTh":  "ท่อทองแดง1/2",
+                            "nameZh":  "ท่อทองแดง1/2/铜管 1/2",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  15,
+                            "vanUnit":  "m",
+                            "maxCap":  30,
+                            "minWh":  10,
+                            "openQty":  15,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM07",
+                            "nameTh":  "ท่อทองแดง3/8",
+                            "nameZh":  "ท่อทองแดง3/8/铜管 3/8",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  15,
+                            "vanUnit":  "m",
+                            "maxCap":  30,
+                            "minWh":  10,
+                            "openQty":  15,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM08",
+                            "nameTh":  "ท่อทองแดง1/4",
+                            "nameZh":  "ท่อทองแดง1/4/铜管 1/4",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  15,
+                            "vanUnit":  "m",
+                            "maxCap":  30,
+                            "minWh":  10,
+                            "openQty":  15,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM09",
+                            "nameTh":  "รางครอบท่อ75MD",
+                            "nameZh":  "รางครอบท่อ75/空调装饰槽 75",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  20,
+                            "minWh":  40,
+                            "openQty":  10,
+                            "whInit":  120
+                        },
+                        {
+                            "sku":  "CM10",
+                            "nameTh":  "ท่อน้ำทิ้งเทา3/8",
+                            "nameZh":  "ท่อน้ำทิ้งเทา3/8/灰色排水管 3/8",
+                            "whUnit":  "เส้น",
+                            "convFactor":  4,
+                            "vanUnit":  "m",
+                            "maxCap":  24,
+                            "minWh":  30,
+                            "openQty":  12,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM11",
+                            "nameTh":  "สายไฟVAF2.5x2/90",
+                            "nameZh":  "สายไฟVAF2.5x2/90/VAF 电线 2.5x2/90",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  90,
+                            "vanUnit":  "m",
+                            "maxCap":  90,
+                            "minWh":  5,
+                            "openQty":  45,
+                            "whInit":  15
+                        },
+                        {
+                            "sku":  "CM12",
+                            "nameTh":  "สายไฟTHW1x1.5/100(เขียว)",
+                            "nameZh":  "สายไฟTHW1x1.5/100(เขียว)/THW 电线 1x1.5 (绿色)",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  100,
+                            "vanUnit":  "m",
+                            "maxCap":  100,
+                            "minWh":  5,
+                            "openQty":  50,
+                            "whInit":  15
+                        },
+                        {
+                            "sku":  "CM13",
+                            "nameTh":  "สายไฟTHW1x2.5/100(ดำ)",
+                            "nameZh":  "สายไฟTHW1x2.5/100(ดำ)/THW 电线 1x2.5 (黑色)",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  100,
+                            "vanUnit":  "m",
+                            "maxCap":  100,
+                            "minWh":  5,
+                            "openQty":  50,
+                            "whInit":  15
+                        },
+                        {
+                            "sku":  "CM14",
+                            "nameTh":  "ขาแขวน50",
+                            "nameZh":  "ขาแขวน50/支架 50",
+                            "whUnit":  "กล่อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กล่อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM15",
+                            "nameTh":  "ข้องอมุม75 MC",
+                            "nameZh":  "ข้องอมุม75/装饰槽弯头 75",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM16",
+                            "nameTh":  "เกือกม้า75 MU",
+                            "nameZh":  "เกือกม้า75/装饰槽穿墙盖 75",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM17",
+                            "nameTh":  "ต่อตรง75 MJ",
+                            "nameZh":  "ต่อตรง75/装饰槽直通 75",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM18",
+                            "nameTh":  "หัวกะโหลก75 MW",
+                            "nameZh":  "หัวกะโหลก75/装饰槽末端盖 75",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM19",
+                            "nameTh":  "ข้องอโค้ง75 MK",
+                            "nameZh":  "ข้องอโค้ง75/装饰槽平面弯头 75",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM20",
+                            "nameTh":  "ฝาครอบเบรคเกอร์",
+                            "nameZh":  "ฝาครอบเบรคเกอร์/断路器保护盒",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM21",
+                            "nameTh":  "ยางตั้งพื้น",
+                            "nameZh":  "ยางตั้งพื้น/落地减震橡胶",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM22",
+                            "nameTh":  "ยางรองขาแขวน",
+                            "nameZh":  "ยางรองขาแขวน/支架减震垫",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM23",
+                            "nameTh":  "เทปเทาพันท่อ",
+                            "nameZh":  "เทปเทาพันท่อ/空调扎带 (灰色)",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM24",
+                            "nameTh":  "กิ๊ปจับสายไฟ",
+                            "nameZh":  "กิ๊ปจับสายไฟ/电线卡扣 (线码)",
+                            "whUnit":  "กล่อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กล่อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM25",
+                            "nameTh":  "น็อตตัวผู้1/4x1-1/2",
+                            "nameZh":  "น็อตตัวผู้1/4x1-1/2/外六角螺栓 1/4x1-1/2",
+                            "whUnit":  "KG",
+                            "convFactor":  1,
+                            "vanUnit":  "KG",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM26",
+                            "nameTh":  "น็อตตัวเมีย1/4",
+                            "nameZh":  "น็อตตัวเมีย1/4/螺母 1/4",
+                            "whUnit":  "KG",
+                            "convFactor":  1,
+                            "vanUnit":  "KG",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM27",
+                            "nameTh":  "เทปเทา",
+                            "nameZh":  "เทปเทา/灰色胶带",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM28",
+                            "nameTh":  "Sonax",
+                            "nameZh":  "Sonax/Sonax (品牌名)",
+                            "whUnit":  "กระป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กระป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM29",
+                            "nameTh":  "แหวน1/4",
+                            "nameZh":  "แหวน1/4/垫圈 1/4",
+                            "whUnit":  "KG",
+                            "convFactor":  1,
+                            "vanUnit":  "KG",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM30",
+                            "nameTh":  "พุกพลาสติก",
+                            "nameZh":  "พุกพลาสติก/塑料胀管 (壁虎)",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM31",
+                            "nameTh":  "แคมป์อลูมิเนียม",
+                            "nameZh":  "แคมป์อลูมิเนียม/铝制管夹",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM32",
+                            "nameTh":  "ลวดเชื่อม",
+                            "nameZh":  "ลวดเชื่อม/焊条",
+                            "whUnit":  "กก.",
+                            "convFactor":  1,
+                            "vanUnit":  "กก.",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM33",
+                            "nameTh":  "ก้ามปู",
+                            "nameZh":  "ก้ามปู/管卡",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM34",
+                            "nameTh":  "พุกตะกั่ว",
+                            "nameZh":  "พุกตะกั่ว/铅塞 (膨胀螺栓)",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM35",
+                            "nameTh":  "เกลียวปล่อยดำ6x1",
+                            "nameZh":  "เกลียวปล่อยดำ6x1/黑色自攻螺絲 6x1",
+                            "whUnit":  "กล่อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กล่อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM36",
+                            "nameTh":  "ข้องอ90ท่อน้ำทิ้ง",
+                            "nameZh":  "ข้องอ90ท่อน้ำทิ้ง/排水管90度弯头",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM37",
+                            "nameTh":  "ต่อตรงท่อน้ำทิ้ง",
+                            "nameZh":  "ต่อตรงท่อน้ำทิ้ง/排水管直通",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM38",
+                            "nameTh":  "ตัวจบ75 ML",
+                            "nameZh":  "ตัวจบ75/装饰槽收口 75",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM39",
+                            "nameTh":  "ข้ามคาน75 MS",
+                            "nameZh":  "ข้ามคาน75/装饰槽过梁 75",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM40",
+                            "nameTh":  "เบรคเกอร์20A",
+                            "nameZh":  "เบรคเกอร์20A/断路器 20A",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM41",
+                            "nameTh":  "แดพ",
+                            "nameZh":  "แดพ/封胶",
+                            "whUnit":  "หลอด",
+                            "convFactor":  1,
+                            "vanUnit":  "หลอด",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM42",
+                            "nameTh":  "กาวทาท่อ",
+                            "nameZh":  "กาวทาท่อ/管道胶水",
+                            "whUnit":  "กระป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กระป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM43",
+                            "nameTh":  "กาวดำ",
+                            "nameZh":  "กาวดำ/黑胶",
+                            "whUnit":  "กระป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กระป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM45",
+                            "nameTh":  "เทปพันสายไฟ",
+                            "nameZh":  "เทปพันสายไฟ/电工绝缘胶带",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM46",
+                            "nameTh":  "เกียวปล่อยหัวเตเปอร์",
+                            "nameZh":  "เกียวปล่อยหัวเตเปอร์/沉头自攻螺丝",
+                            "whUnit":  "kg",
+                            "convFactor":  1,
+                            "vanUnit":  "kg",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM47",
+                            "nameTh":  "สเปร์เอนกประสงค์",
+                            "nameZh":  "สเปร์เอนกประสงค์/多功能清洁喷剂",
+                            "whUnit":  "กระป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กระป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM49",
+                            "nameTh":  "รางสายไฟ T4",
+                            "nameZh":  "รางสายไฟ T4/线槽 T4",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  16,
+                            "minWh":  30,
+                            "openQty":  8,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM50",
+                            "nameTh":  "น้ำยาR32 7กก.",
+                            "nameZh":  "น้ำยาR32 7กก./R32 制冷剂 7kg",
+                            "whUnit":  "ถัง",
+                            "convFactor":  7,
+                            "vanUnit":  "kg",
+                            "maxCap":  14,
+                            "minWh":  6,
+                            "openQty":  7,
+                            "whInit":  18
+                        },
+                        {
+                            "sku":  "CM51",
+                            "nameTh":  "เกียวปล่อยขาว",
+                            "nameZh":  "เกียวปล่อยหัวร่ม8x1白色自攻螺丝 8x1",
+                            "whUnit":  "Kg",
+                            "convFactor":  1,
+                            "vanUnit":  "Kg",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM52",
+                            "nameTh":  "ถุงเก็บฝุ่น",
+                            "nameZh":  "ถุงเก็บฝุ่น/集尘袋",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM53",
+                            "nameTh":  "KING PUMP รุ่น SMALL HIPPO (9000-25,000)",
+                            "nameZh":  "KING PUMP รุ่น SMALL HIPPO (9000-25,000)/排水泵 (小河马)",
+                            "whUnit":  "เครื่อง",
+                            "convFactor":  1,
+                            "vanUnit":  "เครื่อง",
+                            "maxCap":  3,
+                            "minWh":  5,
+                            "openQty":  1,
+                            "whInit":  15
+                        },
+                        {
+                            "sku":  "CM54",
+                            "nameTh":  "สายปั้มกาลักน้ำ 1/4",
+                            "nameZh":  "สายปั้มกาลักน้ำ 1/4/排水泵软管 1/4",
+                            "whUnit":  "เมตร",
+                            "convFactor":  1,
+                            "vanUnit":  "เมตร",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM55",
+                            "nameTh":  "เคเบิ้ลไทร์ 10\"",
+                            "nameZh":  "เคเบิ้ลไทร์ 10\"/尼龙扎带 10\"",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM56",
+                            "nameTh":  "แก๊สกระป๋อง",
+                            "nameZh":  "แก๊สกระป๋อง/罐装燃气",
+                            "whUnit":  "กระป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กระป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM57",
+                            "nameTh":  "แอร์โร่เทป",
+                            "nameZh":  "แอร์โร่เทป/绝缘胶带 (Aerotape)",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM58",
+                            "nameTh":  "น้ำยาล้างระบบF11",
+                            "nameZh":  "น้ำยาล้างระบบF11/F11 清洗剂",
+                            "whUnit":  "กรป๋อง",
+                            "convFactor":  1,
+                            "vanUnit":  "กรป๋อง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM59",
+                            "nameTh":  "เซอร์กิตเบรกเกอร์ 20A",
+                            "nameZh":  "เซอร์กิตเบรกเกอร์ 20A/空气开关 20A",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM60",
+                            "nameTh":  "PVC ฟ้า 1/2 2M",
+                            "nameZh":  "PVC ฟ้า 1/2 2M/蓝色 PVC 管 1/2 2M",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  20,
+                            "minWh":  40,
+                            "openQty":  10,
+                            "whInit":  120
+                        },
+                        {
+                            "sku":  "CM61",
+                            "nameTh":  "PVC ฟ้า 1/2 งอ90",
+                            "nameZh":  "PVC ฟ้า 1/2 งอ90/蓝色 PVC 90度弯头 1/2",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM62",
+                            "nameTh":  "PVC ฟ้า 1/2 ต่อตรง",
+                            "nameZh":  "PVC ฟ้า 1/2 ต่อตรง/蓝色 PVC 直通 1/2",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM63",
+                            "nameTh":  "PVC ฟ้า 1/2 สาททาง",
+                            "nameZh":  "PVC ฟ้า 1/2 สาททาง/蓝色 PVC 三通 1/2",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM64",
+                            "nameTh":  "PVC ฟ้า 1/2 ก้ามปู",
+                            "nameZh":  "PVC ฟ้า 1/2 ก้ามปู/蓝色 PVC 管卡 1/2",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM66",
+                            "nameTh":  "ก๊อกสนาม1/2",
+                            "nameZh":  "ก๊อกสนาม1/2/1/2\" 室外水龙头",
+                            "whUnit":  "ตัว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตัว",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM67",
+                            "nameTh":  "ขาแบวน PROTEMP กระเข้าติดผนัง 100cm.",
+                            "nameZh":  "ขาแบวน PROTEMP กระเข้าติดผนัง 100cm./PROTEMP 墙壁支架 (吊篮式) 100 厘米",
+                            "whUnit":  "ชุด",
+                            "convFactor":  1,
+                            "vanUnit":  "ชุด",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM68",
+                            "nameTh":  "เกลียวตลอด 5/16(1.5M)",
+                            "nameZh":  "เกลียวตลอด 5/16(1.5M)/5/16 全牙丝杆 (1.5米)",
+                            "whUnit":  "แท่ง",
+                            "convFactor":  1,
+                            "vanUnit":  "แท่ง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM69",
+                            "nameTh":  "ผลุกดล็อบอิน 5/16",
+                            "nameZh":  "ผลุกดล็อบอิน 5/16/5/16 内迫膨胀螺栓 (平爆)",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM70",
+                            "nameTh":  "น็อตตัวเมีย5/16",
+                            "nameZh":  "น็อตตัวเมีย5/16/5/16 六角螺母",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM71",
+                            "nameTh":  "แหวน5/16",
+                            "nameZh":  "แหวน5/16/5/16 平垫圈 (华司)",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM72",
+                            "nameTh":  "น็อตตัวเผู้5/16",
+                            "nameZh":  "น็อตตัวเผู้5/16-/ 外六角螺栓5/16",
+                            "whUnit":  "ถุง",
+                            "convFactor":  1,
+                            "vanUnit":  "ถุง",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM73",
+                            "nameTh":  "PVC ฟ้า 1/2 งอ90 เกียวใน",
+                            "nameZh":  "PVC ฟ้า 1/2 งอ90 เกียวใน/1/2\" PVC 蓝色 90度 内螺纹弯头",
+                            "whUnit":  "ตััว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตััว",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM74",
+                            "nameTh":  "เทปพันเกียว",
+                            "nameZh":  "เทปพันเกียว/生料带",
+                            "whUnit":  "ม้วน",
+                            "convFactor":  1,
+                            "vanUnit":  "ม้วน",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM75",
+                            "nameTh":  "PVC ฟ้า 1/2 ต่อตรง เกียวใน",
+                            "nameZh":  "PVC ฟ้า 1/2 ต่อตรงเกียวใน/1/2\" PVC 蓝色 直通 内螺纹弯头",
+                            "whUnit":  "ตััว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตััว",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM76",
+                            "nameTh":  "ท่อยืดครอบรางแอร์ 75 ME",
+                            "nameZh":  "ท่อยืดครอบรางแอร์ 75/75\n空调线槽伸缩接头",
+                            "whUnit":  "ตััว",
+                            "convFactor":  1,
+                            "vanUnit":  "ตััว",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  30
+                        },
+                        {
+                            "sku":  "CM77",
+                            "nameTh":  "สายไฟVAF2.5x2/100",
+                            "nameZh":  "สายไฟVAF2.5x2/100/VAF 电线 2.5x2/100",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  100,
+                            "vanUnit":  "m",
+                            "maxCap":  100,
+                            "minWh":  5,
+                            "openQty":  50,
+                            "whInit":  15
+                        },
+                        {
+                            "sku":  "CM78",
+                            "nameTh":  "ขาแบวน PROTEMP กระเข้าติดผนัง 85cm.",
+                            "nameZh":  "ขาแบวน PROTEMP กระเข้าติดผนัง 85cm./PROTEMP 墙壁支架 (吊篮式) 85 厘米",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        },
+                        {
+                            "sku":  "CM79",
+                            "nameTh":  "พลาสติกกันฝุ่นBESBOND 2 M x 20 M",
+                            "nameZh":  "พลาสติกกันฝุ่นBESBOND 2 M x 20 M / 防尘塑料膜 2 M x 20 M",
+                            "whUnit":  "ชิ้น",
+                            "convFactor":  1,
+                            "vanUnit":  "ชิ้น",
+                            "maxCap":  20,
+                            "minWh":  30,
+                            "openQty":  10,
+                            "whInit":  90
+                        }
+                    ]
 };

@@ -1037,18 +1037,28 @@
 
   function openTransferModal(mode) {
     const isIssue = mode === 'ISSUE';
-    const eligible = state.vanStock.filter(i => isIssue ? (i.availableToRequest > 0 && i.whOnHand > 0) : (i.onVan > 0));
+    const eligible = state.vanStock.filter(i => {
+      const conv = Math.max(1, Number(i.convFactor || 1));
+      const maxWhAllow = Math.min(Math.floor(i.availableToRequest / conv), i.whOnHand);
+      return isIssue ? (maxWhAllow > 0) : (i.onVan > 0);
+    });
     $('modal-content').innerHTML = `
-      <h3 style="margin:0 0 6px;">${isIssue ? '📦 สร้างใบขอเบิกของขึ้นรถ' : '↩️ ส่งคืนอุปกรณ์เข้าคลังกลาง'}</h3>
+      <h3 style="margin:0 0 6px;">${isIssue ? '📦 สร้างใบขอเบิกของขึ้นรถ (รหัส Consum CM)' : '↩️ ส่งคืนอุปกรณ์เข้าคลังกลาง'}</h3>
       <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
-        ${isIssue ? 'ระบบล็อกจำนวนขอเบิกสูงสุดไม่เกินเพดานรถ (Max Cap − คงเหลือบนรถ)' : 'ระบุจำนวนอุปกรณ์ที่ต้องการส่งคืนจากรถเข้าคลังกลาง'}
+        ${isIssue ? 'เบิกเป็นหน่วยคลัง (ม้วน/เส้น/ถัง/ชิ้น) ระบบแปลงเป็นหน่วยใช้งานบนรถ (เมตร/กก.) และคุมไม่เกินเพดานรถอัตโนมัติ' : 'ระบุจำนวนอุปกรณ์ที่ต้องการส่งคืนจากรถเข้าคลังกลาง'}
       </p>
       <div style="max-height:50vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">
         ${eligible.map(i => {
-          const maxAllow = isIssue ? Math.min(i.availableToRequest, i.whOnHand) : i.onVan;
+          const conv = Math.max(1, Number(i.convFactor || 1));
+          const maxAllow = isIssue ? Math.min(Math.floor(i.availableToRequest / conv), i.whOnHand) : i.onVan;
+          const unitLabel = isIssue ? (i.whUnit || i.unit) : i.unit;
+          const convHint = (isIssue && conv > 1) ? ` (1 ${unitLabel} = ${conv} ${i.unit})` : '';
           return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 4px;border-bottom:1px solid #F1F5F9;">
-              <div style="font-size:12px;"><strong>${PCT.esc(i.name)}</strong><br/><span style="color:var(--muted);">บนรถ: ${i.onVan} | สูงสุด: ${maxAllow} ${PCT.esc(i.unit)}</span></div>
+              <div style="font-size:12px;">
+                <strong>[${PCT.esc(i.sku)}] ${PCT.esc(i.name)}</strong><br/>
+                <span style="color:var(--muted);">บนรถ: ${i.onVan} ${PCT.esc(i.unit)} | เบิกได้สูงสุด: <strong>${maxAllow} ${PCT.esc(unitLabel)}</strong>${PCT.esc(convHint)}</span>
+              </div>
               <input type="number" class="tf-qty-inp" data-sku="${PCT.esc(i.sku)}" min="0" max="${maxAllow}" step="1" placeholder="0"
                 style="width:76px;padding:6px;border:1px solid #CBD5E1;border-radius:8px;text-align:right;" />
             </div>`;

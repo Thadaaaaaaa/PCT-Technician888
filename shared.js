@@ -98,21 +98,16 @@
     if (raw) {
       try { return JSON.parse(raw); } catch (e) {}
     }
-    const seed = global.PCT_CATALOG_SEED || { catalog: [], packages: [] };
+    const seed = global.PCT_CATALOG_SEED || { catalog: [], packages: [], consumItems: [] };
     const plates = (global.PCT_CONFIG && global.PCT_CONFIG.defaultVehicles) || [];
-    const seen = {};
-    const skus = [];
-    seed.catalog.forEach(c => {
-      if (c.trackStock && c.stockSku && !seen[c.stockSku]) {
-        seen[c.stockSku] = true;
-        skus.push({
-          sku: c.stockSku, nameTh: c.nameTh, nameEn: c.nameEn, unit: c.unit,
-          maxCap: c.defaultVanCap || 10, minWh: c.minWhQty || 20,
-          openQty: Math.max(1, Math.floor((c.defaultVanCap || 10) * 0.6)),
-          whInit: (c.minWhQty || 20) * 3
-        });
-      }
-    });
+    const skus = (seed.consumItems && seed.consumItems.length)
+      ? seed.consumItems.map(c => ({
+          sku: c.sku, nameTh: c.nameTh, nameZh: c.nameZh || '', whUnit: c.whUnit || 'ชิ้น',
+          convFactor: Number(c.convFactor || 1), unit: c.vanUnit || c.whUnit || 'ชิ้น',
+          maxCap: Number(c.maxCap || 10), minWh: Number(c.minWh || 10),
+          openQty: Number(c.openQty || 5), whInit: Number(c.whInit || 30)
+        }))
+      : [];
 
     const users = [
       { userId: 'ADMIN01', fullName: 'ผู้ดูแลระบบหลัก (Admin)', role: 'ADMIN', pin: '1234', defaultPlate: '', active: 'ใช่' },
@@ -176,8 +171,9 @@
     return db.skus.map(s => {
       const onHand = sums[s.sku] || 0;
       return {
-        Stock_SKU: s.sku, Item_Name_TH: s.nameTh, Item_Name_EN: s.nameEn, Unit: s.unit,
-        WH_On_Hand: onHand, Min_Reorder_Qty: s.minWh, Status: onHand <= s.minWh ? 'ต้องสั่งซื้อ' : 'ปกติ', Last_Updated: todayStr()
+        Stock_SKU: s.sku, Item_Name_TH: s.nameTh, Item_Name_ZH: s.nameZh || '',
+        Unit: s.whUnit || s.unit, Conversion_Factor: s.convFactor || 1, Van_Unit: s.unit,
+        WH_On_Hand: onHand, Min_Reorder_Qty: s.minWh, Status: onHand <= s.minWh ? 'ต้องสั่งซื้อ' : 'ปกติ', Last_Updated: formatDateDMY(todayStr())
       };
     });
   }
@@ -204,6 +200,7 @@
       const status = st.curr < 0 ? 'ติดลบ/ตรวจด่วน' : (st.curr > cfg.maxCap ? 'เกินเพดาน' : (st.curr === 0 ? 'หมด' : 'ปกติ'));
       return {
         plate, sku: s.sku, name: s.nameTh, unit: s.unit,
+        whUnit: s.whUnit || s.unit, convFactor: s.convFactor || 1, vanUnit: s.unit,
         opening: round2(st.open), transferIn: round2(st.in), jobUsed: round2(st.used),
         returnOut: round2(st.ret), auditAdj: round2(st.adj), onVan: round2(st.curr),
         maxCap: cfg.maxCap, availableToRequest: avail, whOnHand: whMap[s.sku] || 0, status
@@ -263,11 +260,14 @@
       for (const it of items) {
         const v = vMap[it.sku];
         if (!v) return { ok: false, error: 'ไม่พบ SKU ' + it.sku };
-        if (v.onVan + Number(it.qty) > v.maxCap) {
-          return { ok: false, error: `เบิกเกินเพดานรถ (${v.name}): บนรถมี ${v.onVan} ${v.unit} / เพดาน ${v.maxCap} ${v.unit} (เบิกได้อีกไม่เกิน ${v.availableToRequest})` };
+        const conv = Math.max(1, Number(v.convFactor || 1));
+        const whQty = Number(it.qty);
+        const vanQty = round2(whQty * conv);
+        if (v.onVan + vanQty > v.maxCap) {
+          return { ok: false, error: `เบิกเกินเพดานรถ (${v.name}): บนรถมี ${v.onVan} ${v.unit}, ขอเบิก ${whQty} ${v.whUnit} (=${vanQty} ${v.unit}) / เพดาน ${v.maxCap} ${v.unit}` };
         }
-        if (Number(it.qty) > v.whOnHand) return { ok: false, error: `สต็อกคลังกลางไม่พอ (${v.name}: คลังเหลือ ${v.whOnHand})` };
-        clean.push({ sku: v.sku, name: v.name, unit: v.unit, qty: Number(it.qty), onVanBefore: v.onVan, maxCap: v.maxCap });
+        if (whQty > v.whOnHand) return { ok: false, error: `สต็อกคลังกลางไม่พอ (${v.name}: คลังเหลือ ${v.whOnHand} ${v.whUnit})` };
+        clean.push({ sku: v.sku, name: v.name, unit: v.whUnit, vanUnit: v.unit, qty: whQty, vanQty, convFactor: conv, onVanBefore: v.onVan, maxCap: v.maxCap });
       }
       const tfNo = nextDemoNo(db, 'TF');
       db.transfers.unshift({
@@ -319,14 +319,16 @@
         computeVanStock(db, tf.Plate_No).forEach(v => { vMap[v.sku] = v; });
         for (const it of tf.items) {
           const v = vMap[it.sku];
-          if (v.onVan + it.qty > v.maxCap) return { ok: false, error: `เกินเพดานรถ: ${v.name}` };
+          const vanQty = Number(it.vanQty || round2(it.qty * Math.max(1, Number(v.convFactor || 1))));
+          if (v.onVan + vanQty > v.maxCap) return { ok: false, error: `เกินเพดานรถ: ${v.name}` };
           if (it.qty > v.whOnHand) return { ok: false, error: `สต็อกคลังกลางไม่พอ: ${v.name}` };
         }
         tf.Approved_By = user.userId; tf.Approved_At = nowIso();
         if (payload.instantReceive) {
           tf.items.forEach(it => {
+            const vanQty = Number(it.vanQty || round2(it.qty * Math.max(1, Number(it.convFactor || 1))));
             db.ledger.push({ Ledger_ID: 'LED-' + (db.ledger.length + 1), Timestamp: nowIso(), Location: 'WH-BANGNA', Stock_SKU: it.sku, Item_Name: it.name, Unit: it.unit, Move_Type: 'TF_OUT', Qty_Delta: -it.qty, Ref_Doc_No: tf.TF_No, Actor_ID: user.userId, Note: 'จ่ายขึ้นรถ ' + tf.Plate_No });
-            db.ledger.push({ Ledger_ID: 'LED-' + (db.ledger.length + 1), Timestamp: nowIso(), Location: tf.Plate_No, Stock_SKU: it.sku, Item_Name: it.name, Unit: it.unit, Move_Type: 'TF_IN', Qty_Delta: it.qty, Ref_Doc_No: tf.TF_No, Actor_ID: user.userId, Note: 'รับของจากคลังกลาง' });
+            db.ledger.push({ Ledger_ID: 'LED-' + (db.ledger.length + 1), Timestamp: nowIso(), Location: tf.Plate_No, Stock_SKU: it.sku, Item_Name: it.name, Unit: it.vanUnit || it.unit, Move_Type: 'TF_IN', Qty_Delta: vanQty, Ref_Doc_No: tf.TF_No, Actor_ID: user.userId, Note: `รับจากคลัง (${it.qty} ${it.unit} = ${vanQty} ${it.vanUnit || it.unit})` });
           });
           tf.Status = 'RECEIVED'; tf.Received_At = nowIso();
         } else {
