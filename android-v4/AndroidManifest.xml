@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.pct.technician.v4"
-    android:versionCode="40100"
-    android:versionName="4.1.0">
+    package="com.pct.technician.v1"
+    android:versionCode="10000"
+    android:versionName="1.0.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 

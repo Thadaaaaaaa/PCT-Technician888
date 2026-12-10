@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0F4C81" />
-  <title>PCT Tech v4 — แอปทีมช่างหน้างาน Paperless</title>
+  <title>PCT v1 — แอปทีมช่างหน้างาน</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="./mobile.css" />
@@ -12,12 +12,12 @@
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <div class="topbar-title">PCT Tech v4</div>
-      <div class="topbar-sub" id="topbar-user">Paperless & Vehicle Stock</div>
+      <div class="topbar-title">PCT v1</div>
+      <div class="topbar-sub" id="topbar-user">ทีมช่างหน้างาน & สต็อกรถ</div>
     </div>
     <div class="topbar-actions">
       <a href="./download.html" class="mode-pill" style="text-decoration:none;background:rgba(255,255,255,.22);">📲 APK</a>
-      <span id="mode-pill" class="mode-pill demo">DEMO</span>
+      <span id="mode-pill" class="mode-pill live">LIVE</span>
       <select id="lang-select" class="lang-select" aria-label="Language">
         <option value="th">ไทย</option>
         <option value="en">EN</option>
@@ -29,18 +29,18 @@
   <!-- LOGIN VIEW -->
   <section id="login-view" class="login-wrap">
     <div class="card">
-      <div class="login-logo">PCT</div>
-      <h2 style="text-align:center;margin:0 0 4px;">เข้าสู่ระบบทีมช่าง v4</h2>
+      <img src="./assets/icon-192.png" alt="PCT" style="width:80px;height:80px;border-radius:18px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(15,76,129,.25);" />
+      <h2 style="text-align:center;margin:0 0 4px;">PCT v1 — ทีมช่างหน้างาน</h2>
       <p style="text-align:center;color:var(--muted);font-size:13px;margin:0 0 18px;">
-        ล็อกอินด้วยรหัสพนักงานและ PIN ที่ผูกกับทะเบียนรถ
+        เข้าสู่ระบบด้วยรหัสพนักงานและรหัส PIN
       </p>
       <div class="field">
         <label>รหัสพนักงาน (Employee ID)</label>
-        <input id="login-uid" type="text" placeholder="เช่น TECH01 หรือ ADMIN01" value="TECH01" autocomplete="username" />
+        <input id="login-uid" type="text" placeholder="เช่น TECH01" autocomplete="username" />
       </div>
       <div class="field">
         <label>รหัส PIN</label>
-        <input id="login-pin" type="password" inputmode="numeric" placeholder="รหัส PIN 4 หลัก" value="1111" autocomplete="current-password" />
+        <input id="login-pin" type="password" inputmode="numeric" placeholder="รหัส PIN" autocomplete="current-password" />
       </div>
       <button id="btn-login" class="btn btn-primary btn-block" style="margin-top:6px;">เข้าสู่ระบบ</button>
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -48,9 +48,6 @@
         <a href="./admin.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">🖥️ หลังบ้าน (Admin)</a>
         <button id="btn-config-api-login" class="btn btn-ghost btn-sm">⚙️ ลิงก์ Google Script</button>
       </div>
-      <p style="font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.5;">
-        <strong>โหมดทดสอบ (Demo):</strong> <code>TECH01</code> / PIN <code>1111</code> หรือ <code>ADMIN01</code> / PIN <code>1234</code>
-      </p>
     </div>
   </section>
 

@@ -231,7 +231,7 @@
       pill.textContent = 'LIVE';
       pill.className = 'mode-pill live';
     } else {
-      pill.textContent = 'DEMO';
+      pill.textContent = 'ตั้งค่า API';
       pill.className = 'mode-pill demo';
     }
   }
@@ -434,7 +434,7 @@
     $('svc-user-info').innerHTML = `
       <strong>ผู้ใช้:</strong> ${PCT.esc(res.user.fullName)} (${PCT.esc(res.user.userId)})<br/>
       <strong>สิทธิ์:</strong> ${PCT.esc(res.user.role)} | <strong>รถประจำ:</strong> ${PCT.esc(res.user.defaultPlate || '-')}<br/>
-      <strong>ฐานข้อมูล:</strong> ${PCT.isLiveMode() ? '🟢 เชื่อมต่อ Google Sheets จริงแล้ว' : '🟡 โหมดทดสอบในเครื่อง (Demo)'}
+      <strong>ฐานข้อมูล:</strong> 🟢 ระบบจริง (Google Sheets)
     `;
 
     state.sigs.cust = PCT.createSignaturePad($('sig-cust'));

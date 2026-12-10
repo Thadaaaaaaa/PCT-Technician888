@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0F4C81" />
-  <title>ดาวน์โหลด PCT Tech v4 — แอปทีมช่าง (APK + เว็บ/PWA)</title>
+  <title>ดาวน์โหลด PCT v1 — แอปทีมช่าง (APK + เว็บ/PWA)</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
   <link rel="stylesheet" href="./mobile.css" />
@@ -44,7 +44,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-brand">
-      <div class="topbar-title">PCT Tech v4</div>
+      <div class="topbar-title">PCT v1</div>
       <div class="topbar-sub">Android APK + Web Browser App</div>
     </div>
     <a href="./index.html" class="mode-pill" style="text-decoration:none;background:rgba(255,255,255,.22);">เปิดแอป →</a>
@@ -52,23 +52,27 @@
 
   <main class="container">
     <section class="hero-card">
-      <span class="badge" style="background:rgba(255,255,255,.2);color:#fff;">PCT TECHNICIAN v4.1 • PAPERLESS + STOCK</span>
-      <h1>แอปทีมช่างหน้างาน<br/>เปิดผ่านเว็บ หรือติดตั้งเป็น APK</h1>
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;">
+        <img src="./assets/icon-192.png" alt="PCT" style="width:76px;height:76px;border-radius:18px;box-shadow:0 8px 20px rgba(0,0,0,.3);flex-shrink:0;" />
+        <div>
+          <span class="badge" style="background:rgba(255,255,255,.2);color:#fff;">PCT v1 • LIVE SYSTEM</span>
+          <h1 style="margin:6px 0 0;font-size:22px;">PCT — แอปทีมช่างหน้างาน</h1>
+        </div>
+      </div>
       <p>
-        คำนวณราคาอุปกรณ์ส่วนเกินอัตโนมัติ (ล็อกราคาตามชีทกลาง), ตัดสต็อกแยกรถ + คุมเพดานเบิก,
-        เอกสารดิจิทัลครบ 5 ชุดพร้อมลายเซ็น, แบบสำรวจออนไลน์ และเชื่อมระบบหลังบ้านสไตล์ FlowAccount
+        คำนวณราคาอุปกรณ์ส่วนเกินอัตโนมัติ (ล็อกราคาตามชีทกลาง), ตัดสต็อกแยกรถรหัส CM01-CM79 + คุมเพดานเบิก,
+        เอกสารดิจิทัลพร้อมลายเซ็น, แบบสำรวจออนไลน์ และเชื่อมระบบหลังบ้านออกใบกำกับภาษี
       </p>
       <div class="hero-btns">
-        <a id="btn-download-apk" href="./downloads/PCT-Tech-v4.apk" download class="btn-apk">
-          ⬇️ ดาวน์โหลดไฟล์ APK สำหรับ Android (PCT Tech v4)
+        <a id="btn-download-apk" href="./downloads/PCT-v1.apk" download class="btn-apk">
+          ⬇️ ดาวน์โหลดไฟล์ APK สำหรับ Android (PCT v1)
         </a>
         <a href="./index.html" class="btn-web">🌐 เปิดใช้งานผ่านเบราว์เซอร์ทันที (Android / iPhone)</a>
         <button id="btn-install-pwa" class="btn-pwa hidden">📲 ติดตั้งเป็นแอปลงหน้าจอมือถือ (PWA)</button>
       </div>
       <div class="meta-chips">
-        <span class="meta-chip" id="meta-ver">เวอร์ชัน 4.1.0</span>
+        <span class="meta-chip" id="meta-ver">เวอร์ชัน 1.0.0 (v1)</span>
         <span class="meta-chip">Android 8.0+</span>
-        <span class="meta-chip">ติดตั้งคู่กับ v3.2.0 ได้ไม่ทับกัน</span>
         <span class="meta-chip" id="meta-size">กำลังตรวจสอบไฟล์ APK...</span>
       </div>
     </section>
@@ -96,9 +100,9 @@
       <div class="card-title"><span>📱 วิธีติดตั้งไฟล์ APK บนมือถือ Android</span></div>
       <ol class="step-list">
         <li>กดปุ่มสีเขียว <strong>"ดาวน์โหลดไฟล์ APK สำหรับ Android"</strong> ด้านบน</li>
-        <li>เปิดไฟล์ <code>PCT-Tech-v4.apk</code> ที่ดาวน์โหลดเสร็จแล้ว</li>
+        <li>เปิดไฟล์ <code>PCT-v1.apk</code> ที่ดาวน์โหลดเสร็จแล้ว</li>
         <li>หาก Android ถามสิทธิ์ ให้กดอนุญาต <strong>"ติดตั้งแอปจากแหล่งนี้ (Allow from this source)"</strong></li>
-        <li>กด <strong>ติดตั้ง (Install)</strong> — แอปจะปรากฏชื่อ <strong>PCT Tech v4</strong> (สามารถติดตั้งคู่กับเวอร์ชัน 3.2.0 เดิมได้)</li>
+        <li>กด <strong>ติดตั้ง (Install)</strong> — ไอคอนแอปจะปรากฏเป็นโลโก้ <strong>PCT พร้อมรูปประแจ</strong></li>
       </ol>
     </section>
 
@@ -113,13 +117,13 @@
     <section class="card">
       <div class="card-title"><span>ℹ️ ข้อมูลไฟล์ Release & ระบบหลังบ้าน</span></div>
       <div style="font-size:12px;color:var(--muted);line-height:1.7;">
-        <div><strong>Package ID:</strong> <code>com.pct.technician.v4</code></div>
+        <div><strong>Package ID:</strong> <code>com.pct.technician.v1</code></div>
         <div><strong>อัปเดตล่าสุด:</strong> <span id="meta-built">-</span></div>
         <div><strong>SHA-256:</strong> <code id="meta-sha" style="word-break:break-all;">กำลังโหลด...</code></div>
       </div>
       <div class="btn-row" style="margin-top:12px;">
         <a href="./admin.html" class="btn btn-outline btn-sm" style="text-decoration:none;">🖥️ เปิดระบบหลังบ้าน (Admin PC)</a>
-        <a href="https://thadaaaaaaa.github.io/PCT-Technician/" class="btn btn-ghost btn-sm" style="text-decoration:none;">เวอร์ชันเดิม (v3.2.0)</a>
+        <a href="../index.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">กลับไปเวอร์ชันเดิม (v3.2.0)</a>
       </div>
     </section>
   </main>

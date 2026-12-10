@@ -1,10 +1,11 @@
-name: Build PCT Tech v4 Android APK
+name: Build PCT v1 Android APK
 
 on:
   push:
     branches: [ main ]
     paths:
       - 'android-v4/**'
+      - 'assets/icon-512.png'
       - '.github/workflows/build-v4-apk.yml'
   workflow_dispatch:
 
@@ -24,20 +25,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Compile and Sign PCT-Tech-v4.apk
+      - name: Compile and Sign PCT-v1.apk
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           PLATFORM=$(ls -d "$SDK_ROOT/platforms/android-"* | sort -V | tail -n 1)
-          echo "Using BUILD_TOOLS=$BUILD_TOOLS PLATFORM=$PLATFORM"
 
           WORK="/tmp/pct-apk-build"
           rm -rf "$WORK"
-          mkdir -p "$WORK/res/mipmap-xxhdpi" "$WORK/res/values" "$WORK/gen" "$WORK/obj" "$WORK/dex"
+          mkdir -p "$WORK/res/mipmap-xxxhdpi" "$WORK/res/values" "$WORK/gen" "$WORK/obj" "$WORK/dex"
 
           cp android-v4/res/values/strings.xml "$WORK/res/values/strings.xml"
-          cp assets/icon-192.png "$WORK/res/mipmap-xxhdpi/ic_launcher.png"
+          cp assets/icon-512.png "$WORK/res/mipmap-xxxhdpi/ic_launcher.png"
 
           "$BUILD_TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
           "$BUILD_TOOLS/aapt2" link \
@@ -48,8 +48,8 @@ jobs:
             "$WORK/res.zip"
 
           javac -source 11 -target 11 -classpath "$PLATFORM/android.jar" -d "$WORK/obj" \
-            android-v4/java/com/pct/technician/v4/MainActivity.java \
-            "$WORK/gen/com/pct/technician/v4/R.java"
+            android-v4/java/com/pct/technician/v1/MainActivity.java \
+            "$WORK/gen/com/pct/technician/v1/R.java"
 
           "$BUILD_TOOLS/d8" --lib "$PLATFORM/android.jar" --output "$WORK/dex" $(find "$WORK/obj" -name '*.class')
 
@@ -59,32 +59,32 @@ jobs:
 
           "$BUILD_TOOLS/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
-          KEYSTORE="$WORK/pct-v4-release.jks"
-          keytool -genkeypair -v -keystore "$KEYSTORE" -storepass pctv4release -keypass pctv4release \
-            -alias pctv4 -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=PCT Technician v4, OU=Service, O=Precision Communication, L=Bangkok, C=TH"
+          KEYSTORE="$WORK/pct-v1-release.jks"
+          keytool -genkeypair -v -keystore "$KEYSTORE" -storepass pctv1release -keypass pctv1release \
+            -alias pctv1 -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=PCT v1, OU=Service, O=Precision Communication, L=Bangkok, C=TH"
 
           mkdir -p downloads
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$KEYSTORE" \
-            --ks-pass pass:pctv4release \
-            --key-pass pass:pctv4release \
-            --ks-key-alias pctv4 \
-            --out downloads/PCT-Tech-v4.apk \
+            --ks-pass pass:pctv1release \
+            --key-pass pass:pctv1release \
+            --ks-key-alias pctv1 \
+            --out downloads/PCT-v1.apk \
             "$WORK/aligned.apk"
 
-          "$BUILD_TOOLS/apksigner" verify downloads/PCT-Tech-v4.apk
+          "$BUILD_TOOLS/apksigner" verify downloads/PCT-v1.apk
 
-          BYTES=$(stat -c%s downloads/PCT-Tech-v4.apk)
-          SHA=$(sha256sum downloads/PCT-Tech-v4.apk | awk '{print $1}')
+          BYTES=$(stat -c%s downloads/PCT-v1.apk)
+          SHA=$(sha256sum downloads/PCT-v1.apk | awk '{print $1}')
           BUILT_AT=$(date -u +%Y-%m-%d)
 
           cat > release-info.json <<EOF
           {
-            "version": "4.1.0",
-            "versionCode": 40100,
-            "packageId": "com.pct.technician.v4",
-            "apk": "downloads/PCT-Tech-v4.apk",
+            "version": "1.0.0",
+            "versionCode": 10000,
+            "packageId": "com.pct.technician.v1",
+            "apk": "downloads/PCT-v1.apk",
             "bytes": $BYTES,
             "sha256": "$SHA",
             "builtAt": "$BUILT_AT",
@@ -92,15 +92,12 @@ jobs:
           }
           EOF
 
-          ls -lh downloads/PCT-Tech-v4.apk
-          cat release-info.json
-
       - name: Commit APK and release metadata to main
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add downloads/PCT-Tech-v4.apk release-info.json
+          git add downloads/PCT-v1.apk release-info.json
           if ! git diff --cached --quiet; then
-            git commit -m "Build PCT-Tech-v4.apk (4.1.0) [skip ci]"
+            git commit -m "Build PCT-v1.apk (1.0.0) [skip ci]"
             git push origin HEAD:main
           fi

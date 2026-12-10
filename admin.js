@@ -74,7 +74,7 @@
     $('admin-login-view').classList.add('hidden');
     $('admin-app').classList.remove('hidden');
     $('sb-user-name').textContent = `${res.user.fullName} (${res.user.userId})`;
-    $('sb-mode-label').textContent = PCT.isLiveMode() ? '🟢 เชื่อม Google Sheets จริง' : '🟡 โหมดทดสอบ (Demo)';
+    $('sb-mode-label').textContent = '🟢 ระบบจริง (Google Sheets)';
 
     populatePlateSelects();
     goPage('dashboard');
@@ -1050,7 +1050,7 @@
   }
 
   function promptApiUrl() {
-    const val = prompt('วาง Google Apps Script Web App URL (/exec) — เว้นว่างเพื่อใช้โหมด Demo:', PCT.getApiUrl());
+    const val = prompt('วาง Google Apps Script Web App URL (/exec) สำหรับเชื่อมต่อฐานข้อมูลจริง:', PCT.getApiUrl());
     if (val === null) return;
     PCT.setApiUrl(val.trim());
     PCT.setSession(null);

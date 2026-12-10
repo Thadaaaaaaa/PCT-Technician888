@@ -1,12 +1,7 @@
-/**
- * PCT Technician & FlowAccount-Style Back-Office Configuration
- * เมื่อ Deploy Google Apps Script (apps-script/Code.gs) เป็น Web App แล้ว
- * นำ URL (/exec) มาวางที่ apiUrl ด้านล่าง หรือใส่ในหน้า "ตั้งค่า" ของเว็บได้เลย
- */
 window.PCT_CONFIG = {
-  appName: 'PCT Technician & Back-Office',
-  version: '4.0.0',
-  apiUrl: '', // วาง URL ของ Google Apps Script Web App (/exec) ที่นี่ หรือตั้งค่าผ่านหน้าเว็บ
+  appName: 'PCT v1',
+  version: '1.0.0',
+  apiUrl: '', // วางลิงก์ Google Apps Script Web App (/exec) ที่นี่ หรือตั้งค่าผ่านหน้าเว็บ
 
   sheets: {
     catalog:   'https://docs.google.com/spreadsheets/d/1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI/edit',

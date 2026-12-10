@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PCT Back-Office — ระบบหลังบ้านคลังสินค้าและใบกำกับภาษี (FlowAccount Style)</title>
+  <title>PCT Back-Office v1 — ระบบหลังบ้านคลังสินค้าและใบกำกับภาษี</title>
   <link rel="stylesheet" href="./admin.css" />
 </head>
 <body>
@@ -11,26 +11,23 @@
   <section id="admin-login-view" class="login-page">
     <div class="login-card">
       <div style="text-align:center;margin-bottom:18px;">
-        <div style="display:inline-flex;width:54px;height:54px;border-radius:14px;background:linear-gradient(135deg,#0F4C81,#00A8E8);color:#fff;align-items:center;justify-content:center;font-weight:800;font-size:20px;">PCT</div>
-        <h2 style="margin:10px 0 4px;color:var(--primary);">ระบบหลังบ้าน PCT Back-Office</h2>
+        <img src="./assets/icon-192.png" alt="PCT" style="width:72px;height:72px;border-radius:16px;box-shadow:0 6px 16px rgba(15,76,129,.25);" />
+        <h2 style="margin:10px 0 4px;color:var(--primary);">PCT Back-Office v1</h2>
         <p style="margin:0;color:var(--muted);font-size:13px;">จัดการคลังกลาง, สต็อกแยกรถ, ตรวจสลิป และออกใบกำกับภาษี/ใบเสร็จ</p>
       </div>
       <div class="field">
         <label>รหัสผู้ดูแลระบบ (Admin ID)</label>
-        <input id="adm-uid" class="input" type="text" value="ADMIN01" />
+        <input id="adm-uid" class="input" type="text" placeholder="เช่น ADMIN01" />
       </div>
       <div class="field">
         <label>รหัส PIN</label>
-        <input id="adm-pin" class="input" type="password" value="1234" />
+        <input id="adm-pin" class="input" type="password" placeholder="รหัส PIN" />
       </div>
       <button id="btn-adm-login" class="btn btn-primary" style="width:100%;padding:11px;margin-top:4px;">เข้าสู่ระบบหลังบ้าน</button>
       <div style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
         <a href="./index.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">📱 ไปหน้าแอปมือถือช่าง</a>
         <button id="btn-adm-api-login" class="btn btn-ghost btn-sm">🔗 ตั้งค่า Apps Script URL</button>
       </div>
-      <p style="font-size:11px;color:var(--muted);margin:10px 0 0;">
-        โหมดทดสอบ (Demo): <code>ADMIN01</code> / PIN <code>1234</code> — เปิดใช้งานจากคอมเครื่องไหนก็ได้ผ่านเบราว์เซอร์
-      </p>
     </div>
   </section>
 

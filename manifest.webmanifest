@@ -1,6 +1,6 @@
 {
-  "name": "PCT Tech v4 — ทีมช่าง Paperless",
-  "short_name": "PCT Tech v4",
+  "name": "PCT v1",
+  "short_name": "PCT",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
