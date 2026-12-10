@@ -180,16 +180,14 @@
   };
 
   const PHOTO_SLOTS = [
-    { tag: 'SLIP', label: '💳 สลิปโอนเงินลูกค้า (สำคัญ)', isSlip: true },
-    { tag: 'ODO', label: '🚗 เลขไมล์ก่อนออก/ถึงบ้านลูกค้า' },
-    { tag: 'SN_AG', label: '🏷️ SN คอยล์เย็น (AG) / ตัวเครื่อง' },
-    { tag: 'SN_CG', label: '🏷️ SN คอยล์ร้อน (CG)' },
-    { tag: 'VACUUM', label: '⏱️ เกจแวคคั่ม (-30) จับเวลา 15 นาที' },
-    { tag: 'REMOTE_SN', label: '📱 ซีเรียลแอร์ติดฝาหลังรีโมท' },
-    { tag: 'INDOOR_16C', label: '❄️ คอยล์เย็นเปิด 16°C (แนวตรง)' },
-    { tag: 'OUTDOOR_PAD', label: '🧊 คอยล์ร้อน + ขายางตั้งพื้น' },
-    { tag: 'MI_HOME', label: '📲 การเชื่อมต่อแอป Mi Home' },
-    { tag: 'PIPE_DRAIN', label: '🔧 การเดินท่อทองแดงและท่อน้ำทิ้ง' }
+    { tag: 'IDU_16C', label: '1. รูปคอยล์เย็น (IDU) ภาพกว้างทั้งแอร์ 16องศา/สายไฟ/ท่อ', kind: 'image' },
+    { tag: 'ODU_WIDE', label: '2. รูปคอยล์ร้อน (ODU) ภาพกว้างทั้งแอร์/สายไฟ/ท่อ', kind: 'image' },
+    { tag: 'VACUUM_APP', label: '3. ภาพแวคคั่มสำเร็จผ่านแอป', kind: 'image' },
+    { tag: 'REMOTE_SN', label: '4. SN บนรีโมทที่แสดงทั้ง IDU/ODU', kind: 'image' },
+    { tag: 'RISK_WAIVER_IMG', label: '5. ภาพใบความเสี่ยง ที่ได้จากระบบ', kind: 'image', autoFrom: 'waiver' },
+    { tag: 'CLEANING_VIDEO', label: '6. วีดีโอทำความสะอาด (ไม่เกิน 20 MB)', kind: 'video' },
+    { tag: 'SERVICE_CHARGE_IMG', label: '7. ภาพใบ Service charge ที่ได้จากระบบ', kind: 'image', autoFrom: 'statement' },
+    { tag: 'SLIP', label: '8. สลิปโอนเงิน', kind: 'image', isSlip: true }
   ];
 
   const state = {
@@ -208,6 +206,8 @@
     riskWaiver: {},
     survey: {},
     photos: {},
+    cleaningVideo: null, // { dataUrl, ext, sizeMB, name }
+    editDraft: null,     // { jobId, soNumber, items: [{ itemId, qty, accessoryBasePrice }] }
     sigs: {}
   };
 
@@ -508,6 +508,14 @@
       const calc = computeTotals();
       $('j-final-total-readonly').value = PCT.fmtMoney(calc.grandTotal) + ' บาท';
       $('submit-plate-label').textContent = $('j-plate').value;
+      // Auto-generate system images for Service Charge & Risk Waiver into Step 6 slots!
+      if (!state.photos.SERVICE_CHARGE_IMG) {
+        state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+      }
+      if ($('rw-enabled').checked && !state.photos.RISK_WAIVER_IMG) {
+        state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
+      }
+      renderPhotoSlots();
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -693,17 +701,107 @@
 
   function renderPhotoSlots() {
     $('photo-slots-grid').innerHTML = PHOTO_SLOTS.map(slot => {
+      if (slot.kind === 'video') {
+        const vid = state.cleaningVideo;
+        return `
+          <div class="photo-slot ${vid ? 'has-img' : ''}">
+            <div style="font-size:12px;font-weight:700;">🎬 ${slot.label}</div>
+            ${vid ? `
+              <video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video>
+              <div style="font-size:11px;color:var(--success);font-weight:600;">ขนาดไฟล์: ${vid.sizeMB} MB (${PCT.esc(vid.name)})</div>
+            ` : '<div style="font-size:11px;color:var(--muted);">รองรับ MP4/MOV ขนาดไม่เกิน 20 MB (แอดมินลบรายวันหลังส่ง Lark ได้)</div>'}
+            <label class="btn ${vid ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;">
+              ${vid ? '🔄 เปลี่ยนวิดีโอ' : '🎥 อัด/เลือกวีดีโอทำความสะอาด'}
+              <input type="file" accept="video/*" capture="environment" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+            </label>
+          </div>`;
+      }
       const img = state.photos[slot.tag];
+      const autoBtn = slot.autoFrom === 'statement'
+        ? `<button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.regenSystemImage('statement')">🔄 สร้างจากใบสรุปยอดใหม่</button>`
+        : (slot.autoFrom === 'waiver'
+          ? `<button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.regenSystemImage('waiver')">🔄 สร้างจากใบความเสี่ยงใหม่</button>` : '');
       return `
         <div class="photo-slot ${img ? 'has-img' : ''}">
           <div style="font-size:12px;font-weight:700;">${slot.label}</div>
           ${img ? `<img src="${img}" class="photo-thumb" alt="${slot.tag}" />` : ''}
-          <label class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;">
-            ${img ? '🔄 ถ่าย/เปลี่ยนรูป' : '📷 ถ่ายรูป / เลือกรูป'}
-            <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this)" />
-          </label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <label class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;flex:1;">
+              ${img ? '📷 เปลี่ยนรูป' : '📷 ถ่ายรูป / เลือกรูป'}
+              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this)" />
+            </label>
+            ${autoBtn}
+          </div>
         </div>`;
     }).join('');
+  }
+
+  function onVideoSelected(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const sizeMB = PCT.round2(file.size / (1024 * 1024));
+    if (sizeMB > 20) {
+      input.value = '';
+      return PCT.toast(`ไฟล์วิดีโอใหญ่เกินกำหนด (${sizeMB} MB) — กรุณาอัดไม่เกิน 20 MB (~15-30 วินาที)`, 'error');
+    }
+    const reader = new FileReader();
+    reader.onload = e => {
+      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+      state.cleaningVideo = { dataUrl: e.target.result, ext, sizeMB, name: file.name };
+      renderPhotoSlots();
+      PCT.toast(`แนบวีดีโอทำความสะอาดเรียบร้อย (${sizeMB} MB)`, 'success');
+    };
+    reader.onerror = () => PCT.toast('ไม่สามารถอ่านไฟล์วิดีโอได้', 'error');
+    reader.readAsDataURL(file);
+  }
+
+  function regenSystemImage(which) {
+    if (which === 'statement') {
+      state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+      PCT.toast('อัปเดตภาพใบ Service charge จากระบบแล้ว', 'success');
+    } else if (which === 'waiver') {
+      state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
+      PCT.toast('อัปเดตภาพใบความเสี่ยงจากระบบแล้ว', 'success');
+    }
+    renderPhotoSlots();
+  }
+
+  function buildRiskWaiverDataUrl() {
+    const pKey = currentProductKey();
+    const cfg = RISK_WAIVER_BY_PRODUCT[pKey] || RISK_WAIVER_BY_PRODUCT.air;
+    const checked = cfg.sections.filter(s => state.riskWaiver[s.id]);
+    const c = document.createElement('canvas');
+    c.width = 900; c.height = Math.max(540, 320 + checked.length * 64);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#B91C1C'; ctx.fillRect(0, 0, c.width, 86);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('หนังสือสละสิทธิ์ความรับผิดชอบในการติดตั้ง (Risk Waiver)', 32, 40);
+    ctx.font = '16px sans-serif';
+    ctx.fillText(`ประเภทสินค้า: ${cfg.label}   |   SO: ${$('j-so').value}   |   วันที่: ${PCT.formatDateDMY($('j-date').value)}`, 32, 68);
+
+    ctx.fillStyle = '#0F172A'; ctx.font = '17px sans-serif';
+    let y = 124;
+    ctx.fillText(`ผู้รับบริการ (ลูกค้า): ${$('rw-cust-name').value || $('j-cust-name').value || '-'}`, 32, y); y += 34;
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText('ความเสี่ยงที่ลูกค้าได้รับทราบและยอมรับ:', 32, y); y += 28;
+    ctx.font = '15px sans-serif';
+    if (!checked.length) {
+      ctx.fillText('- ไม่ได้ติ๊กรายการความเสี่ยงเพิ่มเติม', 42, y); y += 30;
+    } else {
+      checked.forEach(sec => {
+        ctx.fillText('☑ ' + sec.title, 40, y); y += 26;
+        ctx.fillStyle = '#475569';
+        ctx.fillText(sec.detail.slice(0, 88), 58, y); y += 32;
+        ctx.fillStyle = '#0F172A';
+      });
+    }
+    y += 16;
+    ctx.fillText('ลายมือชื่อลูกค้ายอมรับความเสี่ยง:', 32, y);
+    if (state.sigs.waiver && !state.sigs.waiver.isEmpty()) {
+      ctx.drawImage($('sig-waiver'), 32, y + 10, 280, 95);
+    }
+    return c.toDataURL('image/png');
   }
 
   async function onPhotoSelected(tag, input) {
@@ -719,20 +817,20 @@
     }
   }
 
-  function exportCustomerPng() {
+  function buildCustomerStatementDataUrl() {
     const calc = computeTotals();
     const c = document.createElement('canvas');
-    c.width = 900; c.height = Math.max(580, 420 + calc.lines.length * 36);
+    c.width = 900; c.height = Math.max(660, 480 + calc.lines.length * 36);
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.fillStyle = '#0F4C81'; ctx.fillRect(0, 0, c.width, 90);
     ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 26px sans-serif';
     ctx.fillText(state.boot.company.nameTh, 32, 42);
     ctx.font = '18px sans-serif';
-    ctx.fillText('ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ (Customer Summary)', 32, 72);
+    ctx.fillText('ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ (Service Charge Summary)', 32, 72);
     ctx.fillStyle = '#0F172A'; ctx.font = '18px sans-serif';
     let y = 130;
-    ctx.fillText(`SO: ${$('j-so').value}   |   วันที่: ${$('j-date').value}`, 32, y); y += 28;
+    ctx.fillText(`SO: ${$('j-so').value}   |   วันที่: ${PCT.formatDateDMY($('j-date').value)}`, 32, y); y += 28;
     ctx.fillText(`ลูกค้า: ${$('j-cust-name').value || '-'}   ${$('j-cust-phone').value || ''}`, 32, y); y += 28;
     ctx.fillText(`ช่างผู้ดูแล: ${state.boot.user.fullName} (รถ ${$('j-plate').value})`, 32, y); y += 34;
     ctx.strokeStyle = '#CBD5E1'; ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 28;
@@ -754,13 +852,26 @@
     ctx.fillText(`รวมชำระทั้งสิ้น: ฿${PCT.fmtMoney(calc.grandTotal)}`, 480, y); y += 34;
     ctx.fillStyle = '#475569'; ctx.font = '15px sans-serif';
     ctx.fillText(`(${PCT.thaiBahtText(calc.grandTotal)})`, 480, y); y += 32;
-    ctx.fillText(`โอนชำระ: ${state.boot.company.bankName} ${state.boot.company.bankAccountNo}`, 32, y);
+    ctx.fillText(`โอนชำระ: ${state.boot.company.bankName} ${state.boot.company.bankAccountNo}`, 32, y); y += 24;
+    if (state.sigs.cust && !state.sigs.cust.isEmpty()) {
+      ctx.fillText('ลายเซ็นลูกค้า:', 32, y + 18);
+      ctx.drawImage($('sig-cust'), 32, y + 24, 240, 80);
+    }
+    if (state.sigs.tech && !state.sigs.tech.isEmpty()) {
+      ctx.fillText('ลายเซ็นช่าง:', 460, y + 18);
+      ctx.drawImage($('sig-tech'), 460, y + 24, 240, 80);
+    }
+    return c.toDataURL('image/png');
+  }
 
+  function exportCustomerPng() {
+    const dataUrl = buildCustomerStatementDataUrl();
+    state.photos.SERVICE_CHARGE_IMG = dataUrl;
     const a = document.createElement('a');
-    a.href = c.toDataURL('image/png');
-    a.download = `Summary_${$('j-so').value || 'PCT'}.png`;
+    a.href = dataUrl;
+    a.download = `ServiceCharge_${$('j-so').value || 'PCT'}.png`;
     a.click();
-    PCT.toast('บันทึกภาพสรุปยอดสำหรับส่งลูกค้าแล้ว', 'success');
+    PCT.toast('บันทึกภาพใบ Service charge แล้ว', 'success');
   }
 
   async function submitJob() {
@@ -779,7 +890,7 @@
     btn.disabled = true; btn.textContent = '⏳ กำลังบันทึกและตัดสต็อก...';
     try {
       const photosArr = PHOTO_SLOTS
-        .filter(s => !s.isSlip && state.photos[s.tag])
+        .filter(s => s.kind === 'image' && !s.isSlip && state.photos[s.tag])
         .map(s => ({ tag: s.tag, label: s.label, dataUrl: state.photos[s.tag] }));
 
       const payload = {
@@ -797,6 +908,7 @@
         discountNote: $('j-discount-note').value.trim(),
         paymentMethod: $('j-pay-method').value,
         slipImage: state.photos.SLIP || '',
+        cleaningVideo: state.cleaningVideo ? { dataUrl: state.cleaningVideo.dataUrl, ext: state.cleaningVideo.ext } : null,
         sigCustomer: state.sigs.cust.toDataURL(),
         sigTech: state.sigs.tech.toDataURL(),
         waiverSig: $('rw-enabled').checked ? state.sigs.waiver.toDataURL() : '',
@@ -848,6 +960,7 @@
     state.riskWaiver = {};
     state.survey = {};
     state.photos = {};
+    state.cleaningVideo = null;
     Object.values(state.sigs).forEach(s => s && s.clear());
     renderSelectedItems();
     renderChecklist();
@@ -1011,10 +1124,24 @@
   function openEditJobModal(idx) {
     const j = state.myJobs[idx];
     if (!j) return;
+    state.editDraft = {
+      jobId: j.Job_ID,
+      soNumber: j.SO_Number,
+      items: (j.items || []).map(it => ({
+        itemId: it.Item_ID,
+        qty: Number(it.Qty || 1),
+        accessoryBasePrice: it.Item_ID === 'air-48' || it.Item_ID === 'washer-44' ? Number(it.Locked_Unit_Price || 0) * 2 : 0
+      }))
+    };
+
+    const catOpts = (state.boot.catalog || []).map(c =>
+      `<option value="${PCT.esc(c.id)}">[${PCT.esc(c.category)}] ${PCT.esc(c.nameTh)} (฿${c.price != null ? PCT.fmtMoney(c.price) : '50%'}/${PCT.esc(c.unit)})</option>`
+    ).join('');
+
     $('modal-content').innerHTML = `
       <h3 style="margin:0 0 6px;">🔑 แก้ไขเคส SO: ${PCT.esc(j.SO_Number)}</h3>
-      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
-        แจ้งเลข <strong>${PCT.esc(j.Job_ID)} / ${PCT.esc(j.SO_Number)}</strong> ให้แอดมินหลังบ้านเพื่อขอรับ <strong>รหัสสุ่ม 6 หลักของเคสนี้</strong> (รหัสจะแสดงที่หน้าหลังบ้านเท่านั้น)
+      <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+        แจ้งเลข <strong>${PCT.esc(j.Job_ID)} / ${PCT.esc(j.SO_Number)}</strong> ให้แอดมินเพื่อขอรับ <strong>รหัสสุ่ม 6 หลัก</strong> (สามารถเพิ่ม/ลบ/แก้จำนวนสินค้าได้ทั้งหมด)
       </p>
       <div class="field">
         <label style="color:var(--danger);">รหัสสุ่ม 6 หลักจากหลังบ้าน (บังคับ) *</label>
@@ -1024,34 +1151,83 @@
         <div class="field"><label>ชื่อลูกค้า</label><input id="ed-cname" value="${PCT.esc(j.Customer_Name || '')}" /></div>
         <div class="field"><label>เบอร์โทร</label><input id="ed-cphone" value="${PCT.esc(j.Customer_Phone || '')}" /></div>
       </div>
-      <div style="font-size:12px;font-weight:700;margin:8px 0 4px;">แก้ไขจำนวนอุปกรณ์ (ระบบจะปรับสต็อกรถให้อัตโนมัติ):</div>
-      <div style="max-height:180px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;">
-        ${(j.items || []).map((it, i) => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;">
-            <span>${PCT.esc(it.Item_Name)}</span>
-            <input type="number" class="ed-item-qty" data-itemid="${PCT.esc(it.Item_ID)}" min="0" step="0.5" value="${it.Qty}"
-              style="width:72px;padding:4px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" />
-          </div>`).join('') || '<span style="color:var(--muted);font-size:12px;">ไม่มีรายการอุปกรณ์</span>'}
+
+      <div style="font-size:12px;font-weight:700;margin:8px 0 4px;">เพิ่มรายการสินค้าใหม่จากราคากลาง (ถ้าคิดตกหล่น):</div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <select id="ed-add-select" style="flex:1;padding:8px;border:1px solid #CBD5E1;border-radius:8px;font-size:12px;">
+          <option value="">-- เลือกสินค้าที่ต้องการเพิ่ม --</option>
+          ${catOpts}
+        </select>
+        <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.addEditItem()">➕ เพิ่ม</button>
       </div>
+
+      <div id="ed-items-list" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;"></div>
+
       <div class="form-grid" style="margin-top:8px;">
-        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${Number(j.Discount_Amount || 0)}" /></div>
+        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${Number(j.Discount_Amount || 0)}" oninput="MobileApp.renderEditItems()" /></div>
         <div class="field"><label>หมายเหตุส่วนลด/การแก้ไข</label><input id="ed-dnote" value="${PCT.esc(j.Discount_Note || '')}" /></div>
       </div>
-      <div class="btn-row" style="justify-content:flex-end;margin-top:10px;">
+      <div id="ed-totals-preview" style="background:#EFF6FF;border-radius:8px;padding:10px;font-size:12.5px;text-align:right;margin-bottom:10px;"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
         <button class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
         <button class="btn btn-primary" onclick="MobileApp.submitEditJob('${PCT.esc(j.Job_ID)}')">🔓 ยืนยันรหัส & บันทึกการแก้ไข</button>
       </div>`;
+    renderEditItems();
     $('modal-root').classList.remove('hidden');
+  }
+
+  function renderEditItems() {
+    if (!state.editDraft) return;
+    const vatRate = Number((state.boot && state.boot.company.vatRate) || 7);
+    let sub = 0;
+    const html = state.editDraft.items.map((it, idx) => {
+      const c = state.boot.catalog.find(x => x.id === it.itemId);
+      if (!c) return '';
+      const unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(it.accessoryBasePrice * 0.5) : Number(c.price || 0);
+      const total = PCT.round2(unitPrice * Number(it.qty || 0));
+      sub = PCT.round2(sub + total);
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;">
+          <div style="flex:1;">
+            <strong>${PCT.esc(c.nameTh)}</strong><br/>
+            <span style="color:var(--muted);">🔒 ฿${PCT.fmtMoney(unitPrice)}/${PCT.esc(c.unit)} = <strong>฿${PCT.fmtMoney(total)}</strong></span>
+          </div>
+          <input type="number" min="0.1" step="0.5" value="${it.qty}" onchange="MobileApp.updateEditQty(${idx}, this.value)"
+            style="width:66px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" />
+          <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);padding:4px 8px;" onclick="MobileApp.removeEditItem(${idx})">✕</button>
+        </div>`;
+    }).join('');
+    $('ed-items-list').innerHTML = html || '<p style="text-align:center;color:var(--muted);font-size:12px;margin:8px 0;">ไม่มีรายการอุปกรณ์ (กดเพิ่มจากด้านบนได้)</p>';
+
+    const disc = Math.min(sub, Math.max(0, Number(($('ed-disc') && $('ed-disc').value) || 0)));
+    const beforeVat = PCT.round2(sub - disc);
+    const vat = PCT.round2(beforeVat * (vatRate / 100));
+    const grand = PCT.round2(beforeVat + vat);
+    $('ed-totals-preview').innerHTML = `รวม ฿${PCT.fmtMoney(sub)} | ส่วนลด -฿${PCT.fmtMoney(disc)} | VAT ${vatRate}% ฿${PCT.fmtMoney(vat)}<br/><strong style="font-size:15px;color:var(--primary);">ยอดสุทธิใหม่: ฿${PCT.fmtMoney(grand)}</strong>`;
+  }
+
+  function addEditItem() {
+    const id = $('ed-add-select').value;
+    if (!id || !state.editDraft) return;
+    const c = state.boot.catalog.find(x => x.id === id);
+    if (!c) return;
+    if (c.pricingMode === 'accessory50') {
+      const base = prompt(`ระบุราคาฐานอุปกรณ์ลูกค้า (บาท) สำหรับ "${c.nameTh}":`, '1000');
+      if (!base || Number(base) <= 0) return;
+      state.editDraft.items.push({ itemId: id, qty: 1, accessoryBasePrice: Number(base) });
+    } else {
+      const ex = state.editDraft.items.find(x => x.itemId === id);
+      if (ex) ex.qty = PCT.round2(ex.qty + 1);
+      else state.editDraft.items.push({ itemId: id, qty: 1, accessoryBasePrice: 0 });
+    }
+    $('ed-add-select').value = '';
+    renderEditItems();
   }
 
   async function submitEditJob(jobId) {
     const editCode = $('ed-code').value.trim();
     if (!editCode) return PCT.toast('กรุณากรอกรหัสสุ่ม 6 หลักที่ได้รับจากหลังบ้าน', 'error');
-    const items = [];
-    document.querySelectorAll('.ed-item-qty').forEach(inp => {
-      const q = Number(inp.value || 0);
-      if (q > 0) items.push({ itemId: inp.dataset.itemid, qty: q });
-    });
+    const items = (state.editDraft ? state.editDraft.items : []).filter(i => Number(i.qty) > 0);
     const res = await PCT.api('verifyAndEditJob', {
       jobId, editCode,
       customerName: $('ed-cname').value.trim(),
@@ -1086,8 +1262,10 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected,
-    openEditJobModal, submitEditJob,
+    goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected, onVideoSelected, regenSystemImage,
+    openEditJobModal, renderEditItems, addEditItem, submitEditJob,
+    updateEditQty(idx, val) { const q = Number(val); if (state.editDraft && q > 0) { state.editDraft.items[idx].qty = q; renderEditItems(); } },
+    removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
     removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); },
     updateQty(idx, val) { const q = Number(val); if (q > 0) state.selectedItems[idx].qty = q; renderSelectedItems(); },
     clearSig(k) { state.sigs[k] && state.sigs[k].clear(); },

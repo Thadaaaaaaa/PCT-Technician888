@@ -24,6 +24,15 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatDateDMY(input) {
+    const s = String(input || '').trim();
+    if (!s) return formatDateDMY(todayStr());
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    return s;
+  }
+
   function nowIso() {
     return new Date().toISOString();
   }
@@ -383,7 +392,7 @@
       const grandTotal = round2(beforeVat + vatAmount);
 
       const jobRec = {
-        Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayStr(), Site: db.company.site,
+        Job_ID: jobId, SO_Number: so, Service_Date: formatDateDMY(payload.serviceDate || todayStr()), Site: db.company.site,
         Category: payload.category || 'air', Tech_ID: user.userId, Tech_Name: user.fullName, Plate_No: plate,
         Customer_Name: payload.customerName || '', Customer_Phone: payload.customerPhone || '',
         Customer_Tax_ID: payload.customerTaxId || '', Customer_Branch: payload.customerBranch || '',
@@ -400,7 +409,10 @@
           Statement_Sig_Tech_URL: payload.sigTech || '',
           Risk_Waiver_Sig_URL: payload.waiverSig || '',
           Survey_Sig_URL: payload.surveySig || '',
-          Photos_JSON: JSON.stringify((payload.photos || []).map(p => ({ tag: p.tag, label: p.label, url: p.dataUrl })))
+          Photos_JSON: JSON.stringify(
+            (payload.photos || []).map(p => ({ tag: p.tag, label: p.label, url: p.dataUrl, type: 'image' }))
+              .concat(payload.cleaningVideo && payload.cleaningVideo.dataUrl ? [{ tag: 'CLEANING_VIDEO', label: 'วีดีโอทำความสะอาด', url: payload.cleaningVideo.dataUrl, type: 'video' }] : [])
+          )
         }, payload.digitalForms || {})
       };
       db.jobs.unshift(jobRec);
@@ -485,13 +497,14 @@
     }
 
     if (action === 'getAdminDashboard') {
-      const today = todayStr(), ym = today.slice(0, 7);
+      const todayDmy = formatDateDMY(todayStr()), monthDmy = todayDmy.slice(3);
       let todaySales = 0, monthSales = 0, pendingJobs = 0;
       db.jobs.forEach(j => {
         if (j.Review_Status === 'VOID') return;
         if (j.Review_Status === 'PENDING_REVIEW') pendingJobs++;
-        if (j.Service_Date === today) todaySales += Number(j.Grand_Total || 0);
-        if (String(j.Service_Date).startsWith(ym)) monthSales += Number(j.Grand_Total || 0);
+        const sd = formatDateDMY(j.Service_Date);
+        if (sd === todayDmy) todaySales += Number(j.Grand_Total || 0);
+        if (sd.slice(3) === monthDmy) monthSales += Number(j.Grand_Total || 0);
       });
       const wh = computeWarehouse(db);
       const lowStock = wh.filter(w => w.WH_On_Hand <= w.Min_Reorder_Qty);
@@ -639,6 +652,41 @@
       }
       saveDemoDb(db);
       return { ok: true, docNo, grandTotal, bahtText: doc.Baht_Text };
+    }
+
+    if (action === 'listDriveMediaDates') {
+      const byDate = {};
+      db.jobs.forEach(j => {
+        const d = formatDateDMY(j.Service_Date);
+        if (!byDate[d]) byDate[d] = { folderId: 'DEMO-' + d, dateLabel: d, fileCount: 0, videoCount: 0, sizeMB: 0 };
+        let ph = [];
+        try { ph = JSON.parse((j.forms && j.forms.Photos_JSON) || '[]'); } catch (e) {}
+        ph.forEach(p => {
+          byDate[d].fileCount++;
+          if (p.type === 'video' || p.tag === 'CLEANING_VIDEO') byDate[d].videoCount++;
+          byDate[d].sizeMB = round2(byDate[d].sizeMB + ((p.url || '').length * 0.75) / (1024 * 1024));
+        });
+      });
+      return { ok: true, dates: Object.values(byDate).filter(x => x.fileCount > 0) };
+    }
+
+    if (action === 'cleanupDailyMedia') {
+      const targetDate = String(payload.folderId || '').replace('DEMO-', '');
+      const mode = String(payload.mode || 'VIDEO_ONLY').toUpperCase();
+      let deletedCount = 0;
+      db.jobs.forEach(j => {
+        if (formatDateDMY(j.Service_Date) !== targetDate || !j.forms) return;
+        let ph = [];
+        try { ph = JSON.parse(j.forms.Photos_JSON || '[]'); } catch (e) {}
+        const kept = ph.filter(p => {
+          const isVid = p.type === 'video' || p.tag === 'CLEANING_VIDEO';
+          if (mode === 'ALL_MEDIA' || isVid) { deletedCount++; return false; }
+          return true;
+        });
+        j.forms.Photos_JSON = JSON.stringify(kept);
+      });
+      saveDemoDb(db);
+      return { ok: true, deletedCount, freedMB: round2(deletedCount * 2.5) };
     }
 
     if (action === 'getDocuments') return { ok: true, documents: db.documents };
@@ -826,7 +874,7 @@
   global.PCT = {
     api, getApiUrl, setApiUrl, getSession, setSession,
     isLiveMode: () => Boolean(getApiUrl()),
-    round2, fmtMoney, todayStr, nowIso, esc, thaiBahtText,
+    round2, fmtMoney, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
     createSignaturePad, compressImageFile, exportCsv, toast
   };
 })(window);

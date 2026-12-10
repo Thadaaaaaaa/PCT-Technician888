@@ -271,11 +271,18 @@
           ${imgPreview(j.Slip_Drive_URL)}
         </div>
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
-          <div style="font-weight:700;font-size:12px;margin-bottom:6px;">📂 เอกสารดิจิทัล & รูปปิดงาน (${photos.length} รูป)</div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;">📂 หลักฐานปิดงาน 8 ช่อง (${photos.length} ไฟล์)</div>
           <div style="font-size:12px;line-height:1.6;">
-            • Risk Waiver: <strong>${f.Risk_Waiver_Enabled || (f.riskWaiverEnabled ? 'ใช่' : 'ไม่')}</strong><br/>
-            • SO Checklist ผ่าน: <strong>${f.Checklist_Passed || (f.checklistPassed ? 'ใช่' : 'ไม่')}</strong><br/>
-            ${j.Drive_Folder_URL ? `<a href="${PCT.esc(j.Drive_Folder_URL)}" target="_blank" class="btn btn-outline btn-sm" style="margin-top:6px;">📁 เปิดโฟลเดอร์ Google Drive</a>` : ''}
+            • Risk Waiver: <strong>${f.Risk_Waiver_Enabled || (f.riskWaiverEnabled ? 'ใช่' : 'ไม่')}</strong> |
+            SO Checklist ผ่าน: <strong>${f.Checklist_Passed || (f.checklistPassed ? 'ใช่' : 'ไม่')}</strong><br/>
+            ${photos.map(ph => {
+              const isVid = ph.type === 'video' || ph.tag === 'CLEANING_VIDEO';
+              if (ph.url && ph.url.startsWith('data:')) {
+                return `<div style="margin-top:4px;">• <strong>${PCT.esc(ph.label || ph.tag)}</strong> ${isVid ? '(วิดีโอใน Demo)' : '(แนบแล้ว)'}</div>`;
+              }
+              return ph.url ? `<div style="margin-top:4px;">• <a href="${PCT.esc(ph.url)}" target="_blank">${isVid ? '🎬' : '🖼️'} ${PCT.esc(ph.label || ph.tag)}</a></div>` : '';
+            }).join('')}
+            ${j.Drive_Folder_URL ? `<a href="${PCT.esc(j.Drive_Folder_URL)}" target="_blank" class="btn btn-outline btn-sm" style="margin-top:8px;">📁 เปิดโฟลเดอร์ Google Drive งานนี้</a>` : ''}
           </div>
         </div>
       </div>
@@ -938,6 +945,44 @@
             <tr><td>${PCT.esc(v.Vehicle_ID)}</td><td><strong>${PCT.esc(v.Plate_No)}</strong></td><td>${PCT.esc(v.Site)}</td><td>${PCT.esc(v.Status)}</td></tr>`).join('')}
         </tbody>
       </table>`;
+    loadDriveCleanup();
+  }
+
+  async function loadDriveCleanup() {
+    const wrap = $('drive-cleanup-wrap');
+    if (!wrap) return;
+    wrap.innerHTML = '<div style="font-size:12px;color:var(--muted);">กำลังตรวจสอบโฟลเดอร์รายวันใน Drive...</div>';
+    const res = await PCT.api('listDriveMediaDates');
+    if (!res.ok) { wrap.innerHTML = `<div style="color:var(--danger);font-size:12px;">${PCT.esc(res.error)}</div>`; return; }
+    const dates = res.dates || [];
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>วันที่ (DD/MM/YYYY)</th><th class="num">จำนวนไฟล์ทั้งหมด</th><th class="num">จำนวนวิดีโอ</th><th class="num">ขนาดรวม (MB)</th><th>ล้างพื้นที่ Drive</th></tr></thead>
+        <tbody>
+          ${dates.map(d => `
+            <tr>
+              <td><strong>${PCT.esc(d.dateLabel)}</strong></td>
+              <td class="num">${d.fileCount} ไฟล์</td>
+              <td class="num">${d.videoCount} คลิป</td>
+              <td class="num"><strong>${PCT.fmtMoney(d.sizeMB)} MB</strong></td>
+              <td style="white-space:nowrap;">
+                <button class="btn btn-warning btn-sm" onclick="AdminApp.cleanupDrive('${PCT.esc(d.folderId)}','${PCT.esc(d.dateLabel)}','VIDEO_ONLY')">🎬 ลบเฉพาะวิดีโอ</button>
+                <button class="btn btn-danger btn-sm" onclick="AdminApp.cleanupDrive('${PCT.esc(d.folderId)}','${PCT.esc(d.dateLabel)}','ALL_MEDIA')">🗑️ ลบสื่อทั้งหมดวันนี้</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ยังไม่มีไฟล์สื่อค้างอยู่ในโฟลเดอร์รายวัน</td></tr>'}
+        </tbody>
+      </table>`;
+  }
+
+  async function cleanupDrive(folderId, dateLabel, mode) {
+    const msg = mode === 'ALL_MEDIA'
+      ? `ยืนยันลบ "รูปและวิดีโอทั้งหมด" ของวันที่ ${dateLabel} ออกจาก Google Drive? (ข้อมูลใน Google Sheets ยังอยู่ครบ)`
+      : `ยืนยันลบ "เฉพาะวีดีโอทำความสะอาด" ของวันที่ ${dateLabel} ออกจาก Google Drive?`;
+    if (!confirm(msg)) return;
+    const res = await PCT.api('cleanupDailyMedia', { folderId, mode });
+    if (!res.ok) return PCT.toast(res.error, 'error');
+    PCT.toast(`ล้างไฟล์วันที่ ${dateLabel} แล้ว ${res.deletedCount} ไฟล์ (คืนพื้นที่ ~${res.freedMB} MB)`, 'success');
+    loadDriveCleanup();
   }
 
   async function saveCompanyConfig() {
@@ -1048,7 +1093,7 @@
     removeManualLine(i) { state.manualItems.splice(i, 1); renderManualLines(); },
     openStockInModal, submitStockIn, openEditCapModal, saveVehicleCap,
     decideTransfer, loadLedger, exportLedgerCsv, loadAuditForm, recalcAuditRow, submitAudit,
-    saveCompanyConfig, openUserModal, saveUser, openAddVehicleModal, saveApiUrl,
+    saveCompanyConfig, openUserModal, saveUser, openAddVehicleModal, saveApiUrl, loadDriveCleanup, cleanupDrive,
     closeModal, closePrint
   };
 

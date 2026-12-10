@@ -225,6 +225,17 @@
               <div id="sheet-links-box" style="display:flex;flex-direction:column;gap:8px;"></div>
             </div>
           </div>
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🗑️ ล้างไฟล์วิดีโอ / รูปภาพใน Google Drive รายวัน (หลังก๊อปปี้ส่ง Lark แล้ว)</h3>
+              <button class="btn btn-ghost btn-sm" onclick="AdminApp.loadDriveCleanup()">🔄 โหลดรายการรายวัน</button>
+            </div>
+            <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+              ลบเฉพาะไฟล์สื่อใน Google Drive ของวันที่เลือกเพื่อประหยัดพื้นที่ (ข้อมูลใบงาน ตัวเลข สต็อกรถ และใบกำกับภาษีใน Google Sheets ยังอยู่ครบ 100%)
+            </p>
+            <div class="table-wrap" id="drive-cleanup-wrap"></div>
+          </div>
+
           <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:16px;">
             <div class="card">
               <div class="card-head">
