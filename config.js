@@ -6,7 +6,8 @@ window.PCT_CONFIG = {
   sheets: {
     catalog:   'https://docs.google.com/spreadsheets/d/1yekgpddfvcl0l1aSYTrRvU_iEwktS8C5ka-w87hFneI/edit',
     inventory: 'https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit',
-    jobs:      'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit'
+    jobs:      'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit',
+    knowledge: 'https://docs.google.com/spreadsheets/d/19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8/edit'
   },
 
   defaultVehicles: [

@@ -926,6 +926,7 @@
       <a href="${s.catalog}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📗 Workbook 1: ทะเบียนราคากลางและแพ็กเกจ (Master Catalog)</a>
       <a href="${s.inventory}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📘 Workbook 2: สต็อกคลังกลางและแยกรถ (Inventory & Vehicles)</a>
       <a href="${s.jobs}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📙 Workbook 3: ใบงาน, เอกสารดิจิทัล และใบกำกับภาษี (Jobs & Accounting)</a>
+      <a href="${s.knowledge}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📕 Workbook 4: คลังความรู้และ Error Code (Knowledge Base)</a>
     `;
 
     $('settings-users-wrap').innerHTML = `

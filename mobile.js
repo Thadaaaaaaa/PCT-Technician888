@@ -208,6 +208,7 @@
     photos: {},
     cleaningVideo: null, // { dataUrl, ext, sizeMB, name }
     editDraft: null,     // { jobId, soNumber, items: [{ itemId, qty, accessoryBasePrice }] }
+    kb: { errors: [], articles: [], prod: 'all', type: 'error', sev: 'all', loadedLive: false },
     sigs: {}
   };
 
@@ -365,8 +366,166 @@
     $('btn-open-return-tf').addEventListener('click', () => openTransferModal('RETURN'));
     $('btn-refresh-jobs').addEventListener('click', loadMyJobs);
 
+    // Knowledge Base & Error Code Search (Guest shortcut + Logged-in Tab 5 + Offline Cache)
+    initKnowledgeBase();
+
     const sess = PCT.getSession();
     if (sess && sess.token) await enterApp();
+  }
+
+  function initKnowledgeBase() {
+    // Load immediately from localStorage cache or offline seed
+    try {
+      const cached = JSON.parse(localStorage.getItem('pct.v1.kbCache') || 'null');
+      if (cached && Array.isArray(cached.errors)) {
+        state.kb.errors = cached.errors;
+        state.kb.articles = cached.articles || [];
+      } else if (window.PCT_KB_SEED) {
+        state.kb.errors = window.PCT_KB_SEED.errors || [];
+        state.kb.articles = window.PCT_KB_SEED.articles || [];
+      }
+    } catch (e) {}
+
+    if ($('btn-open-kb-guest')) {
+      $('btn-open-kb-guest').addEventListener('click', () => {
+        $('login-view').classList.add('hidden');
+        $('app-view').classList.remove('hidden');
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        $('tab-kb').classList.remove('hidden');
+        $('btn-kb-back-login').classList.remove('hidden');
+        renderKb();
+        syncKnowledgeFromSheet(false);
+      });
+    }
+    if ($('btn-kb-back-login')) {
+      $('btn-kb-back-login').addEventListener('click', () => {
+        $('app-view').classList.add('hidden');
+        $('login-view').classList.remove('hidden');
+        $('btn-kb-back-login').classList.add('hidden');
+      });
+    }
+    if ($('btn-kb-sync')) {
+      $('btn-kb-sync').addEventListener('click', () => syncKnowledgeFromSheet(true));
+    }
+    if ($('kb-search')) $('kb-search').addEventListener('input', renderKb);
+
+    document.querySelectorAll('#kb-prod-tabs .cat-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#kb-prod-tabs .cat-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.kb.prod = btn.dataset.prod;
+        renderKb();
+      });
+    });
+    document.querySelectorAll('#kb-type-tabs .cat-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#kb-type-tabs .cat-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.kb.type = btn.dataset.kbtype;
+        $('kb-sev-row').classList.toggle('hidden', state.kb.type !== 'error');
+        renderKb();
+      });
+    });
+    document.querySelectorAll('#kb-sev-row .survey-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#kb-sev-row .survey-opt').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        state.kb.sev = btn.dataset.sev;
+        renderKb();
+      });
+    });
+  }
+
+  async function syncKnowledgeFromSheet(showToast) {
+    if (!PCT.isLiveMode()) return;
+    try {
+      const res = await PCT.api('getKnowledgeBase', {});
+      if (res && res.ok && Array.isArray(res.errors)) {
+        state.kb.errors = res.errors;
+        state.kb.articles = res.articles || [];
+        state.kb.loadedLive = true;
+        localStorage.setItem('pct.v1.kbCache', JSON.stringify({ errors: res.errors, articles: res.articles, updatedAt: res.updatedAt }));
+        renderKb();
+        if (showToast) PCT.toast(`อัปเดตคลังความรู้จาก Google Sheet แล้ว (${res.errors.length} Error / ${res.articles.length} หัวข้อ)`, 'success');
+      }
+    } catch (e) {
+      if (showToast) PCT.toast('ใช้ข้อมูลแคชออฟไลน์ชั่วคราว (ไม่สามารถเชื่อมต่อชีทได้)', 'info');
+    }
+  }
+
+  function renderKb() {
+    const q = ($('kb-search') ? $('kb-search').value : '').trim().toLowerCase();
+    const prod = state.kb.prod;
+    const type = state.kb.type;
+    const sev = state.kb.sev;
+    const prodLabels = { ac: '❄️ แอร์', washer: '🧼 เครื่องซักผ้า', fridge: '🧊 ตู้เย็น', tv: '📺 ทีวี' };
+    const sevBadges = {
+      warning: '<span class="badge badge-amber">⚠️ ระวัง</span>',
+      standard: '<span class="badge badge-blue">🔧 ตรวจสอบ</span>',
+      info: '<span class="badge badge-gray">ℹ️ ข้อมูล</span>'
+    };
+
+    if (type === 'error') {
+      const list = state.kb.errors.filter(r => {
+        if (prod !== 'all' && r.product !== prod) return false;
+        if (sev !== 'all' && r.severity !== sev) return false;
+        if (!q) return true;
+        return `${r.code} ${r.meaning} ${r.rootCause} ${r.steps} ${r.parts} ${r.keywords}`.toLowerCase().includes(q);
+      });
+      $('kb-stats').textContent = `พบ Error Code ${list.length} รายการ (จากทั้งหมด ${state.kb.errors.length} รายการ${state.kb.loadedLive ? ' • ซิงก์จากชีทล่าสุด' : ' • พร้อมใช้ออฟไลน์'})`;
+      $('kb-results').innerHTML = list.slice(0, 80).map((r, i) => `
+        <details class="line-card" ${q && list.length <= 5 ? 'open' : ''}>
+          <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <span class="badge badge-blue" style="font-size:13px;font-weight:800;margin-right:6px;">${PCT.esc(r.code)}</span>
+              <strong style="font-size:13.5px;">${PCT.esc(r.meaning)}</strong>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px;">${prodLabels[r.product] || r.product}</div>
+            </div>
+            ${sevBadges[r.severity] || sevBadges.standard}
+          </summary>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;line-height:1.65;">
+            ${r.rootCause ? `<div style="margin-bottom:6px;"><strong>สาเหตุที่เป็นไปได้:</strong> ${PCT.esc(r.rootCause)}</div>` : ''}
+            ${r.safetyWarnings ? `<div style="background:#FEF2F2;border-left:3px solid var(--danger);padding:8px;border-radius:6px;margin-bottom:8px;color:#991B1B;"><strong>⚠️ ข้อควรระวัง:</strong><br/>${PCT.esc(r.safetyWarnings).replace(/\n/g, '<br/>')}</div>` : ''}
+            ${r.steps ? `<div style="margin-bottom:8px;"><strong>ขั้นตอนตรวจสอบและแก้ไข:</strong><br/>${PCT.esc(r.steps).replace(/\n/g, '<br/>')}</div>` : ''}
+            ${r.parts ? `<div style="background:#EFF6FF;padding:8px;border-radius:6px;margin-bottom:8px;"><strong>🔩 อะไหล่/วัสดุที่แนะนำ:</strong> ${PCT.esc(r.parts)}</div>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.copyKbText(${i}, 'error')">📋 คัดลอกแนวทางแก้ไข</button>
+          </div>
+        </details>`).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;padding:16px 0;">ไม่พบรหัส Error ที่ค้นหา</p>';
+      state.kb.lastRendered = list.slice(0, 80);
+    } else {
+      const targetType = type === 'info' ? 'ข้อมูลทั่วไป' : 'Q&A';
+      const list = state.kb.articles.filter(a => {
+        if (a.type !== targetType) return false;
+        if (prod !== 'all' && a.product !== prod) return false;
+        if (!q) return true;
+        return `${a.title} ${a.body}`.toLowerCase().includes(q);
+      });
+      $('kb-stats').textContent = `พบ ${targetType} ${list.length} รายการ`;
+      $('kb-results').innerHTML = list.slice(0, 60).map((a, i) => `
+        <details class="line-card" ${q && list.length <= 5 ? 'open' : ''}>
+          <summary style="cursor:pointer;list-style:none;">
+            <span class="badge badge-gray" style="margin-right:6px;">${prodLabels[a.product] || a.product}</span>
+            <strong style="font-size:13px;">${PCT.esc(a.title)}</strong>
+          </summary>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:12.5px;line-height:1.65;white-space:pre-line;">
+            ${PCT.esc(a.body)}
+            <div style="margin-top:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.copyKbText(${i}, 'article')">📋 คัดลอกข้อความ</button>
+            </div>
+          </div>
+        </details>`).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;padding:16px 0;">ไม่พบข้อมูลที่ค้นหา</p>';
+      state.kb.lastRendered = list.slice(0, 60);
+    }
+  }
+
+  function copyKbText(idx, kind) {
+    const it = state.kb.lastRendered && state.kb.lastRendered[idx];
+    if (!it) return;
+    const txt = kind === 'error'
+      ? `[Error ${it.code}] ${it.meaning}\nสาเหตุ: ${it.rootCause}\nวิธีแก้:\n${it.steps}${it.parts ? '\nอะไหล่แนะนำ: ' + it.parts : ''}`
+      : `${it.title}\n${it.body}`;
+    navigator.clipboard && navigator.clipboard.writeText(txt);
+    PCT.toast('คัดลอกข้อมูลเรียบร้อยแล้ว', 'success');
   }
 
   function buildOnlineSurveyUrl() {
@@ -480,6 +639,11 @@
     document.querySelector(`#bottom-nav .nav-btn[data-tab="${tab}"]`).classList.add('active');
     if (tab === 'stock') loadVanTab();
     if (tab === 'history') loadMyJobs();
+    if (tab === 'kb') {
+      $('btn-kb-back-login').classList.add('hidden');
+      renderKb();
+      if (!state.kb.loadedLive) syncKnowledgeFromSheet(false);
+    }
   }
 
   function goStep(step) {
@@ -1586,7 +1750,7 @@
 
   window.MobileApp = {
     goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected, onVideoSelected, regenSystemImage,
-    openQrZoom, closeQrZoom, copyBankAcc, openCustomItemModal, confirmCustomItem, syncEditMeta,
+    openQrZoom, closeQrZoom, copyBankAcc, openCustomItemModal, confirmCustomItem, syncEditMeta, copyKbText,
     openEditJobModal, renderEditItems, addEditItem, submitEditJob,
     updateEditQty(idx, val) { const q = Number(val); if (state.editDraft && q > 0) { state.editDraft.items[idx].qty = q; renderEditItems(); } },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },

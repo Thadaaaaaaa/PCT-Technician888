@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v1.0.5-live';
+const CACHE_NAME = 'pct-v1.0.6-live';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   './mobile.css',
   './config.js',
   './catalog-seed.js',
+  './knowledge-seed.js',
   './shared.js',
   './mobile.js',
   './vendor/qrcode.js',

@@ -43,6 +43,7 @@
         <input id="login-pin" type="password" inputmode="numeric" placeholder="รหัส PIN" autocomplete="current-password" />
       </div>
       <button id="btn-login" class="btn btn-primary btn-block" style="margin-top:6px;">เข้าสู่ระบบ</button>
+      <button type="button" id="btn-open-kb-guest" class="btn btn-outline btn-block" style="margin-top:8px;">📖 คลังความรู้ & ค้นหา Error Code (เปิดดูได้ทันที)</button>
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <a href="./download.html" class="btn btn-outline btn-sm" style="text-decoration:none;">📲 ดาวน์โหลด APK / ติดตั้งแอป</a>
         <a href="./admin.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">🖥️ หลังบ้าน (Admin)</a>
@@ -479,12 +480,51 @@
         </div>
       </div>
     </section>
+    <!-- TAB 5: KNOWLEDGE BASE & ERROR CODE SEARCH (WORKS GUEST + LOGGED-IN + OFFLINE) -->
+    <section id="tab-kb" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>📖 คลังความรู้ & ค้นหา Error Code</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btn-kb-back-login" class="btn btn-ghost btn-sm hidden">← กลับหน้าล็อกอิน</button>
+            <button type="button" id="btn-kb-sync" class="btn btn-ghost btn-sm">🔄 อัปเดตจากชีท</button>
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <input id="kb-search" type="search" placeholder="🔍 ค้นหารหัส Error (เช่น F1.1, E1, UC) อาการ หรือวิธีแก้..." />
+        </div>
+        <!-- Product Filter Pills -->
+        <div class="cat-tabs" id="kb-prod-tabs" style="flex-wrap:wrap;">
+          <button type="button" class="cat-tab active" data-prod="all">ทั้งหมด</button>
+          <button type="button" class="cat-tab" data-prod="ac">❄️ แอร์</button>
+          <button type="button" class="cat-tab" data-prod="washer">🧼 เครื่องซักผ้า</button>
+          <button type="button" class="cat-tab" data-prod="fridge">🧊 ตู้เย็น</button>
+          <button type="button" class="cat-tab" data-prod="tv">📺 ทีวี</button>
+        </div>
+        <!-- Topic Type Tabs -->
+        <div class="cat-tabs" id="kb-type-tabs">
+          <button type="button" class="cat-tab active" data-kbtype="error">🧰 Error Code</button>
+          <button type="button" class="cat-tab" data-kbtype="info">📋 ข้อมูลทั่วไป</button>
+          <button type="button" class="cat-tab" data-kbtype="qa">❓ Q&A</button>
+        </div>
+        <!-- Severity Filter (shown on Error tab) -->
+        <div id="kb-sev-row" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" class="survey-opt selected" data-sev="all">ทุกระดับ</button>
+          <button type="button" class="survey-opt" data-sev="warning">⚠️ ระวัง</button>
+          <button type="button" class="survey-opt" data-sev="standard">🔧 ตรวจสอบ</button>
+          <button type="button" class="survey-opt" data-sev="info">ℹ️ ข้อมูล</button>
+        </div>
+        <div id="kb-stats" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;"></div>
+        <div id="kb-results"></div>
+      </div>
+    </section>
   </main>
 
   <!-- BOTTOM NAV -->
   <nav id="bottom-nav" class="bottom-nav hidden">
     <button class="nav-btn active" data-tab="job"><span class="ico">📝</span><span>งานหน้างาน</span></button>
     <button class="nav-btn" data-tab="stock"><span class="ico">🚚</span><span>สต็อกรถ</span></button>
+    <button class="nav-btn" data-tab="kb"><span class="ico">📖</span><span>คู่มือ/Error</span></button>
     <button class="nav-btn" data-tab="history"><span class="ico">🗂️</span><span>ประวัติงาน</span></button>
     <button class="nav-btn" data-tab="service"><span class="ico">⚙️</span><span>ศูนย์บริการ</span></button>
   </nav>
@@ -502,6 +542,7 @@
   <script src="./vendor/qrcode.js"></script>
   <script src="./config.js"></script>
   <script src="./catalog-seed.js"></script>
+  <script src="./knowledge-seed.js"></script>
   <script src="./shared.js"></script>
   <script src="./mobile.js"></script>
 </body>
