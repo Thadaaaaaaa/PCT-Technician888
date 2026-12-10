@@ -9,7 +9,7 @@ window.PCT_CONFIG = {
     inventory:   'https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit',
     jobs:        'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit',
     knowledge:   'https://docs.google.com/spreadsheets/d/19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8/edit',
-    taxInvoices: '' // Workbook 5: แยกไฟล์ Google Sheet ใบกำกับภาษี (ตั้งค่า ID ได้ในหน้า Admin Settings)
+    taxInvoices: 'https://docs.google.com/spreadsheets/d/1U_CLRcYbNUtSEDzZpQ3shZi4XhQsz0vtCRyCelsW1VQ/edit' // Workbook 5: แยกไฟล์ใบกำกับภาษีเฉพาะบัญชี
   },
 
   drive: {
