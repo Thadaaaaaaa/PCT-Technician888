@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F4C81" />
+  <title>ดาวน์โหลด PCT Tech v4 — แอปทีมช่าง (APK + เว็บ/PWA)</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./assets/icon-192.png" type="image/png" />
+  <link rel="stylesheet" href="./mobile.css" />
+  <style>
+    body { padding-bottom: 32px; }
+    .hero-card {
+      background: linear-gradient(135deg, #0D2B4E, #0F4C81 60%, #0077B6);
+      color: #fff; border-radius: 18px; padding: 24px 20px; margin-bottom: 16px;
+      box-shadow: 0 12px 30px rgba(15,76,129,.25);
+    }
+    .hero-card h1 { margin: 8px 0; font-size: 24px; line-height: 1.25; }
+    .hero-card p { margin: 0 0 18px; font-size: 13.5px; opacity: .92; line-height: 1.6; }
+    .hero-btns { display: flex; flex-direction: column; gap: 10px; }
+    .btn-apk {
+      background: #10B981; color: #fff; padding: 14px 18px; border-radius: 12px;
+      font-size: 15px; font-weight: 800; text-decoration: none; text-align: center;
+      box-shadow: 0 6px 16px rgba(16,185,129,.35);
+    }
+    .btn-web {
+      background: #fff; color: #0F4C81; padding: 13px 18px; border-radius: 12px;
+      font-size: 14px; font-weight: 700; text-decoration: none; text-align: center;
+    }
+    .btn-pwa {
+      background: rgba(255,255,255,.16); color: #fff; border: 1.5px solid rgba(255,255,255,.45);
+      padding: 12px 18px; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .meta-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; font-size: 11.5px; }
+    .meta-chip { background: rgba(255,255,255,.15); padding: 4px 10px; border-radius: 999px; }
+    .feat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 520px) { .feat-grid { grid-template-columns: 1fr; } }
+    .feat-box { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .feat-box h3 { margin: 0 0 6px; font-size: 14px; color: var(--primary); }
+    .feat-box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .step-list { padding-left: 20px; margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: #334155; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-title">PCT Tech v4</div>
+      <div class="topbar-sub">Android APK + Web Browser App</div>
+    </div>
+    <a href="./index.html" class="mode-pill" style="text-decoration:none;background:rgba(255,255,255,.22);">เปิดแอป →</a>
+  </header>
+
+  <main class="container">
+    <section class="hero-card">
+      <span class="badge" style="background:rgba(255,255,255,.2);color:#fff;">PCT TECHNICIAN v4.1 • PAPERLESS + STOCK</span>
+      <h1>แอปทีมช่างหน้างาน<br/>เปิดผ่านเว็บ หรือติดตั้งเป็น APK</h1>
+      <p>
+        คำนวณราคาอุปกรณ์ส่วนเกินอัตโนมัติ (ล็อกราคาตามชีทกลาง), ตัดสต็อกแยกรถ + คุมเพดานเบิก,
+        เอกสารดิจิทัลครบ 5 ชุดพร้อมลายเซ็น, แบบสำรวจออนไลน์ และเชื่อมระบบหลังบ้านสไตล์ FlowAccount
+      </p>
+      <div class="hero-btns">
+        <a id="btn-download-apk" href="./downloads/PCT-Tech-v4.apk" download class="btn-apk">
+          ⬇️ ดาวน์โหลดไฟล์ APK สำหรับ Android (PCT Tech v4)
+        </a>
+        <a href="./index.html" class="btn-web">🌐 เปิดใช้งานผ่านเบราว์เซอร์ทันที (Android / iPhone)</a>
+        <button id="btn-install-pwa" class="btn-pwa hidden">📲 ติดตั้งเป็นแอปลงหน้าจอมือถือ (PWA)</button>
+      </div>
+      <div class="meta-chips">
+        <span class="meta-chip" id="meta-ver">เวอร์ชัน 4.1.0</span>
+        <span class="meta-chip">Android 8.0+</span>
+        <span class="meta-chip">ติดตั้งคู่กับ v3.2.0 ได้ไม่ทับกัน</span>
+        <span class="meta-chip" id="meta-size">กำลังตรวจสอบไฟล์ APK...</span>
+      </div>
+    </section>
+
+    <section class="feat-grid">
+      <div class="feat-box">
+        <h3>🚚 คุมสต็อกแยกรถ & เพดานเบิก</h3>
+        <p>ตัดสต็อกตามทะเบียนรถอัตโนมัติทุกงาน และล็อกเพดานเบิกสูงสุดป้องกันการเบิกของจากคลังเกิน</p>
+      </div>
+      <div class="feat-box">
+        <h3>🔒 โหมดช่าง / โหมดลูกค้า + รหัสแก้เคส</h3>
+        <p>แยกหน้าจอลูกค้าสะอาดตา ซ่อนสต็อกและหมายเหตุส่วนลด หากต้องแก้ประวัติต้องขอรหัสสุ่ม 6 หลักจากหลังบ้าน</p>
+      </div>
+      <div class="feat-box">
+        <h3>📝 Paperless 100% หน้างาน</h3>
+        <p>Risk Waiver เนื้อหาเต็ม (แอร์/เครื่องซักผ้า/ตู้เย็น/ทีวี), แบบสำรวจบังคับเซ็น + QR ออนไลน์, Checklist แยกเฉพาะช่าง</p>
+      </div>
+      <div class="feat-box">
+        <h3>💬 ส่งต่อ LINE OA + เลข Order</h3>
+        <p>หลังประเมินเสร็จ แสดงหน้า LINE OA (@703mukgs) พร้อมปุ่มคัดลอกเลข Order ให้ลูกค้าส่งแจ้งได้ทันที</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>📱 วิธีติดตั้งไฟล์ APK บนมือถือ Android</span></div>
+      <ol class="step-list">
+        <li>กดปุ่มสีเขียว <strong>"ดาวน์โหลดไฟล์ APK สำหรับ Android"</strong> ด้านบน</li>
+        <li>เปิดไฟล์ <code>PCT-Tech-v4.apk</code> ที่ดาวน์โหลดเสร็จแล้ว</li>
+        <li>หาก Android ถามสิทธิ์ ให้กดอนุญาต <strong>"ติดตั้งแอปจากแหล่งนี้ (Allow from this source)"</strong></li>
+        <li>กด <strong>ติดตั้ง (Install)</strong> — แอปจะปรากฏชื่อ <strong>PCT Tech v4</strong> (สามารถติดตั้งคู่กับเวอร์ชัน 3.2.0 เดิมได้)</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>🍎 วิธีติดตั้งบน iPhone / iPad (ไม่ต้องใช้ APK)</span></div>
+      <ol class="step-list">
+        <li>เปิดหน้าแอปผ่าน <strong>Safari</strong> ที่ลิงก์ <a href="./index.html">เปิดแอปทีมช่าง</a></li>
+        <li>แตะปุ่ม <strong>แชร์ (Share)</strong> ด้านล่าง แล้วเลือก <strong>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong></li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><span>ℹ️ ข้อมูลไฟล์ Release & ระบบหลังบ้าน</span></div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.7;">
+        <div><strong>Package ID:</strong> <code>com.pct.technician.v4</code></div>
+        <div><strong>อัปเดตล่าสุด:</strong> <span id="meta-built">-</span></div>
+        <div><strong>SHA-256:</strong> <code id="meta-sha" style="word-break:break-all;">กำลังโหลด...</code></div>
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <a href="./admin.html" class="btn btn-outline btn-sm" style="text-decoration:none;">🖥️ เปิดระบบหลังบ้าน (Admin PC)</a>
+        <a href="https://thadaaaaaaa.github.io/PCT-Technician/" class="btn btn-ghost btn-sm" style="text-decoration:none;">เวอร์ชันเดิม (v3.2.0)</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('btn-install-pwa').classList.remove('hidden');
+    });
+    document.getElementById('btn-install-pwa').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('btn-install-pwa').classList.add('hidden');
+    });
+
+    fetch('./release-info.json?t=' + Date.now())
+      .then(r => r.ok ? r.json() : null)
+      .then(info => {
+        if (!info) {
+          document.getElementById('meta-size').textContent = 'กำลังสร้างไฟล์ APK บน GitHub Actions (~1 นาที)';
+          document.getElementById('meta-sha').textContent = 'รอ GitHub Actions Build เสร็จสักครู่แล้วรีเฟรชหน้านี้';
+          return;
+        }
+        document.getElementById('meta-ver').textContent = 'เวอร์ชัน ' + info.version;
+        document.getElementById('meta-size').textContent = Math.max(1, Math.round(info.bytes / 1024)) + ' KB';
+        document.getElementById('meta-built').textContent = info.builtAt || '-';
+        document.getElementById('meta-sha').textContent = info.sha256 || '-';
+        if (info.apk) document.getElementById('btn-download-apk').href = info.apk;
+      })
+      .catch(() => {
+        document.getElementById('meta-size').textContent = 'กำลังสร้างไฟล์ APK...';
+      });
+  </script>
+</body>
+</html>

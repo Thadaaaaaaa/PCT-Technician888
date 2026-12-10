@@ -1,0 +1,1100 @@
+/**
+ * PCT Technician Mobile Paperless PWA Controller (v4.1)
+ * - Separated Technician-Only SO Checklist (Step 5)
+ * - Full Risk Waiver Text for AC, Washer, Fridge, TV (Customer Full Name, NO ID card)
+ * - Mandatory Signature Survey OR Online Private Survey QR + Post-Survey LINE OA + Copy Order No
+ * - Controlled History Editing via Admin-only One-Time Random 6-Digit Case Code
+ */
+(function () {
+  'use strict';
+
+  const CHECKLIST_SECTIONS = [
+    {
+      title: '1. ตัวเครื่องภายใน / ตำแหน่งติดตั้ง (Indoor / Unit)',
+      items: [
+        { id: 'in_level', label: 'ติดตั้งตัวเครื่องได้ระดับเรียบร้อย แข็งแรง มั่นคง' },
+        { id: 'in_gap', label: 'ระยะห่างด้านบน > 15 ซม. (หาก 8-15 ซม. ให้ลูกค้าเซ็น Risk Waiver)' },
+        { id: 'in_ground', label: 'ระบบสายไฟมีสายดินถูกต้อง (หากมี 3 เส้นไม่มีสายดิน ให้ลูกค้าเซ็น Risk Waiver)' },
+        { id: 'in_clean', label: 'ตัวเครื่องสะอาด ไม่มีรอยขีดข่วน ไม่เห็นสายไฟโผล่' },
+        { id: 'in_pump', label: 'ติดตั้งปั๊มน้ำทิ้ง/ท่อน้ำเข้า-ออกเรียบร้อย ไม่มีรอยรั่ว (ถ้ามี)' }
+      ]
+    },
+    {
+      title: '2. คอยล์ร้อน / ระบบท่อและไฟฟ้า (Outdoor / Piping)',
+      items: [
+        { id: 'out_level', label: 'ติดตั้งคอยล์ร้อนได้ระดับ มั่นคง ไม่สั่นสะเทือนรุนแรง' },
+        { id: 'out_leak', label: 'ท่อทองแดงไม่มีรอยรั่ว และวัดแรงดัน/แวคคั่มตามมาตรฐาน (-30, 15 นาที)' },
+        { id: 'out_wrap', label: 'พันท่อและสายไฟเรียบร้อย ท่อน้ำทิ้งไม่รั่วและระบายราบรื่น' },
+        { id: 'out_vent', label: 'ระบายอากาศได้ดี ไม่มีสิ่งกีดขวาง (หากไม่ผ่าน ให้ลูกค้าเซ็น Risk Waiver)' },
+        { id: 'out_seal', label: 'อุดรูเจาะผนังด้วยซิลิโคน/ปูนเรียบร้อย' }
+      ]
+    },
+    {
+      title: '3. การทดสอบและความสะอาด',
+      items: [
+        { id: 'test_on', label: 'เปิดเครื่องทดสอบทำงานปกติ ไม่มีเสียง สั่นสะเทือน หรือกลิ่นผิดปกติ' },
+        { id: 'test_app', label: 'เชื่อมต่อและแนะนำการใช้งานแอป Mi Home / รีโมท เรียบร้อย' },
+        { id: 'test_clean', label: 'ทำความสะอาดพื้นที่ติดตั้ง เก็บเศษวัสดุและเครื่องมือครบถ้วน' }
+      ]
+    },
+    {
+      title: '4. เอกสารและการชำระเงิน',
+      items: [
+        { id: 'doc_charge', label: 'แจ้งรายละเอียดค่าบริการส่วนเกินให้ลูกค้าทราบชัดเจนและรับชำระแล้ว' },
+        { id: 'doc_sign', label: 'ลูกค้าลงนามรับทราบในแอป, แบบสำรวจ และ Risk Waiver (ถ้ามี) เรียบร้อย' }
+      ]
+    }
+  ];
+
+  // Full Risk Waiver clauses for Air Conditioner, Washing Machine, Refrigerator, and TV
+  const RISK_WAIVER_BY_PRODUCT = {
+    air: {
+      label: 'เครื่องปรับอากาศ (Air Conditioner)',
+      sections: [
+        {
+          id: 'ac_elec_3wire',
+          title: '1. ความเสี่ยงด้านการเชื่อมต่อระบบไฟฟ้า (สายไฟไม่เพียงพอ / ไม่มีสายดิน)',
+          detail: 'สายไฟเดิมที่โครงการเตรียมไว้มีเพียง 3 เส้น จึงต้องนำสายดินมาใช้เป็นสายสัญญาณ ทำให้คอยล์ร้อนไม่มีการเชื่อมต่อสายดินที่เหมาะสม เพิ่มความเสี่ยงต่อไฟฟ้าลัดวงจร เครื่องทำงานผิดปกติ หรืออันตรายจากไฟฟ้าเมื่อสัมผัสเครื่องภายนอก'
+        },
+        {
+          id: 'ac_pipe_old',
+          title: '2. ความเสี่ยงด้านการเชื่อมต่อท่อทองแดงเดิมฝังผนัง',
+          detail: 'ท่อทองแดงเดิมที่ฝังในผนังไม่สามารถเปลี่ยนใหม่ได้ทั้งหมด การเชื่อมต่อกับท่อเดิมอาจส่งผลให้เสียงการไหลของน้ำยาแอร์ดังขึ้น เสี่ยงต่อการรั่วไหลของน้ำยาแอร์เมื่อเวลาผ่านไป และทำให้ประสิทธิภาพการทำความเย็นลดลง'
+        },
+        {
+          id: 'ac_gap_15',
+          title: '3. ข้อกำหนดพื้นที่ในการติดตั้ง (ระยะห่างจากเพดานน้อยกว่า 15 ซม.)',
+          detail: 'พื้นที่ติดตั้งตัวเครื่องภายในมีระยะห่างจากเพดานน้อยกว่า 15 ซม. ซึ่งอาจทำให้การหมุนเวียนอากาศไม่สมบูรณ์ ประสิทธิภาพการทำความเย็นลดลงอย่างมาก และอาจเกิดน้ำหยดหรือความเย็นไม่ทั่วถึง'
+        },
+        {
+          id: 'ac_struct_vent',
+          title: '4. ความเสี่ยงด้านโครงสร้างผนัง / การระบายอากาศคอยล์ร้อน / สิ่งแวดล้อม',
+          detail: 'โครงสร้างผนังไม่แข็งแรงเพียงพอ, ตำแหน่งคอยล์ร้อนระบายอากาศไม่สะดวกหรือมีสิ่งปิดบัง, การขาดระบบระบายน้ำทิ้งที่เหมาะสม หรืออุปสรรคที่ซ่อนอยู่ภายในผนัง (สายไฟ/ท่อซ่อน) ซึ่งอาจทำให้เกิดเสียงดัง น้ำรั่วซึม หรือความเสียหายต่อโครงสร้างเดิม'
+        }
+      ]
+    },
+    washer: {
+      label: 'เครื่องซักผ้า (Washing Machine)',
+      sections: [
+        {
+          id: 'wm_elec_ground',
+          title: '1. ความเสี่ยงด้านระบบไฟฟ้าและสายดิน',
+          detail: 'จุดจ่ายไฟเดิมไม่มีสายดินหรือเต้ารับไม่ได้มาตรฐาน/อยู่ใกล้บริเวณเปียกชื้น ซึ่งอาจเพิ่มความเสี่ยงต่อไฟฟ้ารั่ว ไฟฟ้าลัดวงจร หรือเครื่องหยุดทำงานผิดปกติระหว่างซัก/อบผ้า'
+        },
+        {
+          id: 'wm_water_pressure',
+          title: '2. ความเสี่ยงด้านแรงดันน้ำ / ก๊อกน้ำ / ท่อน้ำเข้าเดิม',
+          detail: 'ก๊อกน้ำหรือท่อประปาเดิมชำรุด สึกหรอ หรือแรงดันน้ำต่ำ/สูงเกินมาตรฐาน อาจทำให้เกิดการรั่วซึมบริเวณข้อต่อ หรือเครื่องเติมน้ำช้ากว่าปกติและแจ้งเตือน Error'
+        },
+        {
+          id: 'wm_drain_height',
+          title: '3. ความเสี่ยงด้านท่อน้ำทิ้งและระดับพื้นติดตั้ง',
+          detail: 'พื้นพื้นที่ติดตั้งไม่เรียบเอียง พื้นไม้/พื้นลอยตัว หรือท่อระบายน้ำทิ้งอุดตัน/ระดับไม่เหมาะสม อาจทำให้เครื่องสั่นสะเทือนเสียงดังขณะปั่นหมาด หรือเกิดน้ำไหลย้อน/รั่วซึมลงพื้น'
+        },
+        {
+          id: 'wm_space_vent',
+          title: '4. ข้อจำกัดพื้นที่บิวท์อินและการระบายความร้อน',
+          detail: 'ช่องวางเครื่องแคบเกินมาตรฐาน (สำหรับเครื่องซัก-อบ) ทำให้ระบายความร้อนไม่เพียงพอ เสี่ยงต่อความร้อนสะสมและทำให้การบำรุงรักษาในอนาคตทำได้ยาก'
+        }
+      ]
+    },
+    fridge: {
+      label: 'ตู้เย็น (Refrigerator)',
+      sections: [
+        {
+          id: 'fr_vent_space',
+          title: '1. ข้อจำกัดระยะห่างระบายความร้อนรอบตัวตู้เย็น',
+          detail: 'พื้นที่ติดตั้งชิดผนังหรืออยู่ในช่องบิวท์อินที่แคบกว่ามาตรฐาน (< 5-10 ซม.) ทำให้คอมเพรสเซอร์ระบายความร้อนได้ไม่เต็มที่ กินไฟสูงขึ้น ตัวเครื่องร้อนผิดปกติ และอายุการใช้งานลดลง'
+        },
+        {
+          id: 'fr_elec_ground',
+          title: '2. ความเสี่ยงด้านระบบไฟฟ้าและปลั๊กพ่วง',
+          detail: 'จุดจ่ายไฟไม่มีสายดิน หรือลูกค้าใช้งานผ่านปลั๊กพ่วงร่วมกับเครื่องใช้ไฟฟ้าอื่น ซึ่งเสี่ยงต่อไฟตก คอมเพรสเซอร์เสียหาย หรือไฟฟ้าลัดวงจร'
+        },
+        {
+          id: 'fr_floor_move',
+          title: '3. ความเสี่ยงด้านพื้นผิว เส้นทางขนย้าย และระดับพื้น',
+          detail: 'พื้นที่ไม่เรียบทำให้ประตูปิดไม่สนิท/เกิดหยดน้ำ หรือเส้นทางขนย้ายแคบ/บันไดวนที่ลูกค้ายืนยันให้ดำเนินการ ซึ่งอาจมีความเสี่ยงต่อรอยขีดข่วนกับผนังหรือพื้นผิวเดิมของสถานที่'
+        }
+      ]
+    },
+    tv: {
+      label: 'ทีวี (TV)',
+      sections: [
+        {
+          id: 'tv_wall_struct',
+          title: '1. ความเสี่ยงด้านโครงสร้างผนังสำหรับการแขวนทีวี',
+          detail: 'ผนังเป็นผนังเบา ยิปซั่ม อิฐมวลเบา ไม้บิวท์อิน หรือหินอ่อน/กระเบื้องที่อาจแตกร้าวขณะเจาะยึดพุก ซึ่งอาจไม่สามารถรับน้ำหนักขาแขวนและตัวเครื่องได้เต็มประสิทธิภาพ หรือเกิดรอยร้าวบนผิววัสดุเดิม'
+        },
+        {
+          id: 'tv_hidden_pipe',
+          title: '2. ความเสี่ยงจากสายไฟหรือท่อน้ำที่ซ่อนอยู่ภายในผนัง',
+          detail: 'กรณีลูกค้าไม่มีแบบแปลนแนวสายไฟและท่อประปาภายในผนัง การเจาะผนังตามตำแหน่งที่ลูกค้าระบุอาจมีความเสี่ยงเจาะโดนสายไฟหรือท่อที่ซ่อนอยู่'
+        },
+        {
+          id: 'tv_cust_bracket',
+          title: '3. การใช้งานขาแขวนหรืออุปกรณ์เสริมที่ลูกค้าจัดหามาเอง',
+          detail: 'กรณีลูกค้าใช้ขาแขวน น็อต หรือรางปลั๊กที่จัดหามาเองซึ่งไม่ได้มาตรฐานของทางบริษัท ผู้ให้บริการไม่รับผิดชอบต่อความเสียหายที่เกิดจากการชำรุดหรือการรับน้ำหนักของอุปกรณ์ดังกล่าว'
+        }
+      ]
+    }
+  };
+
+  const SURVEY_QUESTIONS = {
+    air: [
+      { id: 'q1', text: 'เครื่องปรับอากาศได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเครื่องปรับอากาศหลังการติดตั้งหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q5', text: 'พึงพอใจความเรียบร้อยของการติดตั้ง (ท่อ/สายไฟ/ตำแหน่ง)?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q6', text: 'ความสะอาดของผลิตภัณฑ์หลังติดตั้ง (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q7', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q8', text: 'ประสิทธิภาพการทำความเย็นของเครื่องปรับอากาศ', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q9', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
+    ],
+    washer: [
+      { id: 'q1', text: 'เครื่องซักผ้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเครื่องซักผ้าหลังการติดตั้งหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q5', text: 'พึงพอใจความเรียบร้อยของการติดตั้ง (ท่อ/สายไฟ/ตำแหน่ง)?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q6', text: 'ความสะอาดของผลิตภัณฑ์หลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q7', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q8', text: 'ประสิทธิภาพการซักของเครื่องซักผ้า', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q9', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
+    ],
+    fridge: [
+      { id: 'q1', text: 'ตู้เย็นได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q2', text: 'เจ้าหน้าที่ได้ตรวจสอบระดับและแนะนำการใช้งานเรียบร้อยหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q3', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q4', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q5', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
+    ],
+    tv: [
+      { id: 'q1', text: 'ทีวีได้รับการติดตั้งในตำแหน่งและระดับที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบเปิดภาพ/เสียงและเชื่อมต่อเบื้องต้นเรียบร้อยหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q3', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
+      { id: 'q4', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้ง', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
+      { id: 'q5', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
+    ]
+  };
+
+  const PHOTO_SLOTS = [
+    { tag: 'SLIP', label: '💳 สลิปโอนเงินลูกค้า (สำคัญ)', isSlip: true },
+    { tag: 'ODO', label: '🚗 เลขไมล์ก่อนออก/ถึงบ้านลูกค้า' },
+    { tag: 'SN_AG', label: '🏷️ SN คอยล์เย็น (AG) / ตัวเครื่อง' },
+    { tag: 'SN_CG', label: '🏷️ SN คอยล์ร้อน (CG)' },
+    { tag: 'VACUUM', label: '⏱️ เกจแวคคั่ม (-30) จับเวลา 15 นาที' },
+    { tag: 'REMOTE_SN', label: '📱 ซีเรียลแอร์ติดฝาหลังรีโมท' },
+    { tag: 'INDOOR_16C', label: '❄️ คอยล์เย็นเปิด 16°C (แนวตรง)' },
+    { tag: 'OUTDOOR_PAD', label: '🧊 คอยล์ร้อน + ขายางตั้งพื้น' },
+    { tag: 'MI_HOME', label: '📲 การเชื่อมต่อแอป Mi Home' },
+    { tag: 'PIPE_DRAIN', label: '🔧 การเดินท่อทองแดงและท่อน้ำทิ้ง' }
+  ];
+
+  const state = {
+    lang: localStorage.getItem('pct.v4.lang') || 'th',
+    boot: null,
+    vanStock: [],
+    vanMap: {},
+    transfers: [],
+    myJobs: [],
+    step: 1,
+    pickerCat: 'air',
+    surveyMode: 'device', // 'device' | 'online'
+    surveyCompleted: false,
+    selectedItems: [],
+    checklist: {},
+    riskWaiver: {},
+    survey: {},
+    photos: {},
+    sigs: {}
+  };
+
+  const $ = id => document.getElementById(id);
+
+  function itemName(item) {
+    if (state.lang === 'en') return item.nameEn || item.nameTh;
+    if (state.lang === 'zh') return item.nameZh || item.nameEn || item.nameTh;
+    return item.nameTh;
+  }
+
+  function currentProductKey() {
+    const c = $('j-category').value;
+    if (c === 'washer' || c === 'fridge' || c === 'tv') return c;
+    return 'air';
+  }
+
+  function updateModeBadge() {
+    const pill = $('mode-pill');
+    if (PCT.isLiveMode()) {
+      pill.textContent = 'LIVE';
+      pill.className = 'mode-pill live';
+    } else {
+      pill.textContent = 'DEMO';
+      pill.className = 'mode-pill demo';
+    }
+  }
+
+  async function init() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+    updateModeBadge();
+    $('lang-select').value = state.lang;
+    $('lang-select').addEventListener('change', e => {
+      state.lang = e.target.value;
+      localStorage.setItem('pct.v4.lang', state.lang);
+      renderCatalog();
+      renderSelectedItems();
+    });
+
+    $('btn-login').addEventListener('click', doLogin);
+    $('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+    $('btn-config-api-login').addEventListener('click', openApiConfigModal);
+    $('btn-config-api').addEventListener('click', openApiConfigModal);
+    $('btn-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
+
+    document.querySelectorAll('#bottom-nav .nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll('#job-stepper .step-pill').forEach(btn => {
+      btn.addEventListener('click', () => goStep(Number(btn.dataset.step)));
+    });
+
+    $('j-need-tax').addEventListener('change', e => {
+      $('j-tax-box').classList.toggle('hidden', !e.target.checked);
+    });
+
+    document.querySelectorAll('#picker-cat-tabs .cat-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#picker-cat-tabs .cat-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.pickerCat = btn.dataset.cat;
+        renderCatalog();
+      });
+    });
+    $('catalog-search').addEventListener('input', renderCatalog);
+    $('j-discount').addEventListener('input', renderTechTotals);
+    $('j-category').addEventListener('change', () => {
+      renderPackageRef();
+      renderRiskWaiver();
+      renderSurvey();
+    });
+    $('j-plate').addEventListener('change', async () => {
+      await loadVanStock($('j-plate').value);
+      renderCatalog();
+    });
+
+    // Risk Waiver toggle (pre-fill customer full name, NO ID card!)
+    $('rw-enabled').addEventListener('change', e => {
+      $('rw-body').classList.toggle('hidden', !e.target.checked);
+      if (e.target.checked) {
+        if (!$('rw-cust-name').value.trim()) $('rw-cust-name').value = $('j-cust-name').value.trim();
+        renderRiskWaiver();
+        if (state.sigs.waiver) setTimeout(() => state.sigs.waiver.resize(), 60);
+      }
+    });
+
+    // Survey mode switcher (On-Device vs Online Private QR)
+    document.querySelectorAll('#survey-mode-tabs .cat-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#survey-mode-tabs .cat-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.surveyMode = btn.dataset.smode;
+        $('survey-device-box').classList.toggle('hidden', state.surveyMode !== 'device');
+        $('survey-online-box').classList.toggle('hidden', state.surveyMode !== 'online');
+        if (state.surveyMode === 'online') renderOnlineSurveyQr();
+        else if (state.sigs.survey) setTimeout(() => state.sigs.survey.resize(), 60);
+      });
+    });
+
+    // Mandatory signature check on Device Survey -> LINE OA screen!
+    $('btn-confirm-survey').addEventListener('click', () => {
+      if (!state.sigs.survey || state.sigs.survey.isEmpty()) {
+        return PCT.toast('กรุณาให้ลูกค้าลงลายมือชื่อในแบบสำรวจก่อน จึงจะไปหน้าต่อไปได้', 'error');
+      }
+      state.surveyCompleted = true;
+      showLineOaPostScreen();
+    });
+
+    $('btn-online-survey-done').addEventListener('click', () => {
+      state.surveyCompleted = true;
+      showLineOaPostScreen();
+    });
+
+    $('btn-back-to-survey').addEventListener('click', () => {
+      $('line-oa-post-card').classList.add('hidden');
+      $('survey-main-card').classList.remove('hidden');
+    });
+
+    $('btn-copy-survey-link').addEventListener('click', () => {
+      const url = buildOnlineSurveyUrl();
+      navigator.clipboard && navigator.clipboard.writeText(url);
+      PCT.toast('คัดลอกลิงก์แบบสำรวจออนไลน์แล้ว', 'success');
+    });
+
+    $('btn-copy-so-order').addEventListener('click', () => {
+      const so = $('j-so').value.trim();
+      const cname = $('j-cust-name').value.trim();
+      const txt = cname ? `เลข Order: ${so} (${cname})` : `เลข Order: ${so}`;
+      navigator.clipboard && navigator.clipboard.writeText(txt);
+      PCT.toast('คัดลอก "' + txt + '" แล้ว! วางส่งใน LINE OA ได้เลย', 'success');
+    });
+
+    $('btn-tick-all-check').addEventListener('click', () => {
+      CHECKLIST_SECTIONS.forEach(sec => sec.items.forEach(it => { state.checklist[it.id] = true; }));
+      renderChecklist();
+    });
+
+    $('btn-copy-bank').addEventListener('click', () => {
+      const acc = state.boot.company.bankAccountNo || '216-8-17329-9';
+      navigator.clipboard && navigator.clipboard.writeText(acc);
+      PCT.toast('คัดลอกเลขบัญชี ' + acc + ' แล้ว', 'success');
+    });
+
+    $('btn-export-png').addEventListener('click', exportCustomerPng);
+    $('btn-submit-job').addEventListener('click', submitJob);
+
+    $('btn-refresh-van').addEventListener('click', () => loadVanTab());
+    $('van-search').addEventListener('input', renderVanStockList);
+    $('btn-open-request-tf').addEventListener('click', () => openTransferModal('ISSUE'));
+    $('btn-open-return-tf').addEventListener('click', () => openTransferModal('RETURN'));
+    $('btn-refresh-jobs').addEventListener('click', loadMyJobs);
+
+    const sess = PCT.getSession();
+    if (sess && sess.token) await enterApp();
+  }
+
+  function buildOnlineSurveyUrl() {
+    const base = location.href.replace(/[^/]*(\?.*)?$/, '') + 'survey.html';
+    const so = encodeURIComponent($('j-so').value.trim() || 'SO');
+    const cat = encodeURIComponent(currentProductKey());
+    const api = PCT.getApiUrl() ? '&api=' + encodeURIComponent(PCT.getApiUrl()) : '';
+    return `${base}?so=${so}&cat=${cat}${api}`;
+  }
+
+  function renderOnlineSurveyQr() {
+    const url = buildOnlineSurveyUrl();
+    $('online-survey-url-text').textContent = url;
+    const box = $('online-survey-qr');
+    if (typeof window.qrcode === 'function') {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      box.innerHTML = qr.createSvgTag(5, 2);
+    } else {
+      box.innerHTML = `<a href="${PCT.esc(url)}" target="_blank">เปิดลิงก์แบบสำรวจออนไลน์</a>`;
+    }
+  }
+
+  function showLineOaPostScreen() {
+    $('line-oa-so-display').textContent = $('j-so').value.trim() || '-';
+    $('survey-main-card').classList.add('hidden');
+    $('line-oa-post-card').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function doLogin() {
+    const userId = $('login-uid').value.trim();
+    const pin = $('login-pin').value.trim();
+    if (!userId || !pin) return PCT.toast('กรุณากรอกรหัสพนักงานและ PIN', 'error');
+    $('btn-login').disabled = true;
+    try {
+      const res = await PCT.api('login', { userId, pin });
+      if (!res.ok) return PCT.toast(res.error || 'เข้าสู่ระบบไม่สำเร็จ', 'error');
+      PCT.setSession({ token: res.token, user: res.user });
+      await enterApp();
+    } catch (e) {
+      PCT.toast('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ: ' + e.message, 'error');
+    } finally {
+      $('btn-login').disabled = false;
+    }
+  }
+
+  async function enterApp() {
+    const res = await PCT.api('bootstrap');
+    if (!res.ok) { PCT.setSession(null); return PCT.toast(res.error || 'เซสชันหมดอายุ', 'error'); }
+    state.boot = res;
+    $('login-view').classList.add('hidden');
+    $('app-view').classList.remove('hidden');
+    $('bottom-nav').classList.remove('hidden');
+    $('topbar-user').textContent = `${res.user.fullName} (${res.user.userId})`;
+
+    const sel = $('j-plate');
+    sel.innerHTML = res.vehicles.map(v => `<option value="${PCT.esc(v.Plate_No)}">${PCT.esc(v.Plate_No)} — ${PCT.esc(v.Site)}</option>`).join('');
+    if (res.user.defaultPlate) sel.value = res.user.defaultPlate;
+    $('j-date').value = PCT.todayStr();
+    $('job-plate-badge').textContent = 'รถ ' + sel.value;
+
+    $('cust-company-name').textContent = res.company.nameTh;
+    $('cust-bank-text').textContent = `${res.company.bankName} ${res.company.bankAccountNo} (${res.company.bankAccountName})`;
+    $('svc-bank-info').textContent = `${res.company.bankName} เลขบัญชี ${res.company.bankAccountNo}`;
+    $('svc-user-info').innerHTML = `
+      <strong>ผู้ใช้:</strong> ${PCT.esc(res.user.fullName)} (${PCT.esc(res.user.userId)})<br/>
+      <strong>สิทธิ์:</strong> ${PCT.esc(res.user.role)} | <strong>รถประจำ:</strong> ${PCT.esc(res.user.defaultPlate || '-')}<br/>
+      <strong>ฐานข้อมูล:</strong> ${PCT.isLiveMode() ? '🟢 เชื่อมต่อ Google Sheets จริงแล้ว' : '🟡 โหมดทดสอบในเครื่อง (Demo)'}
+    `;
+
+    state.sigs.cust = PCT.createSignaturePad($('sig-cust'));
+    state.sigs.tech = PCT.createSignaturePad($('sig-tech'));
+    state.sigs.waiver = PCT.createSignaturePad($('sig-waiver'));
+    state.sigs.survey = PCT.createSignaturePad($('sig-survey'));
+
+    await loadVanStock(sel.value);
+    renderPackageRef();
+    renderCatalog();
+    renderSelectedItems();
+    renderChecklist();
+    renderRiskWaiver();
+    renderSurvey();
+    renderPhotoSlots();
+  }
+
+  async function loadVanStock(plate) {
+    $('job-plate-badge').textContent = 'รถ ' + plate;
+    $('van-title-plate').textContent = plate;
+    const res = await PCT.api('getMyVanStock', { plate });
+    if (res.ok) {
+      state.vanStock = res.items || [];
+      state.vanMap = {};
+      state.vanStock.forEach(i => { state.vanMap[i.sku] = i; });
+    }
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    document.querySelectorAll('#bottom-nav .nav-btn').forEach(b => b.classList.remove('active'));
+    $('tab-' + tab).classList.remove('hidden');
+    document.querySelector(`#bottom-nav .nav-btn[data-tab="${tab}"]`).classList.add('active');
+    if (tab === 'stock') loadVanTab();
+    if (tab === 'history') loadMyJobs();
+  }
+
+  function goStep(step) {
+    if (step >= 3 && !$('j-so').value.trim()) {
+      PCT.toast('กรุณากรอกเลข SO / Order Number ในขั้นตอนที่ 1 ก่อน', 'error');
+      step = 1;
+    }
+    // Enforce mandatory signature on Step 4 before advancing to Step 5 or 6!
+    if (step >= 5 && !state.surveyCompleted) {
+      if (state.surveyMode === 'device' && (!state.sigs.survey || state.sigs.survey.isEmpty())) {
+        PCT.toast('ต้องให้ลูกค้าเซ็นชื่อในแบบสำรวจ (หรือเลือกโหมดประเมินออนไลน์) ก่อนจึงจะไปหน้า Checklist ช่างได้', 'error');
+        step = 4;
+      }
+    }
+    state.step = step;
+    document.querySelectorAll('.job-step').forEach(el => el.classList.add('hidden'));
+    $('job-step-' + step).classList.remove('hidden');
+    document.querySelectorAll('#job-stepper .step-pill').forEach(btn => {
+      const s = Number(btn.dataset.step);
+      btn.classList.toggle('active', s === step);
+      btn.classList.toggle('done', s < step);
+    });
+    if (step === 3) {
+      renderCustomerView();
+      renderRiskWaiver();
+      setTimeout(() => {
+        state.sigs.cust.resize(); state.sigs.tech.resize();
+        if ($('rw-enabled').checked) state.sigs.waiver.resize();
+      }, 60);
+    }
+    if (step === 4) {
+      if (state.surveyMode === 'online') renderOnlineSurveyQr();
+      setTimeout(() => { state.sigs.survey.resize(); }, 60);
+    }
+    if (step === 6) {
+      const calc = computeTotals();
+      $('j-final-total-readonly').value = PCT.fmtMoney(calc.grandTotal) + ' บาท';
+      $('submit-plate-label').textContent = $('j-plate').value;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function renderPackageRef() {
+    const cat = $('j-category').value;
+    const list = (state.boot.packages || []).filter(p => p.category === cat);
+    $('package-ref-list').innerHTML = list.length
+      ? list.map(p => `• <strong>${PCT.esc(p.label)}</strong>: ${PCT.esc(p.qty)} ${PCT.esc(p.unit)}`).join('<br/>')
+      : 'ไม่มีรายการแพ็กเกจฟรีในหมวดนี้';
+  }
+
+  function renderCatalog() {
+    const q = $('catalog-search').value.trim().toLowerCase();
+    const items = (state.boot.catalog || []).filter(c => {
+      if (c.category !== state.pickerCat) return false;
+      if (!q) return true;
+      return `${c.id} ${c.nameTh} ${c.nameEn} ${c.nameZh} ${c.stockSku}`.toLowerCase().includes(q);
+    });
+    $('catalog-list').innerHTML = items.map(c => {
+      const v = c.trackStock ? state.vanMap[c.stockSku] : null;
+      const stockChip = v
+        ? `<span class="badge ${v.onVan <= 0 ? 'badge-red' : 'badge-green'}">บนรถ: ${v.onVan} ${PCT.esc(v.unit)}</span>`
+        : `<span class="badge badge-gray">บริการ/ไม่ตัดสต็อก</span>`;
+      const priceLabel = c.pricingMode === 'accessory50' ? '50% ของอุปกรณ์' : `฿${PCT.fmtMoney(c.price)} / ${c.unit}`;
+      return `
+        <div class="catalog-row" onclick="MobileApp.addItem('${PCT.esc(c.id)}')">
+          <div>
+            <div class="catalog-name">${PCT.esc(itemName(c))}</div>
+            <div class="catalog-meta">${stockChip} <span style="margin-left:4px;">${PCT.esc(c.id)}</span></div>
+          </div>
+          <div class="catalog-price">${priceLabel} ➕</div>
+        </div>`;
+    }).join('') || '<div style="padding:14px;text-align:center;color:var(--muted);">ไม่พบรายการ</div>';
+  }
+
+  function addItem(itemId) {
+    const cat = state.boot.catalog.find(c => c.id === itemId);
+    if (!cat) return;
+    if (cat.pricingMode === 'accessory50') {
+      const base = prompt(`ระบุราคาฐานอุปกรณ์ที่ลูกค้าซื้อมาเอง (บาท) สำหรับ "${cat.nameTh}" (ระบบจะคิดค่าแรง 50% อัตโนมัติ):`, '1000');
+      if (!base || Number(base) <= 0) return;
+      state.selectedItems.push({ itemId, qty: 1, accessoryBasePrice: Number(base) });
+    } else {
+      const existing = state.selectedItems.find(x => x.itemId === itemId);
+      if (existing) existing.qty = PCT.round2(existing.qty + 1);
+      else state.selectedItems.push({ itemId, qty: 1, accessoryBasePrice: 0 });
+    }
+    renderSelectedItems();
+    PCT.toast('เพิ่ม ' + cat.nameTh, 'success');
+  }
+
+  function computeTotals() {
+    const vatRate = Number((state.boot && state.boot.company.vatRate) || 7);
+    let subtotal = 0;
+    const lines = state.selectedItems.map(sel => {
+      const c = state.boot.catalog.find(x => x.id === sel.itemId);
+      if (!c) return null;
+      const unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(sel.accessoryBasePrice * 0.5) : Number(c.price || 0);
+      const lineTotal = PCT.round2(unitPrice * Number(sel.qty || 0));
+      subtotal = PCT.round2(subtotal + lineTotal);
+      return { sel, c, unitPrice, lineTotal };
+    }).filter(Boolean);
+
+    const discount = Math.min(subtotal, Math.max(0, PCT.round2(Number($('j-discount').value || 0))));
+    const beforeVat = PCT.round2(subtotal - discount);
+    const vatAmount = PCT.round2(beforeVat * (vatRate / 100));
+    const grandTotal = PCT.round2(beforeVat + vatAmount);
+    return { lines, subtotal, discount, beforeVat, vatRate, vatAmount, grandTotal };
+  }
+
+  function renderSelectedItems() {
+    const calc = computeTotals();
+    $('selected-count').textContent = `${calc.lines.length} รายการ`;
+    if (!calc.lines.length) {
+      $('selected-items-box').innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;margin:12px 0;">ยังไม่ได้เลือกอุปกรณ์ (แตะรายการด้านบนเพื่อเพิ่ม)</p>';
+    } else {
+      $('selected-items-box').innerHTML = calc.lines.map((l, idx) => {
+        const v = l.c.trackStock ? state.vanMap[l.c.stockSku] : null;
+        const warn = (v && l.sel.qty > v.onVan)
+          ? `<div style="color:var(--danger);font-size:11px;margin-top:4px;">⚠️ จำนวนเกินสต็อกบนรถ (บนรถเหลือ ${v.onVan} ${v.unit})</div>` : '';
+        return `
+          <div class="line-card">
+            <div class="line-head">
+              <div>
+                <div style="font-weight:700;font-size:13px;">${PCT.esc(itemName(l.c))}</div>
+                <span class="locked-price-chip">🔒 ฿${PCT.fmtMoney(l.unitPrice)} / ${PCT.esc(l.c.unit)}</span>
+              </div>
+              <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="MobileApp.removeItem(${idx})">✕</button>
+            </div>
+            <div class="line-controls">
+              <label style="font-size:12px;">จำนวน:</label>
+              <input type="number" min="0.1" step="0.5" value="${l.sel.qty}" onchange="MobileApp.updateQty(${idx}, this.value)" />
+              <span style="font-size:12px;color:var(--muted);">${PCT.esc(l.c.unit)}</span>
+              <span style="margin-left:auto;font-weight:700;color:var(--primary);">฿${PCT.fmtMoney(l.lineTotal)}</span>
+            </div>
+            ${warn}
+          </div>`;
+      }).join('');
+    }
+    renderTechTotals();
+  }
+
+  function renderTechTotals() {
+    const calc = computeTotals();
+    $('tech-totals-preview').innerHTML = `
+      <div class="totals-row"><span>รวมค่าอุปกรณ์/บริการ</span><span>฿${PCT.fmtMoney(calc.subtotal)}</span></div>
+      ${calc.discount > 0 ? `<div class="totals-row" style="color:var(--danger);"><span>ส่วนลด</span><span>-฿${PCT.fmtMoney(calc.discount)}</span></div>` : ''}
+      <div class="totals-row"><span>ยอดก่อนภาษีมูลค่าเพิ่ม</span><span>฿${PCT.fmtMoney(calc.beforeVat)}</span></div>
+      <div class="totals-row"><span>ภาษีมูลค่าเพิ่ม VAT ${calc.vatRate}%</span><span>฿${PCT.fmtMoney(calc.vatAmount)}</span></div>
+      <div class="totals-row grand"><span>ยอดสุทธิที่ลูกค้าต้องชำระ</span><span>฿${PCT.fmtMoney(calc.grandTotal)}</span></div>
+    `;
+  }
+
+  function renderCustomerView() {
+    const calc = computeTotals();
+    $('cust-meta-info').innerHTML = `
+      <strong>เลขที่งาน (SO):</strong> ${PCT.esc($('j-so').value)} &nbsp;|&nbsp; <strong>วันที่:</strong> ${PCT.esc($('j-date').value)}<br/>
+      <strong>ลูกค้า:</strong> ${PCT.esc($('j-cust-name').value || '-')} ${$('j-cust-phone').value ? '(' + PCT.esc($('j-cust-phone').value) + ')' : ''}<br/>
+      <strong>ช่างผู้ดูแล:</strong> ${PCT.esc(state.boot.user.fullName)} (รถ ${PCT.esc($('j-plate').value)})
+    `;
+    $('cust-items-tbody').innerHTML = calc.lines.length
+      ? calc.lines.map(l => `
+          <tr>
+            <td>${PCT.esc(itemName(l.c))}</td>
+            <td class="num">${l.sel.qty} ${PCT.esc(l.c.unit)}</td>
+            <td class="num">${PCT.fmtMoney(l.unitPrice)}</td>
+            <td class="num">${PCT.fmtMoney(l.lineTotal)}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="4" style="text-align:center;color:var(--muted);">ไม่มีค่าอุปกรณ์ส่วนเกิน (ติดตั้งตามแพ็กเกจมาตรฐาน)</td></tr>';
+
+    $('cust-totals-box').innerHTML = `
+      <div class="totals-row"><span>รวมเป็นเงิน</span><span>฿${PCT.fmtMoney(calc.subtotal)}</span></div>
+      ${calc.discount > 0 ? `<div class="totals-row"><span>ส่วนลด</span><span>-฿${PCT.fmtMoney(calc.discount)}</span></div>` : ''}
+      <div class="totals-row"><span>มูลค่าหลังหักส่วนลด</span><span>฿${PCT.fmtMoney(calc.beforeVat)}</span></div>
+      <div class="totals-row"><span>ภาษีมูลค่าเพิ่ม VAT ${calc.vatRate}%</span><span>฿${PCT.fmtMoney(calc.vatAmount)}</span></div>
+      <div class="totals-row grand"><span>รวมชำระทั้งสิ้น</span><span>฿${PCT.fmtMoney(calc.grandTotal)}</span></div>
+      <div style="text-align:right;font-size:12px;color:var(--muted);margin-top:4px;">(${PCT.thaiBahtText(calc.grandTotal)})</div>
+    `;
+  }
+
+  function renderRiskWaiver() {
+    const pKey = currentProductKey();
+    const cfg = RISK_WAIVER_BY_PRODUCT[pKey] || RISK_WAIVER_BY_PRODUCT.air;
+    $('rw-product-label').textContent = cfg.label;
+    $('rw-items').innerHTML = cfg.sections.map(sec => `
+      <label class="check-item" style="align-items:flex-start;">
+        <input type="checkbox" ${state.riskWaiver[sec.id] ? 'checked' : ''} onchange="MobileApp.toggleRisk('${sec.id}', this.checked)" />
+        <div>
+          <div style="font-weight:700;color:#0F172A;">${PCT.esc(sec.title)}</div>
+          <div style="font-size:12px;color:#475569;margin-top:2px;line-height:1.5;">${PCT.esc(sec.detail)}</div>
+        </div>
+      </label>`).join('');
+  }
+
+  function renderChecklist() {
+    $('checklist-container').innerHTML = CHECKLIST_SECTIONS.map(sec => `
+      <div style="margin-bottom:10px;">
+        <div style="font-weight:700;font-size:13px;color:var(--primary);margin-bottom:4px;">${PCT.esc(sec.title)}</div>
+        ${sec.items.map(it => `
+          <label class="check-item">
+            <input type="checkbox" ${state.checklist[it.id] ? 'checked' : ''} onchange="MobileApp.toggleCheck('${it.id}', this.checked)" />
+            <span>${PCT.esc(it.label)}</span>
+          </label>`).join('')}
+      </div>`).join('');
+  }
+
+  function renderSurvey() {
+    const pKey = currentProductKey();
+    const labels = { air: 'เครื่องปรับอากาศ', washer: 'เครื่องซักผ้า', fridge: 'ตู้เย็น', tv: 'ทีวี' };
+    $('survey-cat-badge').textContent = labels[pKey] || 'เครื่องปรับอากาศ';
+    const qs = SURVEY_QUESTIONS[pKey] || SURVEY_QUESTIONS.air;
+    $('survey-container').innerHTML = qs.map((q, idx) => `
+      <div class="survey-q">
+        <div style="font-size:13px;font-weight:600;">${idx + 1}. ${PCT.esc(q.text)}</div>
+        <div class="survey-opts">
+          ${q.opts.map(opt => `
+            <button type="button" class="survey-opt ${state.survey[q.id] === opt ? 'selected' : ''}"
+              onclick="MobileApp.pickSurvey('${q.id}', '${opt}')">${opt}</button>`).join('')}
+        </div>
+      </div>`).join('');
+  }
+
+  function renderPhotoSlots() {
+    $('photo-slots-grid').innerHTML = PHOTO_SLOTS.map(slot => {
+      const img = state.photos[slot.tag];
+      return `
+        <div class="photo-slot ${img ? 'has-img' : ''}">
+          <div style="font-size:12px;font-weight:700;">${slot.label}</div>
+          ${img ? `<img src="${img}" class="photo-thumb" alt="${slot.tag}" />` : ''}
+          <label class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;">
+            ${img ? '🔄 ถ่าย/เปลี่ยนรูป' : '📷 ถ่ายรูป / เลือกรูป'}
+            <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this)" />
+          </label>
+        </div>`;
+    }).join('');
+  }
+
+  async function onPhotoSelected(tag, input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await PCT.compressImageFile(file, 1000, 0.72);
+      state.photos[tag] = dataUrl;
+      renderPhotoSlots();
+      PCT.toast('บีบอัดและแนบรูปเรียบร้อย', 'success');
+    } catch (e) {
+      PCT.toast('ไม่สามารถอ่านรูปได้', 'error');
+    }
+  }
+
+  function exportCustomerPng() {
+    const calc = computeTotals();
+    const c = document.createElement('canvas');
+    c.width = 900; c.height = Math.max(580, 420 + calc.lines.length * 36);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#0F4C81'; ctx.fillRect(0, 0, c.width, 90);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(state.boot.company.nameTh, 32, 42);
+    ctx.font = '18px sans-serif';
+    ctx.fillText('ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ (Customer Summary)', 32, 72);
+    ctx.fillStyle = '#0F172A'; ctx.font = '18px sans-serif';
+    let y = 130;
+    ctx.fillText(`SO: ${$('j-so').value}   |   วันที่: ${$('j-date').value}`, 32, y); y += 28;
+    ctx.fillText(`ลูกค้า: ${$('j-cust-name').value || '-'}   ${$('j-cust-phone').value || ''}`, 32, y); y += 28;
+    ctx.fillText(`ช่างผู้ดูแล: ${state.boot.user.fullName} (รถ ${$('j-plate').value})`, 32, y); y += 34;
+    ctx.strokeStyle = '#CBD5E1'; ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 28;
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText('รายการ', 32, y); ctx.fillText('จำนวน', 560, y); ctx.fillText('รวม (฿)', 740, y); y += 14;
+    ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 26;
+    ctx.font = '16px sans-serif';
+    calc.lines.forEach(l => {
+      ctx.fillText(itemName(l.c).slice(0, 46), 32, y);
+      ctx.fillText(`${l.sel.qty} ${l.c.unit}`, 560, y);
+      ctx.fillText(PCT.fmtMoney(l.lineTotal), 740, y);
+      y += 32;
+    });
+    y += 12;
+    ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 32;
+    ctx.fillText(`ยอดก่อน VAT: ฿${PCT.fmtMoney(calc.beforeVat)}`, 540, y); y += 28;
+    ctx.fillText(`VAT ${calc.vatRate}%: ฿${PCT.fmtMoney(calc.vatAmount)}`, 540, y); y += 34;
+    ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 24px sans-serif';
+    ctx.fillText(`รวมชำระทั้งสิ้น: ฿${PCT.fmtMoney(calc.grandTotal)}`, 480, y); y += 34;
+    ctx.fillStyle = '#475569'; ctx.font = '15px sans-serif';
+    ctx.fillText(`(${PCT.thaiBahtText(calc.grandTotal)})`, 480, y); y += 32;
+    ctx.fillText(`โอนชำระ: ${state.boot.company.bankName} ${state.boot.company.bankAccountNo}`, 32, y);
+
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = `Summary_${$('j-so').value || 'PCT'}.png`;
+    a.click();
+    PCT.toast('บันทึกภาพสรุปยอดสำหรับส่งลูกค้าแล้ว', 'success');
+  }
+
+  async function submitJob() {
+    const so = $('j-so').value.trim();
+    if (!so) { goStep(1); return PCT.toast('กรุณากรอกเลข SO Number', 'error'); }
+    if (!state.surveyCompleted && state.surveyMode === 'device' && (!state.sigs.survey || state.sigs.survey.isEmpty())) {
+      goStep(4);
+      return PCT.toast('ต้องให้ลูกค้าเซ็นชื่อในแบบสำรวจก่อนปิดงาน', 'error');
+    }
+    const calc = computeTotals();
+    if (calc.grandTotal > 0 && $('j-pay-method').value === 'TRANSFER' && !state.photos.SLIP) {
+      if (!confirm('ยังไม่ได้แนบรูปสลิปโอนเงิน ยืนยันส่งใบงานต่อหรือไม่?')) return;
+    }
+
+    const btn = $('btn-submit-job');
+    btn.disabled = true; btn.textContent = '⏳ กำลังบันทึกและตัดสต็อก...';
+    try {
+      const photosArr = PHOTO_SLOTS
+        .filter(s => !s.isSlip && state.photos[s.tag])
+        .map(s => ({ tag: s.tag, label: s.label, dataUrl: state.photos[s.tag] }));
+
+      const payload = {
+        soNumber: so,
+        serviceDate: $('j-date').value || PCT.todayStr(),
+        plate: $('j-plate').value,
+        category: $('j-category').value,
+        customerName: $('j-cust-name').value.trim(),
+        customerPhone: $('j-cust-phone').value.trim(),
+        customerTaxId: $('j-need-tax').checked ? $('j-cust-taxid').value.trim() : '',
+        customerBranch: $('j-need-tax').checked ? $('j-cust-branch').value.trim() : '',
+        customerAddress: $('j-need-tax').checked ? $('j-cust-addr').value.trim() : '',
+        items: state.selectedItems,
+        extraDiscount: Number($('j-discount').value || 0),
+        discountNote: $('j-discount-note').value.trim(),
+        paymentMethod: $('j-pay-method').value,
+        slipImage: state.photos.SLIP || '',
+        sigCustomer: state.sigs.cust.toDataURL(),
+        sigTech: state.sigs.tech.toDataURL(),
+        waiverSig: $('rw-enabled').checked ? state.sigs.waiver.toDataURL() : '',
+        surveySig: state.surveyMode === 'device' ? state.sigs.survey.toDataURL() : '',
+        photos: photosArr,
+        digitalForms: {
+          riskWaiverEnabled: $('rw-enabled').checked,
+          riskWaiver: { product: currentProductKey(), customerFullName: $('rw-cust-name').value.trim(), items: state.riskWaiver },
+          checklist: state.checklist,
+          checklistPassed: Object.values(state.checklist).filter(Boolean).length >= 10,
+          surveyCategory: currentProductKey(),
+          surveyMode: state.surveyMode,
+          survey: state.survey
+        }
+      };
+
+      const res = await PCT.api('submitJob', payload);
+      if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่สำเร็จ', 'error');
+
+      PCT.toast(`✅ บันทึกใบงาน ${res.jobId} และตัดสต็อกรถแล้ว!`, 'success');
+      resetJobForm();
+      await loadVanStock($('j-plate').value);
+      switchTab('history');
+    } catch (e) {
+      PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false; btn.textContent = '✅ บันทึกปิดงาน & ตัดสต็อกรถ';
+    }
+  }
+
+  function resetJobForm() {
+    $('j-so').value = '';
+    $('j-cust-name').value = '';
+    $('j-cust-phone').value = '';
+    $('j-cust-taxid').value = '';
+    $('j-cust-addr').value = '';
+    $('j-need-tax').checked = false;
+    $('j-tax-box').classList.add('hidden');
+    $('j-discount').value = '0';
+    $('j-discount-note').value = '';
+    $('rw-enabled').checked = false;
+    $('rw-body').classList.add('hidden');
+    $('rw-cust-name').value = '';
+    $('line-oa-post-card').classList.add('hidden');
+    $('survey-main-card').classList.remove('hidden');
+    state.surveyCompleted = false;
+    state.selectedItems = [];
+    state.checklist = {};
+    state.riskWaiver = {};
+    state.survey = {};
+    state.photos = {};
+    Object.values(state.sigs).forEach(s => s && s.clear());
+    renderSelectedItems();
+    renderChecklist();
+    renderRiskWaiver();
+    renderSurvey();
+    renderPhotoSlots();
+    goStep(1);
+  }
+
+  /* ============================================================
+   * TAB 2: VAN STOCK & PAR-LEVEL TRANSFERS
+   * ============================================================ */
+  async function loadVanTab() {
+    const plate = $('j-plate').value;
+    await loadVanStock(plate);
+    renderVanStockList();
+    const tRes = await PCT.api('getTransfers', { plate });
+    state.transfers = tRes.ok ? (tRes.transfers || []) : [];
+    renderVanTransfers();
+  }
+
+  function renderVanStockList() {
+    const q = $('van-search').value.trim().toLowerCase();
+    const list = state.vanStock.filter(i => !q || `${i.sku} ${i.name}`.toLowerCase().includes(q));
+    $('van-stock-list').innerHTML = list.map(i => {
+      const pct = i.maxCap > 0 ? Math.min(100, Math.max(0, Math.round((i.onVan / i.maxCap) * 100))) : 0;
+      const cls = i.onVan <= 0 ? 'zero' : (pct < 35 ? 'low' : '');
+      return `
+        <div style="padding:10px 0;border-bottom:1px solid #F1F5F9;">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div>
+              <div style="font-size:13px;font-weight:700;">${PCT.esc(i.name)}</div>
+              <div style="font-size:11px;color:var(--muted);">${PCT.esc(i.sku)} | เพดานรถ: ${i.maxCap} ${PCT.esc(i.unit)} | เบิกเพิ่มได้อีกสูงสุด: <strong>${i.availableToRequest}</strong></div>
+            </div>
+            <div style="text-align:right;white-space:nowrap;">
+              <div style="font-weight:800;font-size:15px;color:${i.onVan <= 0 ? 'var(--danger)' : 'var(--primary)'};">${i.onVan} ${PCT.esc(i.unit)}</div>
+              <span class="badge ${i.onVan < 0 ? 'badge-red' : 'badge-gray'}">${PCT.esc(i.status)}</span>
+            </div>
+          </div>
+          <div class="stock-bar-bg"><div class="stock-bar-fill ${cls}" style="width:${pct}%"></div></div>
+        </div>`;
+    }).join('');
+  }
+
+  function renderVanTransfers() {
+    if (!state.transfers.length) {
+      $('van-transfers-list').innerHTML = '<p style="color:var(--muted);font-size:13px;">ยังไม่มีประวัติใบเบิก/คืนของ</p>';
+      return;
+    }
+    const statusMap = {
+      REQUESTED: ['badge-amber', 'รออนุมัติจากคลัง'],
+      APPROVED: ['badge-blue', 'คลังอนุมัติแล้ว — รอช่างกดรับของ'],
+      RECEIVED: ['badge-green', 'รับของเรียบร้อย'],
+      REJECTED: ['badge-red', 'ไม่อนุมัติ']
+    };
+    $('van-transfers-list').innerHTML = state.transfers.map(t => {
+      const st = statusMap[t.Status] || ['badge-gray', t.Status];
+      const typeTxt = t.Type === 'RETURN_TO_WH' ? '↩️ คืนคลัง' : '📦 เบิกขึ้นรถ';
+      const linesHtml = (t.items || []).map(it => `• ${PCT.esc(it.name)}: <strong>${it.qty} ${PCT.esc(it.unit)}</strong>`).join('<br/>');
+      return `
+        <div class="line-card">
+          <div class="line-head">
+            <div><strong>${PCT.esc(t.TF_No)}</strong> (${typeTxt})<br/><span style="font-size:11px;color:var(--muted);">${PCT.esc(t.Date)}</span></div>
+            <span class="badge ${st[0]}">${st[1]}</span>
+          </div>
+          <div style="font-size:12px;margin-top:8px;line-height:1.5;">${linesHtml}</div>
+          ${t.Status === 'APPROVED' && t.Type === 'ISSUE_TO_VAN' ? `
+            <button class="btn btn-success btn-sm btn-block" style="margin-top:8px;" onclick="MobileApp.confirmReceipt('${PCT.esc(t.TF_No)}')">
+              ✅ ตรวจนับของจริงแล้ว — ยืนยันรับของขึ้นรถ
+            </button>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function openTransferModal(mode) {
+    const isIssue = mode === 'ISSUE';
+    const eligible = state.vanStock.filter(i => isIssue ? (i.availableToRequest > 0 && i.whOnHand > 0) : (i.onVan > 0));
+    $('modal-content').innerHTML = `
+      <h3 style="margin:0 0 6px;">${isIssue ? '📦 สร้างใบขอเบิกของขึ้นรถ' : '↩️ ส่งคืนอุปกรณ์เข้าคลังกลาง'}</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
+        ${isIssue ? 'ระบบล็อกจำนวนขอเบิกสูงสุดไม่เกินเพดานรถ (Max Cap − คงเหลือบนรถ)' : 'ระบุจำนวนอุปกรณ์ที่ต้องการส่งคืนจากรถเข้าคลังกลาง'}
+      </p>
+      <div style="max-height:50vh;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px;">
+        ${eligible.map(i => {
+          const maxAllow = isIssue ? Math.min(i.availableToRequest, i.whOnHand) : i.onVan;
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 4px;border-bottom:1px solid #F1F5F9;">
+              <div style="font-size:12px;"><strong>${PCT.esc(i.name)}</strong><br/><span style="color:var(--muted);">บนรถ: ${i.onVan} | สูงสุด: ${maxAllow} ${PCT.esc(i.unit)}</span></div>
+              <input type="number" class="tf-qty-inp" data-sku="${PCT.esc(i.sku)}" min="0" max="${maxAllow}" step="1" placeholder="0"
+                style="width:76px;padding:6px;border:1px solid #CBD5E1;border-radius:8px;text-align:right;" />
+            </div>`;
+        }).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;">สต็อกบนรถเต็มเพดานทุกรายการแล้ว</p>'}
+      </div>
+      <div class="field" style="margin-top:10px;"><label>หมายเหตุถึงคลัง</label><input id="tf-note" type="text" placeholder="ระบุหมายเหตุ (ถ้ามี)" /></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="MobileApp.submitTransfer('${mode}')">ส่งคำขอ</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  async function submitTransfer(mode) {
+    const items = [];
+    document.querySelectorAll('.tf-qty-inp').forEach(inp => {
+      const q = Number(inp.value || 0);
+      if (q > 0) items.push({ sku: inp.dataset.sku, qty: q });
+    });
+    if (!items.length) return PCT.toast('กรุณากรอกจำนวนอย่างน้อย 1 รายการ', 'error');
+    const action = mode === 'ISSUE' ? 'requestTransfer' : 'returnToWarehouse';
+    const res = await PCT.api(action, { plate: $('j-plate').value, items, note: $('tf-note').value.trim() });
+    if (!res.ok) return PCT.toast(res.error || 'ทำรายการไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`ส่งเอกสาร ${res.tfNo} เรียบร้อยแล้ว`, 'success');
+    loadVanTab();
+  }
+
+  async function confirmReceipt(tfNo) {
+    if (!confirm(`ยืนยันได้รับของตามใบเบิก ${tfNo} ขึ้นรถครบถ้วนแล้ว?`)) return;
+    const res = await PCT.api('confirmTransferReceipt', { tfNo });
+    if (!res.ok) return PCT.toast(res.error, 'error');
+    PCT.toast('รับของขึ้นรถและอัปเดตสต็อกเรียบร้อย!', 'success');
+    loadVanTab();
+  }
+
+  /* ============================================================
+   * TAB 3: MY JOBS HISTORY + ADMIN RANDOM EDIT CODE UNLOCK
+   * ============================================================ */
+  async function loadMyJobs() {
+    const res = await PCT.api('getMyJobs', { plate: $('j-plate').value });
+    state.myJobs = res.ok ? (res.jobs || []) : [];
+    const stMap = {
+      PENDING_REVIEW: ['badge-amber', 'รอหลังบ้านตรวจสลิป'],
+      APPROVED: ['badge-blue', 'ตรวจแล้ว'],
+      INVOICED: ['badge-green', 'ออกใบกำกับภาษีแล้ว'],
+      VOID: ['badge-red', 'ยกเลิก']
+    };
+    $('my-jobs-list').innerHTML = state.myJobs.map((j, idx) => {
+      const st = stMap[j.Review_Status] || ['badge-gray', j.Review_Status];
+      const canEdit = j.Review_Status === 'PENDING_REVIEW' || j.Review_Status === 'APPROVED';
+      return `
+        <div class="line-card">
+          <div class="line-head">
+            <div>
+              <strong>SO: ${PCT.esc(j.SO_Number)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(j.Job_ID)})</span><br/>
+              <span style="font-size:12px;">${PCT.esc(j.Customer_Name || 'ลูกค้าทั่วไป')} • ${PCT.esc(j.Service_Date)} • รถ ${PCT.esc(j.Plate_No)}</span>
+            </div>
+            <span class="badge ${st[0]}">${st[1]}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px;gap:8px;flex-wrap:wrap;">
+            <span>${(j.items || []).length} รายการ ${j.Linked_Doc_No ? `• เลขบิล <strong>${PCT.esc(j.Linked_Doc_No)}</strong>` : ''}</span>
+            <strong style="color:var(--primary);font-size:15px;">฿${PCT.fmtMoney(j.Grand_Total)}</strong>
+          </div>
+          ${canEdit ? `
+            <div style="margin-top:8px;text-align:right;">
+              <button class="btn btn-outline btn-sm" onclick="MobileApp.openEditJobModal(${idx})">🔑 แก้ไขเคส (ต้องใส่รหัสสุ่มจากหลังบ้าน)</button>
+            </div>` : ''}
+        </div>`;
+    }).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;">ยังไม่มีประวัติงานที่ส่ง</p>';
+  }
+
+  function openEditJobModal(idx) {
+    const j = state.myJobs[idx];
+    if (!j) return;
+    $('modal-content').innerHTML = `
+      <h3 style="margin:0 0 6px;">🔑 แก้ไขเคส SO: ${PCT.esc(j.SO_Number)}</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
+        แจ้งเลข <strong>${PCT.esc(j.Job_ID)} / ${PCT.esc(j.SO_Number)}</strong> ให้แอดมินหลังบ้านเพื่อขอรับ <strong>รหัสสุ่ม 6 หลักของเคสนี้</strong> (รหัสจะแสดงที่หน้าหลังบ้านเท่านั้น)
+      </p>
+      <div class="field">
+        <label style="color:var(--danger);">รหัสสุ่ม 6 หลักจากหลังบ้าน (บังคับ) *</label>
+        <input id="ed-code" type="text" inputmode="numeric" maxlength="6" placeholder="กรอกรหัส 6 หลัก เช่น 482910" style="font-size:18px;font-weight:700;letter-spacing:4px;text-align:center;" />
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>ชื่อลูกค้า</label><input id="ed-cname" value="${PCT.esc(j.Customer_Name || '')}" /></div>
+        <div class="field"><label>เบอร์โทร</label><input id="ed-cphone" value="${PCT.esc(j.Customer_Phone || '')}" /></div>
+      </div>
+      <div style="font-size:12px;font-weight:700;margin:8px 0 4px;">แก้ไขจำนวนอุปกรณ์ (ระบบจะปรับสต็อกรถให้อัตโนมัติ):</div>
+      <div style="max-height:180px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;">
+        ${(j.items || []).map((it, i) => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:5px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;">
+            <span>${PCT.esc(it.Item_Name)}</span>
+            <input type="number" class="ed-item-qty" data-itemid="${PCT.esc(it.Item_ID)}" min="0" step="0.5" value="${it.Qty}"
+              style="width:72px;padding:4px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" />
+          </div>`).join('') || '<span style="color:var(--muted);font-size:12px;">ไม่มีรายการอุปกรณ์</span>'}
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${Number(j.Discount_Amount || 0)}" /></div>
+        <div class="field"><label>หมายเหตุส่วนลด/การแก้ไข</label><input id="ed-dnote" value="${PCT.esc(j.Discount_Note || '')}" /></div>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:10px;">
+        <button class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="MobileApp.submitEditJob('${PCT.esc(j.Job_ID)}')">🔓 ยืนยันรหัส & บันทึกการแก้ไข</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  async function submitEditJob(jobId) {
+    const editCode = $('ed-code').value.trim();
+    if (!editCode) return PCT.toast('กรุณากรอกรหัสสุ่ม 6 หลักที่ได้รับจากหลังบ้าน', 'error');
+    const items = [];
+    document.querySelectorAll('.ed-item-qty').forEach(inp => {
+      const q = Number(inp.value || 0);
+      if (q > 0) items.push({ itemId: inp.dataset.itemid, qty: q });
+    });
+    const res = await PCT.api('verifyAndEditJob', {
+      jobId, editCode,
+      customerName: $('ed-cname').value.trim(),
+      customerPhone: $('ed-cphone').value.trim(),
+      items,
+      extraDiscount: Number($('ed-disc').value || 0),
+      discountNote: $('ed-dnote').value.trim()
+    });
+    if (!res.ok) return PCT.toast(res.error || 'รหัสแก้ไขไม่ถูกต้อง', 'error');
+    closeModal();
+    PCT.toast('แก้ไขเคสและปรับสต็อกรถเรียบร้อยแล้ว! (รหัสเดิมถูกยกเลิกอัตโนมัติ)', 'success');
+    await loadVanStock($('j-plate').value);
+    loadMyJobs();
+  }
+
+  function openApiConfigModal() {
+    const curr = PCT.getApiUrl();
+    $('modal-content').innerHTML = `
+      <h3 style="margin:0 0 8px;">🔗 เชื่อมต่อ Google Apps Script Web App</h3>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">
+        นำ URL ที่ได้จากการ Deploy ไฟล์ <code>Code.gs</code> (ลงท้ายด้วย <code>/exec</code>) มาวางที่นี่
+      </p>
+      <div class="field"><label>Apps Script Web App URL</label><input id="cfg-api-url" type="url" value="${PCT.esc(curr)}" placeholder="https://script.google.com/macros/s/.../exec" /></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="MobileApp.saveApiUrl()">บันทึกและรีโหลด</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  function saveApiUrl() { PCT.setApiUrl($('cfg-api-url').value.trim()); PCT.setSession(null); location.reload(); }
+  function closeModal() { $('modal-root').classList.add('hidden'); }
+
+  window.MobileApp = {
+    goStep, addItem, closeModal, saveApiUrl, submitTransfer, confirmReceipt, onPhotoSelected,
+    openEditJobModal, submitEditJob,
+    removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); },
+    updateQty(idx, val) { const q = Number(val); if (q > 0) state.selectedItems[idx].qty = q; renderSelectedItems(); },
+    clearSig(k) { state.sigs[k] && state.sigs[k].clear(); },
+    toggleCheck(id, val) { state.checklist[id] = val; },
+    toggleRisk(id, val) { state.riskWaiver[id] = val; },
+    pickSurvey(qid, opt) { state.survey[qid] = opt; renderSurvey(); }
+  };
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCT Back-Office — ระบบหลังบ้านคลังสินค้าและใบกำกับภาษี (FlowAccount Style)</title>
+  <link rel="stylesheet" href="./admin.css" />
+</head>
+<body>
+  <!-- ADMIN LOGIN -->
+  <section id="admin-login-view" class="login-page">
+    <div class="login-card">
+      <div style="text-align:center;margin-bottom:18px;">
+        <div style="display:inline-flex;width:54px;height:54px;border-radius:14px;background:linear-gradient(135deg,#0F4C81,#00A8E8);color:#fff;align-items:center;justify-content:center;font-weight:800;font-size:20px;">PCT</div>
+        <h2 style="margin:10px 0 4px;color:var(--primary);">ระบบหลังบ้าน PCT Back-Office</h2>
+        <p style="margin:0;color:var(--muted);font-size:13px;">จัดการคลังกลาง, สต็อกแยกรถ, ตรวจสลิป และออกใบกำกับภาษี/ใบเสร็จ</p>
+      </div>
+      <div class="field">
+        <label>รหัสผู้ดูแลระบบ (Admin ID)</label>
+        <input id="adm-uid" class="input" type="text" value="ADMIN01" />
+      </div>
+      <div class="field">
+        <label>รหัส PIN</label>
+        <input id="adm-pin" class="input" type="password" value="1234" />
+      </div>
+      <button id="btn-adm-login" class="btn btn-primary" style="width:100%;padding:11px;margin-top:4px;">เข้าสู่ระบบหลังบ้าน</button>
+      <div style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
+        <a href="./index.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">📱 ไปหน้าแอปมือถือช่าง</a>
+        <button id="btn-adm-api-login" class="btn btn-ghost btn-sm">🔗 ตั้งค่า Apps Script URL</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:10px 0 0;">
+        โหมดทดสอบ (Demo): <code>ADMIN01</code> / PIN <code>1234</code> — เปิดใช้งานจากคอมเครื่องไหนก็ได้ผ่านเบราว์เซอร์
+      </p>
+    </div>
+  </section>
+
+  <!-- MAIN ADMIN CONSOLE -->
+  <div id="admin-app" class="layout hidden">
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="sb-logo">📊 PCT Back-Office</div>
+        <div class="sb-sub">FlowAccount-Style Accounting & Stock</div>
+      </div>
+
+      <div class="sb-group">ภาพรวม</div>
+      <button class="sb-item active" data-page="dashboard">📈 ภาพรวม (Dashboard)</button>
+
+      <div class="sb-group">ขายและบัญชี (FlowAccount Style)</div>
+      <button class="sb-item" data-page="jobs">📥 งานหน้างาน & ตรวจสลิป</button>
+      <button class="sb-item" data-page="documents">🧾 ใบเสร็จ / ใบกำกับภาษี</button>
+
+      <div class="sb-group">คลังสินค้า & สต็อกแยกรถ</div>
+      <button class="sb-item" data-page="warehouse">🏭 คลังกลาง (Bangna)</button>
+      <button class="sb-item" data-page="vans">🚚 สต็อกรายรถ & เพดานเบิก</button>
+      <button class="sb-item" data-page="transfers">🔁 ใบเบิก / คืนของ (TF)</button>
+      <button class="sb-item" data-page="ledger">📑 Stock Card (เข้า-ออก)</button>
+      <button class="sb-item" data-page="audit">🔎 ตรวจนับสต็อกรถ (Audit)</button>
+
+      <div class="sb-group">ระบบและฐานข้อมูล</div>
+      <button class="sb-item" data-page="settings">⚙️ ตั้งค่า & Google Sheets</button>
+
+      <div class="sb-footer">
+        <div id="sb-user-name" style="font-weight:700;color:#fff;">-</div>
+        <div id="sb-mode-label" style="color:#94A3B8;margin:2px 0 10px;">-</div>
+        <div style="display:flex;gap:6px;">
+          <a href="./index.html" class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;">📱 แอปช่าง</a>
+          <button id="btn-adm-logout" class="btn btn-danger btn-sm">ออก</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title" id="page-heading">ภาพรวมระบบ (Dashboard)</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-accent btn-sm" onclick="AdminApp.openManualDocModal()">➕ สร้างใบกำกับภาษี/ใบเสร็จใหม่</button>
+          <button class="btn btn-ghost btn-sm" onclick="AdminApp.refreshCurrent()">🔄 รีเฟรชข้อมูล</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- PAGE 1: DASHBOARD -->
+        <section id="page-dashboard" class="adm-page">
+          <div class="kpi-grid" id="dash-kpis"></div>
+          <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:16px;">
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">งานหน้างานล่าสุด (รอตรวจสลิป / ออกบิล)</h3>
+                <button class="btn btn-ghost btn-sm" onclick="AdminApp.goPage('jobs')">ดูทั้งหมด →</button>
+              </div>
+              <div class="table-wrap" id="dash-recent-jobs"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">⚠️ แจ้งเตือนสต็อกคลังกลางใกล้หมด</h3>
+                <button class="btn btn-ghost btn-sm" onclick="AdminApp.goPage('warehouse')">เติมสต็อก →</button>
+              </div>
+              <div class="table-wrap" id="dash-low-stock"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PAGE 2: JOB INBOX -->
+        <section id="page-jobs" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">📥 งานหน้างานที่ช่างส่งเข้ามา (ตรวจสลิป / ส่วนลด / เอกสาร 5 ชุด)</h3>
+              <div class="toolbar" style="margin:0;">
+                <select id="filter-job-status" class="input">
+                  <option value="">ทุกสถานะ</option>
+                  <option value="PENDING_REVIEW" selected>รอตรวจสอบ (PENDING_REVIEW)</option>
+                  <option value="APPROVED">อนุมัติแล้ว (APPROVED)</option>
+                  <option value="INVOICED">ออกใบกำกับภาษีแล้ว (INVOICED)</option>
+                  <option value="VOID">ยกเลิก (VOID)</option>
+                </select>
+                <select id="filter-job-plate" class="input"><option value="">รถทุกคัน</option></select>
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.loadJobs()">ค้นหา</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="jobs-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 3: DOCUMENTS (TAX INVOICE / RECEIPT) -->
+        <section id="page-documents" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🧾 ทะเบียนใบกำกับภาษี / ใบเสร็จรับเงิน (รันเลขอัตโนมัติ)</h3>
+              <button class="btn btn-primary btn-sm" onclick="AdminApp.openManualDocModal()">➕ สร้างเอกสารขายใหม่</button>
+            </div>
+            <div class="table-wrap" id="docs-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 4: MAIN WAREHOUSE -->
+        <section id="page-warehouse" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🏭 สต็อกคลังสินค้ากลาง (WH-BANGNA)</h3>
+              <div class="toolbar" style="margin:0;">
+                <input id="wh-search" class="input" type="search" placeholder="ค้นหา SKU / ชื่ออุปกรณ์..." />
+                <button class="btn btn-success btn-sm" onclick="AdminApp.openStockInModal()">➕ รับสินค้าเข้าคลัง (Stock-In PO)</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="wh-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 5: VEHICLE STOCK & PAR-LEVEL CAP -->
+        <section id="page-vans" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🚚 สต็อกรายทะเบียนรถ & ตั้งค่าเพดานเบิกสูงสุด (Max Cap)</h3>
+              <div class="toolbar" style="margin:0;">
+                <select id="van-matrix-plate" class="input"></select>
+                <input id="van-matrix-search" class="input" type="search" placeholder="ค้นหาสินค้า..." />
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดานรถคันนี้</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="vans-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 6: TRANSFERS (TF) -->
+        <section id="page-transfers" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🔁 ใบเบิกของขึ้นรถ / คืนคลังกลาง (Stock Transfer TF)</h3>
+              <select id="tf-filter-plate" class="input"><option value="">รถทุกคัน</option></select>
+            </div>
+            <div class="table-wrap" id="tf-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 7: STOCK LEDGER (STOCK CARD) -->
+        <section id="page-ledger" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">📑 Stock Card — ประวัติเคลื่อนไหวสต็อกทั้งหมด (Append-Only)</h3>
+              <div class="toolbar" style="margin:0;">
+                <select id="led-loc" class="input"></select>
+                <input id="led-sku" class="input" placeholder="กรอง SKU เช่น SKU-VAF25" />
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.loadLedger()">กรอง</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.exportLedgerCsv()">⬇️ Export CSV</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="ledger-table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 8: STOCK AUDIT -->
+        <section id="page-audit" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <h3 class="card-title">🔎 ตรวจนับสต็อกจริงบนรถ (Cycle Count & Variance Report)</h3>
+              <div class="toolbar" style="margin:0;">
+                <select id="audit-plate" class="input"></select>
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.loadAuditForm()">โหลดรายการรถคันนี้</button>
+              </div>
+            </div>
+            <div id="audit-form-wrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">ประวัติผลการตรวจนับสต็อกรถย้อนหลัง</h3></div>
+            <div class="table-wrap" id="audit-history-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 9: SETTINGS & GOOGLE SHEETS -->
+        <section id="page-settings" class="adm-page hidden">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+            <div class="card">
+              <div class="card-head"><h3 class="card-title">🏢 ข้อมูลหัวกระดาษใบกำกับภาษี (Company Profile)</h3></div>
+              <div id="settings-company-form"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3 class="card-title">🔗 เชื่อมต่อ Google Sheets & Apps Script</h3></div>
+              <div class="field">
+                <label>Google Apps Script Web App URL (/exec)</label>
+                <input id="set-api-url" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="AdminApp.saveApiUrl()">บันทึก URL และรีโหลด</button>
+              <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+              <div style="font-weight:700;font-size:13px;margin-bottom:8px;">เปิดดูไฟล์ Google Sheets ทั้ง 3 ไฟล์โดยตรง:</div>
+              <div id="sheet-links-box" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:16px;">
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">👥 ผู้ใช้งาน & รหัส PIN (2 สิทธิ์: ADMIN / TECHNICIAN)</h3>
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.openUserModal()">➕ เพิ่ม/แก้ผู้ใช้</button>
+              </div>
+              <div class="table-wrap" id="settings-users-wrap"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3 class="card-title">🚚 ทะเบียนรถในระบบ</h3>
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.openAddVehicleModal()">➕ เพิ่มรถใหม่</button>
+              </div>
+              <div class="table-wrap" id="settings-vehicles-wrap"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL -->
+  <div id="adm-modal" class="modal-backdrop hidden">
+    <div class="modal-box" id="adm-modal-body"></div>
+  </div>
+
+  <!-- A4 PRINT OVERLAY (ต้นฉบับ + สำเนา) -->
+  <div id="print-overlay" class="hidden">
+    <div class="print-toolbar">
+      <div><strong>ตัวอย่างก่อนพิมพ์ A4 (ชุด 2 หน้า: ต้นฉบับ + สำเนา)</strong></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-primary" onclick="window.print()">🖨️ สั่งพิมพ์ / บันทึกเป็น PDF</button>
+        <button class="btn btn-ghost" onclick="AdminApp.closePrint()">✕ ปิดหน้าต่าง</button>
+      </div>
+    </div>
+    <div id="print-pages"></div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./catalog-seed.js"></script>
+  <script src="./shared.js"></script>
+  <script src="./admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0F4C81" />
+  <title>PCT Tech v4 — แอปทีมช่างหน้างาน Paperless</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./assets/icon-192.png" type="image/png" />
+  <link rel="stylesheet" href="./mobile.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-title">PCT Tech v4</div>
+      <div class="topbar-sub" id="topbar-user">Paperless & Vehicle Stock</div>
+    </div>
+    <div class="topbar-actions">
+      <a href="./download.html" class="mode-pill" style="text-decoration:none;background:rgba(255,255,255,.22);">📲 APK</a>
+      <span id="mode-pill" class="mode-pill demo">DEMO</span>
+      <select id="lang-select" class="lang-select" aria-label="Language">
+        <option value="th">ไทย</option>
+        <option value="en">EN</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- LOGIN VIEW -->
+  <section id="login-view" class="login-wrap">
+    <div class="card">
+      <div class="login-logo">PCT</div>
+      <h2 style="text-align:center;margin:0 0 4px;">เข้าสู่ระบบทีมช่าง v4</h2>
+      <p style="text-align:center;color:var(--muted);font-size:13px;margin:0 0 18px;">
+        ล็อกอินด้วยรหัสพนักงานและ PIN ที่ผูกกับทะเบียนรถ
+      </p>
+      <div class="field">
+        <label>รหัสพนักงาน (Employee ID)</label>
+        <input id="login-uid" type="text" placeholder="เช่น TECH01 หรือ ADMIN01" value="TECH01" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label>รหัส PIN</label>
+        <input id="login-pin" type="password" inputmode="numeric" placeholder="รหัส PIN 4 หลัก" value="1111" autocomplete="current-password" />
+      </div>
+      <button id="btn-login" class="btn btn-primary btn-block" style="margin-top:6px;">เข้าสู่ระบบ</button>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <a href="./download.html" class="btn btn-outline btn-sm" style="text-decoration:none;">📲 ดาวน์โหลด APK / ติดตั้งแอป</a>
+        <a href="./admin.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">🖥️ หลังบ้าน (Admin)</a>
+        <button id="btn-config-api-login" class="btn btn-ghost btn-sm">⚙️ ลิงก์ Google Script</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.5;">
+        <strong>โหมดทดสอบ (Demo):</strong> <code>TECH01</code> / PIN <code>1111</code> หรือ <code>ADMIN01</code> / PIN <code>1234</code>
+      </p>
+    </div>
+  </section>
+
+  <!-- MAIN APP VIEW -->
+  <main id="app-view" class="container hidden">
+    <!-- TAB 1: NEW JOB / PAPERLESS 6-STEP FLOW -->
+    <section id="tab-job" class="tab-panel">
+      <div class="stepper" id="job-stepper">
+        <button class="step-pill active" data-step="1">1. ข้อมูลงาน</button>
+        <button class="step-pill" data-step="2">2. อุปกรณ์/ราคา</button>
+        <button class="step-pill" data-step="3">3. หน้าลูกค้า+Risk</button>
+        <button class="step-pill" data-step="4">4. ประเมิน+LINE</button>
+        <button class="step-pill" data-step="5">5. Checklist ช่าง</button>
+        <button class="step-pill" data-step="6">6. รูป & ปิดงาน</button>
+      </div>
+
+      <!-- STEP 1: JOB INFO -->
+      <div id="job-step-1" class="job-step">
+        <div class="card">
+          <div class="card-title">
+            <span>ข้อมูลใบงานหน้างาน</span>
+            <span class="badge badge-blue" id="job-plate-badge">-</span>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>เลขคำสั่งบริการ (SO / Order Number) *</label>
+              <input id="j-so" type="text" placeholder="เช่น SO20261210001" />
+            </div>
+            <div class="field">
+              <label>วันที่ให้บริการ</label>
+              <input id="j-date" type="date" />
+            </div>
+            <div class="field">
+              <label>ทะเบียนรถ (ตัดสต็อกคันนี้) *</label>
+              <select id="j-plate"></select>
+            </div>
+            <div class="field">
+              <label>ประเภทสินค้า / งานหลัก</label>
+              <select id="j-category">
+                <option value="air">เครื่องปรับอากาศ (Air Conditioner)</option>
+                <option value="washer">เครื่องซักผ้า (Washing Machine)</option>
+                <option value="fridge">ตู้เย็น (Refrigerator)</option>
+                <option value="tv">ทีวี (TV)</option>
+                <option value="oow">งานซ่อมนอกประกัน (OOW)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ชื่อ-นามสกุล ลูกค้า *</label>
+              <input id="j-cust-name" type="text" placeholder="ชื่อ-นามสกุล ลูกค้า" />
+            </div>
+            <div class="field">
+              <label>เบอร์โทรลูกค้า</label>
+              <input id="j-cust-phone" type="tel" placeholder="08x-xxx-xxxx" />
+            </div>
+          </div>
+
+          <label class="check-item" style="border:none;padding-top:4px;">
+            <input type="checkbox" id="j-need-tax" />
+            <span><strong>ลูกค้าต้องการใบกำกับภาษีเต็มรูป</strong> (กรอกข้อมูลส่งให้หลังบ้านออกบิล)</span>
+          </label>
+          <div id="j-tax-box" class="hidden" style="background:#F8FAFC;padding:12px;border-radius:10px;margin-top:6px;">
+            <div class="form-grid">
+              <div class="field">
+                <label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label>
+                <input id="j-cust-taxid" type="text" maxlength="13" placeholder="01055xxxxxxxx" />
+              </div>
+              <div class="field">
+                <label>สาขา</label>
+                <input id="j-cust-branch" type="text" value="สำนักงานใหญ่" />
+              </div>
+            </div>
+            <div class="field">
+              <label>ที่อยู่สำหรับออกใบกำกับภาษี</label>
+              <textarea id="j-cust-addr" rows="2" placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์"></textarea>
+            </div>
+          </div>
+          <div class="btn-row" style="margin-top:12px;justify-content:flex-end;">
+            <button class="btn btn-primary" onclick="MobileApp.goStep(2)">ถัดไป: เลือกอุปกรณ์ →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 2: TECHNICIAN INPUT MODE (INTERNAL VIEW) -->
+      <div id="job-step-2" class="job-step hidden">
+        <div class="card" style="border-left:4px solid var(--warning);">
+          <div class="card-title">
+            <span>🔧 โหมดช่างทำงาน (ซ่อนจากลูกค้า)</span>
+            <span class="badge badge-amber">ราคาต่อหน่วยล็อกตามชีทกลาง</span>
+          </div>
+
+          <details style="margin-bottom:12px;background:#F8FAFC;padding:10px;border-radius:10px;">
+            <summary style="font-size:13px;font-weight:700;cursor:pointer;color:var(--primary);">
+              📦 ดูอุปกรณ์ฟรีในแพ็กเกจมาตรฐาน (อ้างอิงหน้างาน)
+            </summary>
+            <div id="package-ref-list" style="margin-top:8px;font-size:12px;line-height:1.6;"></div>
+          </details>
+
+          <div class="cat-tabs" id="picker-cat-tabs">
+            <button class="cat-tab active" data-cat="air">แอร์ (Air)</button>
+            <button class="cat-tab" data-cat="washer">เครื่องซักผ้า (WM)</button>
+            <button class="cat-tab" data-cat="oow">นอกประกัน (OOW)</button>
+          </div>
+          <div class="field">
+            <input id="catalog-search" type="search" placeholder="🔍 ค้นหาอุปกรณ์ (ไทย / EN / 中文)..." />
+          </div>
+          <div id="catalog-list" class="catalog-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>รายการอุปกรณ์ที่เลือกใช้</span>
+            <span class="badge badge-blue" id="selected-count">0 รายการ</span>
+          </div>
+          <div id="selected-items-box">
+            <p style="color:var(--muted);font-size:13px;text-align:center;margin:12px 0;">ยังไม่ได้เลือกอุปกรณ์ (แตะรายการด้านบนเพื่อเพิ่ม)</p>
+          </div>
+
+          <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px;margin-top:12px;">
+            <div style="font-size:13px;font-weight:700;color:#92400E;margin-bottom:8px;">
+              🔒 ส่วนลดที่คุยกับหลังบ้านแล้ว (ลูกค้าจะไม่เห็นช่องกรอก/หมายเหตุนี้)
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>จำนวนส่วนลดท้ายบิล (บาท)</label>
+                <input id="j-discount" type="number" min="0" step="1" value="0" />
+              </div>
+              <div class="field">
+                <label>หมายเหตุ/ผู้อนุมัติส่วนลด (ส่งแอดมิน)</label>
+                <input id="j-discount-note" type="text" placeholder="เช่น แอดมินอนุมัติลดให้ลูกค้า..." />
+              </div>
+            </div>
+          </div>
+
+          <div class="totals-box" id="tech-totals-preview"></div>
+
+          <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
+            <button class="btn btn-ghost" onclick="MobileApp.goStep(1)">← ย้อนกลับ</button>
+            <button class="btn btn-primary" onclick="MobileApp.goStep(3)">👁️ เปิดหน้าแสดงให้ลูกค้าดู →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: CUSTOMER PRESENTATION MODE + FULL RISK WAIVER -->
+      <div id="job-step-3" class="job-step hidden">
+        <div class="customer-sheet">
+          <div class="customer-header">
+            <div style="font-size:15px;font-weight:800;color:var(--primary);" id="cust-company-name"></div>
+            <div style="font-size:13px;font-weight:600;margin-top:2px;">ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ</div>
+            <div style="font-size:11px;color:var(--muted);">Customer Service & Extra Equipment Summary</div>
+          </div>
+          <div id="cust-meta-info" style="font-size:13px;line-height:1.6;margin-bottom:10px;"></div>
+          <table class="customer-table">
+            <thead>
+              <tr>
+                <th>รายการ</th>
+                <th class="num">จำนวน</th>
+                <th class="num">ราคา/หน่วย</th>
+                <th class="num">รวม (฿)</th>
+              </tr>
+            </thead>
+            <tbody id="cust-items-tbody"></tbody>
+          </table>
+          <div class="totals-box" id="cust-totals-box"></div>
+
+          <div style="text-align:center;margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:12px;">
+            <div style="font-weight:700;font-size:14px;color:var(--primary);">สแกน QR ชำระเงินเข้าบัญชีบริษัท</div>
+            <img src="./assets/qr-payment.jpg" alt="Payment QR" class="qr-img" />
+            <div style="font-size:13px;font-weight:700;" id="cust-bank-text"></div>
+            <button class="btn btn-ghost btn-sm" id="btn-copy-bank" style="margin-top:6px;">📋 คัดลอกเลขบัญชี</button>
+          </div>
+
+          <div style="margin-top:14px;">
+            <div class="field">
+              <label style="display:flex;justify-content:space-between;">
+                <span>✍️ ลายเซ็นลูกค้า (รับทราบรายการและยอดชำระ)</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.clearSig('cust')">ล้างลายเซ็น</button>
+              </label>
+              <div class="sig-wrap"><canvas id="sig-cust" class="sig-canvas"></canvas></div>
+            </div>
+            <div class="field">
+              <label style="display:flex;justify-content:space-between;">
+                <span>✍️ ลายเซ็นช่างผู้ติดตั้ง</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.clearSig('tech')">ล้างลายเซ็น</button>
+              </label>
+              <div class="sig-wrap"><canvas id="sig-tech" class="sig-canvas"></canvas></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FULL INSTALLATION RISK WAIVER (AC / WASHER / FRIDGE / TV — FULL NAME ONLY, NO ID CARD) -->
+        <div class="card" style="margin-top:14px;border-left:4px solid var(--danger);">
+          <div class="card-title">
+            <span>⚠️ หนังสือสละสิทธิ์ความรับผิดชอบ (Risk Waiver)</span>
+            <label style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;color:var(--danger);">
+              <input type="checkbox" id="rw-enabled" /> เปิดใช้ (กรณีมีความเสี่ยง)
+            </label>
+          </div>
+          <div id="rw-body" class="hidden">
+            <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:12px;font-size:12.5px;line-height:1.65;margin-bottom:10px;">
+              <strong>คำชี้แจงหนังสือสละสิทธิ์ความรับผิดชอบในการติดตั้งสินค้า (<span id="rw-product-label">เครื่องปรับอากาศ</span>):</strong><br/>
+              หนังสือฉบับนี้จัดทำขึ้นเพื่อยืนยันอย่างเป็นทางการว่า ผู้รับบริการ (ลูกค้า) ได้รับทราบและเข้าใจถึงความเสี่ยงที่อาจเกิดขึ้นจากการติดตั้งสินค้าตามสภาพโครงสร้างพื้นฐานเดิมของสถานที่แล้ว แม้จะได้รับแจ้งถึงความเสี่ยงเหล่านี้ ผู้รับบริการยังคงตัดสินใจดำเนินการติดตั้งต่อไปโดยยอมรับความเสี่ยงด้วยตนเอง และตกลงว่าทั้งทีมติดตั้งและผู้ให้บริการจะไม่ต้องรับผิดชอบต่อความเสียหายหรือปัญหาใดๆ ที่เกิดจากความเสี่ยงที่ระบุไว้ด้านล่าง
+            </div>
+            <div id="rw-items"></div>
+            <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:10px;font-size:12px;line-height:1.6;margin:10px 0;">
+              <strong>ข้อจำกัดความรับผิด:</strong> ความรับผิดของผู้ให้บริการจำกัดเฉพาะความเสียหายโดยตรงจากการติดตั้งมาตรฐานเท่านั้น ไม่ครอบคลุมถึงความเสียหายที่เกิดจากสภาพโครงสร้างเดิม การดัดแปลงเนื่องจากข้อจำกัดสถานที่ หรือการสูญเสียทางอ้อมใดๆ
+            </div>
+            <div class="field">
+              <label>ชื่อ-นามสกุล ลูกค้า (ผู้รับบริการที่ยอมรับความเสี่ยง) *</label>
+              <input id="rw-cust-name" type="text" placeholder="ระบุชื่อ-นามสกุลเต็มของลูกค้า" />
+            </div>
+            <div class="field">
+              <label style="display:flex;justify-content:space-between;">
+                <span>✍️ ลายมือชื่อลูกค้ายอมรับความเสี่ยง</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.clearSig('waiver')">ล้างลายเซ็น</button>
+              </label>
+              <div class="sig-wrap"><canvas id="sig-waiver" class="sig-canvas"></canvas></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
+          <button class="btn btn-ghost" onclick="MobileApp.goStep(2)">← กลับโหมดช่าง</button>
+          <button class="btn btn-outline" id="btn-export-png">🖼️ บันทึกภาพส่งลูกค้า</button>
+          <button class="btn btn-primary" onclick="MobileApp.goStep(4)">ถัดไป: แบบสำรวจลูกค้า →</button>
+        </div>
+      </div>
+
+      <!-- STEP 4: CUSTOMER SATISFACTION SURVEY (MANDATORY SIGN OR ONLINE QR) + POST-SURVEY LINE OA -->
+      <div id="job-step-4" class="job-step hidden">
+        <div class="card" id="survey-main-card">
+          <div class="card-title">
+            <span>⭐ แบบสำรวจความพึงพอใจลูกค้า</span>
+            <span class="badge badge-blue" id="survey-cat-badge">เครื่องปรับอากาศ</span>
+          </div>
+          <div class="cat-tabs" id="survey-mode-tabs">
+            <button type="button" class="cat-tab active" data-smode="device">📱 ประเมินบนหน้าจอนี้ (บังคับเซ็น)</button>
+            <button type="button" class="cat-tab" data-smode="online">🔗 ลูกค้าสแกนประเมินเอง (ออนไลน์)</button>
+          </div>
+
+          <!-- Mode A: On-device survey (Signature MANDATORY!) -->
+          <div id="survey-device-box">
+            <div id="survey-container"></div>
+            <div class="field" style="margin-top:12px;">
+              <label style="display:flex;justify-content:space-between;color:var(--danger);">
+                <span>✍️ ลายเซ็นลูกค้า (บังคับต้องเซ็นจึงจะไปหน้าต่อไปได้) *</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.clearSig('survey')">ล้างลายเซ็น</button>
+              </label>
+              <div class="sig-wrap" style="border-color:var(--primary);"><canvas id="sig-survey" class="sig-canvas"></canvas></div>
+            </div>
+            <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
+              <button class="btn btn-ghost" onclick="MobileApp.goStep(3)">← ย้อนกลับ</button>
+              <button class="btn btn-success" id="btn-confirm-survey">✅ ยืนยันแบบสำรวจ → หน้า LINE OA</button>
+            </div>
+          </div>
+
+          <!-- Mode B: Online Private Survey QR (Customer scans on own phone!) -->
+          <div id="survey-online-box" class="hidden" style="text-align:center;padding:8px 0;">
+            <p style="font-size:13px;color:#334155;margin:0 0 8px;">
+              ให้ลูกค้าสแกน QR Code ด้านล่างด้วยมือถือของลูกค้า เพื่อประเมินความพึงพอใจและเซ็นชื่อแบบส่วนตัว (ช่างไม่เห็นคะแนน)
+            </p>
+            <div id="online-survey-qr" style="display:inline-block;padding:12px;background:#fff;border:2px solid var(--primary);border-radius:14px;"></div>
+            <div style="font-size:11px;color:var(--muted);margin-top:8px;word-break:break-all;" id="online-survey-url-text"></div>
+            <div class="btn-row" style="justify-content:center;margin-top:10px;">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-copy-survey-link">📋 คัดลอกลิงก์ประเมินออนไลน์</button>
+            </div>
+            <div class="btn-row" style="margin-top:16px;justify-content:space-between;">
+              <button class="btn btn-ghost" onclick="MobileApp.goStep(3)">← ย้อนกลับ</button>
+              <button class="btn btn-primary" id="btn-online-survey-done">ลูกค้าสแกนแล้ว → หน้า LINE OA →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- POST-SURVEY LINE OA + COPY ORDER NUMBER SCREEN -->
+        <div class="card hidden" id="line-oa-post-card" style="text-align:center;border:2px solid #06C755;">
+          <div style="font-size:18px;font-weight:800;color:#06C755;margin-bottom:4px;">🎉 ขอบคุณที่ใช้บริการครับ!</div>
+          <p style="font-size:13px;color:#334155;margin:0 0 12px;">
+            แอดไลน์ <strong>LINE OA ศูนย์บริการ</strong> เพื่อรับบริการหลังการขาย ขอใบกำกับภาษี หรือแจ้งปัญหา พร้อมคัดลอกเลข Order ส่งแจ้งแอดมินได้เลยครับ
+          </p>
+          <img src="./assets/qr-line-oa.png" alt="LINE OA QR" class="qr-img" />
+          <div style="font-size:14px;font-weight:700;margin-bottom:8px;">LINE ID: <span style="color:#06C755;">@703mukgs</span></div>
+
+          <div style="background:#F0FDF4;border:1.5px dashed #06C755;border-radius:12px;padding:12px;margin:10px 0;">
+            <div style="font-size:11px;color:var(--muted);">เลข Order / เลขคำสั่งบริการของลูกค้า</div>
+            <div style="font-size:20px;font-weight:800;color:var(--primary);letter-spacing:.5px;" id="line-oa-so-display">-</div>
+            <div class="btn-row" style="justify-content:center;margin-top:8px;">
+              <button type="button" class="btn btn-success btn-sm" id="btn-copy-so-order">📋 คัดลอกเลข Order แจ้งใน LINE</button>
+              <a href="https://lin.ee/PiNJCZ6" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;border-color:#06C755;color:#059669;">💬 เปิด LINE OA ทักข้อความ</a>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:16px;justify-content:space-between;">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-back-to-survey">← กลับหน้าประเมิน</button>
+            <button type="button" class="btn btn-primary" onclick="MobileApp.goStep(5)">🔧 ถัดไป (เฉพาะช่าง): Checklist →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 5: TECHNICIAN-ONLY SO COMPLETE CHECKLIST (SEPARATED!) -->
+      <div id="job-step-5" class="job-step hidden">
+        <div class="card" style="border-left:4px solid var(--primary);">
+          <div class="card-title">
+            <span>🔧 เฉพาะช่าง: Checklist หลังการติดตั้ง (SO Complete)</span>
+            <button class="btn btn-ghost btn-sm" id="btn-tick-all-check">ติ๊กผ่านทั้งหมด</button>
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+            หน้านี้แยกไว้สำหรับทีมช่างตรวจสอบความเรียบร้อยก่อนส่งมอบและปิดงาน (ลูกค้าไม่ต้องทำส่วนนี้)
+          </p>
+          <div id="checklist-container"></div>
+          <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
+            <button class="btn btn-ghost" onclick="MobileApp.goStep(4)">← ย้อนกลับ</button>
+            <button class="btn btn-primary" onclick="MobileApp.goStep(6)">ถัดไป: ถ่ายรูป & ปิดงาน →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 6: PHOTOS & FINAL SUBMIT -->
+      <div id="job-step-6" class="job-step hidden">
+        <div class="card">
+          <div class="card-title">
+            <span>📸 รูปหลักฐานปิดงาน & สลิปโอนเงิน</span>
+            <span class="badge badge-green">ย่อรูป & เก็บ Google Drive อัตโนมัติ</span>
+          </div>
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div class="field">
+              <label>วิธีชำระเงินของลูกค้า</label>
+              <select id="j-pay-method">
+                <option value="TRANSFER">โอนเงินเข้าบัญชีบริษัท (QR/โอน)</option>
+                <option value="CASH">เงินสด (ต้องส่งยอดหลังบ้าน)</option>
+                <option value="NONE">ไม่มีค่าใช้จ่ายส่วนเกิน (0 บาท)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ยอดชำระสุทธิ (รวม VAT 7%)</label>
+              <input id="j-final-total-readonly" type="text" readonly />
+            </div>
+          </div>
+          <div id="photo-slots-grid" class="photo-grid"></div>
+        </div>
+
+        <div class="card" style="background:#EFF6FF;border-color:#93C5FD;">
+          <div style="font-size:13px;line-height:1.6;">
+            <strong>ยืนยันก่อนส่งปิดงาน:</strong><br/>
+            • ระบบจะบันทึกใบงานเข้า Google Sheet สถานะ <strong>รอหลังบ้านตรวจสอบ</strong> และสร้างรหัสสุ่มล็อกการแก้ไขไว้ที่หลังบ้าน<br/>
+            • ระบบจะ<strong>ตัดสต็อกบนรถทะเบียน <span id="submit-plate-label"></span> อัตโนมัติ</strong>ตามอุปกรณ์ที่เลือก
+          </div>
+          <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
+            <button class="btn btn-ghost" onclick="MobileApp.goStep(5)">← ย้อนกลับ</button>
+            <button id="btn-submit-job" class="btn btn-success" style="flex:1;">✅ บันทึกปิดงาน & ตัดสต็อกรถ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MY VAN STOCK & TRANSFERS -->
+    <section id="tab-stock" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>🚚 สต็อกรถทะเบียน <span id="van-title-plate">-</span></span>
+          <button class="btn btn-ghost btn-sm" id="btn-refresh-van">🔄 รีเฟรช</button>
+        </div>
+        <div class="btn-row" style="margin-bottom:12px;">
+          <button class="btn btn-primary btn-sm" id="btn-open-request-tf">➕ ขอเบิกของขึ้นรถ (ไม่เกินเพดาน)</button>
+          <button class="btn btn-outline btn-sm" id="btn-open-return-tf">↩️ ส่งคืนของเข้าคลัง</button>
+        </div>
+        <div class="field">
+          <input id="van-search" type="search" placeholder="ค้นหาอุปกรณ์บนรถ..." />
+        </div>
+        <div id="van-stock-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>📋 ใบเบิก / คืนของรถคันนี้</span></div>
+        <div id="van-transfers-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MY SUBMITTED JOBS (WITH ADMIN EDIT CODE LOCK) -->
+    <section id="tab-history" class="tab-panel hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>🗂️ ประวัติใบงานที่ส่งแล้ว</span>
+          <button class="btn btn-ghost btn-sm" id="btn-refresh-jobs">🔄 รีเฟรช</button>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+          หากต้องการแก้ไขเคสที่ส่งแล้ว ให้กดปุ่ม <strong>"🔑 แก้ไขเคส"</strong> แล้วแจ้งหลังบ้านเพื่อขอรหัสสุ่ม 6 หลักเฉพาะเคสนั้นๆ
+        </p>
+        <div id="my-jobs-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SERVICE CENTER & SETTINGS -->
+    <section id="tab-service" class="tab-panel hidden">
+      <div class="card" style="text-align:center;">
+        <div class="card-title"><span>📲 ติดตั้งแอป (APK / Browser PWA)</span></div>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">ดาวน์โหลดไฟล์ APK สำหรับ Android หรือเปิดหน้าติดตั้งลงหน้าจอมือถือ</p>
+        <a href="./download.html" class="btn btn-primary btn-block" style="text-decoration:none;">⬇️ ไปหน้าดาวน์โหลด APK & คู่มือติดตั้ง</a>
+      </div>
+      <div class="card" style="text-align:center;">
+        <div class="card-title"><span>💳 QR ชำระเงินบริษัท</span></div>
+        <img src="./assets/qr-payment.jpg" alt="Payment QR" class="qr-img" />
+        <div style="font-weight:700;" id="svc-bank-info"></div>
+      </div>
+      <div class="card" style="text-align:center;">
+        <div class="card-title"><span>💬 LINE OA ศูนย์บริการ</span></div>
+        <img src="./assets/qr-line-oa.png" alt="LINE OA" class="qr-img" />
+        <div style="font-size:13px;">LINE ID: <strong>@703mukgs</strong></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>⚙️ การเชื่อมต่อ & บัญชีผู้ใช้</span></div>
+        <div id="svc-user-info" style="font-size:13px;margin-bottom:12px;line-height:1.6;"></div>
+        <div class="btn-row">
+          <button class="btn btn-outline btn-sm" id="btn-config-api">🔗 ตั้งค่า Google Apps Script URL</button>
+          <a href="./admin.html" class="btn btn-primary btn-sm" style="text-decoration:none;">🖥️ ไปหน้าหลังบ้าน (Admin)</a>
+          <button class="btn btn-danger btn-sm" id="btn-logout">ออกจากระบบ</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM NAV -->
+  <nav id="bottom-nav" class="bottom-nav hidden">
+    <button class="nav-btn active" data-tab="job"><span class="ico">📝</span><span>งานหน้างาน</span></button>
+    <button class="nav-btn" data-tab="stock"><span class="ico">🚚</span><span>สต็อกรถ</span></button>
+    <button class="nav-btn" data-tab="history"><span class="ico">🗂️</span><span>ประวัติงาน</span></button>
+    <button class="nav-btn" data-tab="service"><span class="ico">⚙️</span><span>ศูนย์บริการ</span></button>
+  </nav>
+
+  <!-- GENERIC MODAL -->
+  <div id="modal-root" class="modal-backdrop hidden">
+    <div class="modal-box" id="modal-content"></div>
+  </div>
+
+  <script src="./vendor/qrcode.js"></script>
+  <script src="./config.js"></script>
+  <script src="./catalog-seed.js"></script>
+  <script src="./shared.js"></script>
+  <script src="./mobile.js"></script>
+</body>
+</html>
