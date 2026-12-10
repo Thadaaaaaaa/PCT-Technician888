@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v1.0.2-live';
+const CACHE_NAME = 'pct-v1.0.3-live';
 const CORE_ASSETS = [
   './',
   './index.html',

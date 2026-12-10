@@ -431,6 +431,9 @@
     $('job-plate-badge').textContent = 'รถ ' + sel.value;
 
     $('cust-company-name').textContent = res.company.nameTh;
+    if ($('cust-company-sub')) {
+      $('cust-company-sub').textContent = `ทะเบียนนิติบุคคล ${res.company.taxId} • ${res.company.address}`;
+    }
     const bankBlockHtml = `
       <div style="font-size:13px;font-weight:700;color:#334155;">${PCT.esc(res.company.bankName)}</div>
       <div style="font-size:18px;font-weight:900;color:var(--primary);letter-spacing:.5px;margin:2px 0;">เลขบัญชี: ${PCT.esc(res.company.bankAccountNo)}</div>
@@ -824,78 +827,193 @@
     }
   }
 
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
   function buildCustomerStatementDataUrl() {
     const calc = computeTotals();
+    const comp = state.boot.company;
+    const rowH = 42;
+    const tableH = 46 + Math.max(1, calc.lines.length) * rowH;
+    const totalH = Math.max(1060, 740 + tableH);
+
     const c = document.createElement('canvas');
-    c.width = 900; c.height = Math.max(820, 620 + calc.lines.length * 36);
+    c.width = 960; c.height = totalH;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, c.width, c.height);
-    ctx.fillStyle = '#0F4C81'; ctx.fillRect(0, 0, c.width, 90);
-    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 26px sans-serif';
-    ctx.fillText(state.boot.company.nameTh, 32, 42);
-    ctx.font = '18px sans-serif';
-    ctx.fillText('ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ (Service Charge Summary)', 32, 72);
-    ctx.fillStyle = '#0F172A'; ctx.font = '18px sans-serif';
-    let y = 130;
-    ctx.fillText(`SO: ${$('j-so').value}   |   วันที่: ${PCT.formatDateDMY($('j-date').value)}`, 32, y); y += 28;
-    ctx.fillText(`ลูกค้า: ${$('j-cust-name').value || '-'}   ${$('j-cust-phone').value || ''}`, 32, y); y += 28;
-    ctx.fillText(`ช่างผู้ดูแล: ${state.boot.user.fullName} (รถ ${$('j-plate').value})`, 32, y); y += 34;
-    ctx.strokeStyle = '#CBD5E1'; ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 28;
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText('รายการ', 32, y); ctx.fillText('จำนวน', 560, y); ctx.fillText('รวม (฿)', 740, y); y += 14;
-    ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 26;
-    ctx.font = '16px sans-serif';
-    calc.lines.forEach(l => {
-      ctx.fillText(itemName(l.c).slice(0, 46), 32, y);
-      ctx.fillText(`${l.sel.qty} ${l.c.unit}`, 560, y);
-      ctx.fillText(PCT.fmtMoney(l.lineTotal), 740, y);
-      y += 32;
-    });
-    y += 12;
-    ctx.beginPath(); ctx.moveTo(32, y); ctx.lineTo(868, y); ctx.stroke(); y += 32;
-    ctx.fillText(`ยอดก่อน VAT: ฿${PCT.fmtMoney(calc.beforeVat)}`, 520, y); y += 28;
-    ctx.fillText(`VAT ${calc.vatRate}%: ฿${PCT.fmtMoney(calc.vatAmount)}`, 520, y); y += 34;
-    ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(`รวมชำระทั้งสิ้น: ฿${PCT.fmtMoney(calc.grandTotal)}`, 460, y); y += 32;
-    ctx.fillStyle = '#475569'; ctx.font = '15px sans-serif';
-    ctx.fillText(`(${PCT.thaiBahtText(calc.grandTotal)})`, 460, y); y += 30;
 
-    // Draw Payment QR + Separate-line Bank Account Details
-    const qrEl = $('img-qr-payment-step3');
-    const payY = y;
-    if (qrEl && qrEl.complete && qrEl.naturalWidth > 0) {
-      const qrH = 190;
-      const qrW = Math.round(qrH * (qrEl.naturalWidth / qrEl.naturalHeight));
-      ctx.drawImage(qrEl, 32, payY, qrW, qrH);
-      const tx = 48 + qrW;
-      ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('ช่องทางโอนชำระเงิน (สแกน QR)', tx, payY + 30);
-      ctx.fillStyle = '#0F172A'; ctx.font = '16px sans-serif';
-      ctx.fillText(state.boot.company.bankName, tx, payY + 62);
-      ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 22px sans-serif';
-      ctx.fillText(`เลขบัญชี: ${state.boot.company.bankAccountNo}`, tx, payY + 96);
-      ctx.fillStyle = '#475569'; ctx.font = '14px sans-serif';
-      ctx.fillText(`ชื่อบัญชี: ${state.boot.company.bankAccountName}`, tx, payY + 126);
-      y = payY + qrH + 22;
+    // Outer light background & crisp white receipt card
+    ctx.fillStyle = '#F1F5F9'; ctx.fillRect(0, 0, c.width, c.height);
+    roundRectPath(ctx, 20, 20, c.width - 40, c.height - 40, 22);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 2; ctx.stroke();
+
+    // Corporate Blue Gradient Header
+    const grad = ctx.createLinearGradient(20, 20, c.width - 20, 175);
+    grad.addColorStop(0, '#0D2B4E');
+    grad.addColorStop(1, '#0F4C81');
+    ctx.save();
+    roundRectPath(ctx, 20, 20, c.width - 40, 152, 22);
+    ctx.clip();
+    ctx.fillStyle = grad; ctx.fillRect(20, 20, c.width - 40, 152);
+    ctx.fillStyle = '#00A8E8'; ctx.fillRect(20, 165, c.width - 40, 7);
+    ctx.restore();
+
+    // PCT + Wrench Logo in Header
+    const logoEl = $('img-pct-logo');
+    let hx = 52;
+    if (logoEl && logoEl.complete && logoEl.naturalWidth > 0) {
+      ctx.save();
+      roundRectPath(ctx, 48, 44, 96, 96, 20);
+      ctx.clip();
+      ctx.drawImage(logoEl, 48, 44, 96, 96);
+      ctx.restore();
+      hx = 164;
+    }
+
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 26px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(comp.nameTh, hx, 74);
+    ctx.fillStyle = '#BAE6FD'; ctx.font = '15px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(`ทะเบียนนิติบุคคลเลขที่ ${comp.taxId} (${comp.branch})`, hx, 102);
+    ctx.fillStyle = '#E2E8F0'; ctx.font = '14px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(comp.address.slice(0, 88), hx, 126);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 16px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText('ใบสรุปค่าอุปกรณ์ส่วนเกินและค่าบริการ (Service Charge Receipt Summary)', hx, 152);
+
+    // Info Card (SO / Date / Customer / Tech)
+    let y = 194;
+    roundRectPath(ctx, 44, y, c.width - 88, 96, 12);
+    ctx.fillStyle = '#F8FAFC'; ctx.fill();
+    ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    ctx.fillStyle = '#0F172A'; ctx.font = 'bold 16px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(`เลขที่งาน (SO): ${$('j-so').value || '-'}`, 64, y + 32);
+    ctx.fillText(`วันที่บริการ: ${PCT.formatDateDMY($('j-date').value)}`, 520, y + 32);
+    ctx.font = '15px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`ลูกค้า: ${$('j-cust-name').value || '-'}  ${$('j-cust-phone').value ? '(' + $('j-cust-phone').value + ')' : ''}`, 64, y + 66);
+    ctx.fillText(`ช่างผู้ดูแล: ${state.boot.user.fullName} • รถ ${$('j-plate').value}`, 520, y + 66);
+
+    // Itemized Table
+    y += 116;
+    roundRectPath(ctx, 44, y, c.width - 88, 44, 10);
+    ctx.fillStyle = '#EFF6FF'; ctx.fill();
+    ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 16px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText('ลำดับ / รายการอุปกรณ์และบริการ', 62, y + 28);
+    ctx.textAlign = 'right';
+    ctx.fillText('จำนวน', 635, y + 28);
+    ctx.fillText('ราคา/หน่วย', 760, y + 28);
+    ctx.fillText('รวม (฿)', 896, y + 28);
+    ctx.textAlign = 'left';
+    y += 46;
+
+    if (!calc.lines.length) {
+      ctx.fillStyle = '#64748B'; ctx.font = '15px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText('ไม่มีค่าอุปกรณ์ส่วนเกิน (ติดตั้งตามแพ็กเกจมาตรฐาน)', 62, y + 28);
+      y += rowH;
     } else {
-      ctx.fillStyle = '#0F172A'; ctx.font = '16px sans-serif';
-      ctx.fillText(state.boot.company.bankName, 32, y); y += 26;
-      ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(`เลขบัญชี: ${state.boot.company.bankAccountNo}`, 32, y); y += 26;
-      ctx.fillStyle = '#475569'; ctx.font = '14px sans-serif';
-      ctx.fillText(`ชื่อบัญชี: ${state.boot.company.bankAccountName}`, 32, y); y += 28;
+      calc.lines.forEach((l, idx) => {
+        if (idx % 2 === 1) {
+          ctx.fillStyle = '#FAFCFF';
+          ctx.fillRect(44, y, c.width - 88, rowH);
+        }
+        ctx.fillStyle = '#0F172A'; ctx.font = '15.5px "Segoe UI", "Sarabun", sans-serif';
+        ctx.fillText(`${idx + 1}. ${itemName(l.c).slice(0, 44)}`, 62, y + 27);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#334155';
+        ctx.fillText(`${l.sel.qty} ${l.c.unit}`, 635, y + 27);
+        ctx.fillText(PCT.fmtMoney(l.unitPrice), 760, y + 27);
+        ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 15.5px "Segoe UI", "Sarabun", sans-serif';
+        ctx.fillText(PCT.fmtMoney(l.lineTotal), 896, y + 27);
+        ctx.textAlign = 'left';
+        ctx.strokeStyle = '#EEF2F6'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(44, y + rowH); ctx.lineTo(c.width - 44, y + rowH); ctx.stroke();
+        y += rowH;
+      });
     }
 
-    if (state.sigs.cust && !state.sigs.cust.isEmpty()) {
-      ctx.fillStyle = '#0F172A'; ctx.font = '15px sans-serif';
-      ctx.fillText('ลายเซ็นลูกค้า:', 32, y + 18);
-      ctx.drawImage($('sig-cust'), 32, y + 24, 240, 80);
+    // Summary & Grand Total Box
+    y += 16;
+    const sumX = 480, sumW = c.width - 44 - sumX;
+    roundRectPath(ctx, sumX, y, sumW, calc.discount > 0 ? 196 : 168, 14);
+    ctx.fillStyle = '#F8FAFC'; ctx.fill();
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    let sy = y + 30;
+    const drawSumRow = (lbl, val, color = '#334155') => {
+      ctx.fillStyle = color; ctx.font = '15.5px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText(lbl, sumX + 18, sy);
+      ctx.textAlign = 'right';
+      ctx.fillText(val, sumX + sumW - 18, sy);
+      ctx.textAlign = 'left';
+      sy += 28;
+    };
+    drawSumRow('รวมเป็นเงิน (Subtotal)', `฿${PCT.fmtMoney(calc.subtotal)}`);
+    if (calc.discount > 0) drawSumRow('ส่วนลด (Discount)', `-฿${PCT.fmtMoney(calc.discount)}`, '#DC2626');
+    drawSumRow('มูลค่าก่อนภาษีมูลค่าเพิ่ม', `฿${PCT.fmtMoney(calc.beforeVat)}`);
+    drawSumRow(`ภาษีมูลค่าเพิ่ม VAT ${calc.vatRate}%`, `฿${PCT.fmtMoney(calc.vatAmount)}`);
+
+    // Prominent Corporate Blue Grand Total Strip
+    roundRectPath(ctx, sumX + 10, sy - 6, sumW - 20, 56, 10);
+    ctx.fillStyle = '#0F4C81'; ctx.fill();
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 20px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText('ยอดชำระสุทธิ', sumX + 24, sy + 24);
+    ctx.textAlign = 'right'; ctx.font = 'bold 24px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(`฿${PCT.fmtMoney(calc.grandTotal)}`, sumX + sumW - 24, sy + 25);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#BAE6FD'; ctx.font = '12.5px "Segoe UI", "Sarabun", sans-serif';
+    ctx.fillText(`(${PCT.thaiBahtText(calc.grandTotal)})`, sumX + 24, sy + 44);
+
+    // Clean Corporate QR Payment Card on the Left (aligned with summary!)
+    const qrEl = $('img-qr-payment-step3');
+    const qrBoxY = y;
+    roundRectPath(ctx, 44, qrBoxY, 412, 232, 14);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    if (qrEl && qrEl.complete && qrEl.naturalWidth > 0) {
+      const qrH = 208;
+      const qrW = Math.round(qrH * (qrEl.naturalWidth / qrEl.naturalHeight));
+      ctx.drawImage(qrEl, 56, qrBoxY + 12, qrW, qrH);
+      const tx = 68 + qrW;
+      ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 16px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText('สแกน QR ชำระเงิน', tx, qrBoxY + 46);
+      ctx.fillStyle = '#334155'; ctx.font = '14px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText(comp.bankName, tx, qrBoxY + 80);
+      ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 18px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText('เลขบัญชี:', tx, qrBoxY + 114);
+      ctx.fillText(comp.bankAccountNo, tx, qrBoxY + 140);
+      ctx.fillStyle = '#64748B'; ctx.font = '12px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText('บจก. พรีซิชั่น คอมมิวนิเคชั่นฯ', tx, qrBoxY + 174);
     }
-    if (state.sigs.tech && !state.sigs.tech.isEmpty()) {
-      ctx.fillStyle = '#0F172A'; ctx.font = '15px sans-serif';
-      ctx.fillText('ลายเซ็นช่าง:', 460, y + 18);
-      ctx.drawImage($('sig-tech'), 460, y + 24, 240, 80);
-    }
+
+    // Crisp Signature Cards at Bottom
+    const sigY = Math.max(qrBoxY + 252, sy + 72);
+    const sigW = (c.width - 108) / 2;
+    [
+      { x: 44, title: 'ลายมือชื่อลูกค้า (รับทราบยอดชำระ)', pad: state.sigs.cust, el: $('sig-cust') },
+      { x: 64 + sigW, title: 'ลายมือชื่อช่างผู้ให้บริการ', pad: state.sigs.tech, el: $('sig-tech') }
+    ].forEach(b => {
+      roundRectPath(ctx, b.x, sigY, sigW, 118, 12);
+      ctx.fillStyle = '#FAFCFF'; ctx.fill();
+      ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#475569'; ctx.font = 'bold 13.5px "Segoe UI", "Sarabun", sans-serif';
+      ctx.fillText(b.title, b.x + 14, sigY + 24);
+      if (b.pad && !b.pad.isEmpty() && b.el) {
+        ctx.drawImage(b.el, b.x + 20, sigY + 32, sigW - 40, 76);
+      }
+    });
+
     return c.toDataURL('image/png');
   }
 

@@ -193,10 +193,13 @@
       <!-- STEP 3: CUSTOMER PRESENTATION MODE + FULL RISK WAIVER -->
       <div id="job-step-3" class="job-step hidden">
         <div class="customer-sheet">
-          <div class="customer-header">
-            <div style="font-size:15px;font-weight:800;color:var(--primary);" id="cust-company-name"></div>
-            <div style="font-size:13px;font-weight:600;margin-top:2px;">ใบสรุปรายการอุปกรณ์ส่วนเกินและค่าบริการ</div>
-            <div style="font-size:11px;color:var(--muted);">Customer Service & Extra Equipment Summary</div>
+          <div class="customer-header" style="background:linear-gradient(135deg,#0D2B4E,#0F4C81);color:#fff;margin:-18px -18px 14px;padding:16px 18px;border-radius:14px 14px 0 0;border-bottom:4px solid #00A8E8;text-align:left;display:flex;align-items:center;gap:12px;">
+            <img id="img-pct-logo" src="assets/icon-192.png" alt="PCT" style="width:52px;height:52px;border-radius:12px;flex-shrink:0;" />
+            <div>
+              <div style="font-size:15px;font-weight:800;color:#fff;" id="cust-company-name"></div>
+              <div style="font-size:11px;color:#BAE6FD;margin-top:2px;" id="cust-company-sub"></div>
+              <div style="font-size:12px;font-weight:700;color:#fff;margin-top:4px;">ใบสรุปค่าอุปกรณ์ส่วนเกินและค่าบริการ (Service Charge Summary)</div>
+            </div>
           </div>
           <div id="cust-meta-info" style="font-size:13px;line-height:1.6;margin-bottom:10px;"></div>
           <table class="customer-table">
@@ -214,7 +217,7 @@
 
           <div style="text-align:center;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#FAFCFF;">
             <div style="font-weight:700;font-size:14px;color:var(--primary);margin-bottom:8px;">สแกน QR ชำระเงินเข้าบัญชีบริษัท</div>
-            <img id="img-qr-payment-step3" src="assets/qr-payment.jpg?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
+            <img id="img-qr-payment-step3" src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
             <div id="cust-bank-text" style="margin-top:10px;line-height:1.65;"></div>
             <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank" style="margin-top:8px;">📋 คัดลอกเลขบัญชี</button>
           </div>
@@ -447,7 +450,7 @@
       </div>
       <div class="card" style="text-align:center;">
         <div class="card-title"><span>💳 QR ชำระเงินบริษัท</span></div>
-        <img src="assets/qr-payment.jpg?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
+        <img src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" />
         <div id="svc-bank-info" style="margin-top:10px;line-height:1.65;"></div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank-svc" style="margin-top:8px;">📋 คัดลอกเลขบัญชี</button>
       </div>

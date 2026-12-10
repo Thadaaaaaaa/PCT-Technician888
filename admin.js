@@ -487,16 +487,19 @@
     $('print-pages').innerHTML = copies.map(cp => `
       <div class="a4-page">
         ${doc.Payment_Status === 'VOID' ? '<div style="position:absolute;top:40%;left:25%;font-size:72px;color:rgba(220,38,38,.22);font-weight:900;transform:rotate(-24deg);pointer-events:none;">ยกเลิก / VOID</div>' : ''}
-        <div class="inv-top">
-          <div style="max-width:62%;">
-            <div style="font-size:16px;font-weight:800;color:#0F4C81;">${PCT.esc(c.nameTh)}</div>
-            <div style="font-size:11px;font-weight:600;color:#334155;">${PCT.esc(c.nameEn)}</div>
-            <div style="font-size:11px;margin-top:4px;line-height:1.45;">
-              ${PCT.esc(c.address)}<br/>
-              เลขประจำตัวผู้เสียภาษี / Tax ID: <strong>${PCT.esc(c.taxId)}</strong> (${PCT.esc(c.branch)}) โทร: ${PCT.esc(c.phone)}
+        <div class="inv-top" style="border-bottom:3px solid #0F4C81;padding-bottom:12px;">
+          <div style="display:flex;align-items:flex-start;gap:12px;max-width:64%;">
+            <img src="assets/icon-192.png" alt="PCT" style="width:58px;height:58px;border-radius:12px;flex-shrink:0;" />
+            <div>
+              <div style="font-size:16px;font-weight:800;color:#0D2B4E;">${PCT.esc(c.nameTh)}</div>
+              <div style="font-size:10.5px;font-weight:700;color:#0F4C81;">${PCT.esc(c.nameEn)}</div>
+              <div style="font-size:11px;margin-top:4px;line-height:1.45;color:#334155;">
+                ${PCT.esc(c.address)}<br/>
+                ทะเบียนนิติบุคคลเลขที่ / Tax ID: <strong>${PCT.esc(c.taxId)}</strong> (${PCT.esc(c.branch)}) โทร: ${PCT.esc(c.phone)}
+              </div>
             </div>
           </div>
-          <div class="inv-doc-badge">
+          <div class="inv-doc-badge" style="background:#EFF6FF;border:2px solid #0F4C81;">
             <div class="title-th">${cp.label}</div>
             <div class="copy-tag">${cp.sub}</div>
           </div>
