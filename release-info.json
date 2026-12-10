@@ -1,0 +1,10 @@
+{
+  "version": "4.1.0",
+  "versionCode": 40100,
+  "packageId": "com.pct.technician.v4",
+  "apk": "downloads/PCT-Tech-v4.apk",
+  "bytes": 16887,
+  "sha256": "37e76f9c843b4f75a820996018db8033e0264ccfe5961ac487dbd46adff2c7f7",
+  "builtAt": "2026-12-10",
+  "minAndroid": "8.0"
+}
