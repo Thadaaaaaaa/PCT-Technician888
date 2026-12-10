@@ -401,7 +401,7 @@
       </div>
       <div id="md-lines-wrap"></div>
       <div class="form-grid" style="margin-top:10px;">
-        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="md-disc" class="input" type="number" min="0" value="0" oninput="AdminApp.renderManualLines()" /></div>
+        <div class="field"><label>ส่วนลดท้ายบิล (%)</label><input id="md-disc" class="input" type="number" min="0" max="100" step="0.5" value="0" oninput="AdminApp.renderManualLines()" /></div>
         <div class="field"><label>วันที่โอนเงิน / สถานะ</label>
           <div style="display:flex;gap:6px;">
             <input id="md-tdate" class="input" type="date" value="${PCT.todayStr()}" style="flex:1;" />
@@ -437,12 +437,14 @@
     }).join('');
     $('md-lines-wrap').innerHTML = `
       <table class="data-table"><thead><tr><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>ราคา/หน่วย</th><th class="num">รวม</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
-    const disc = Math.min(sub, Math.max(0, Number(($('md-disc') && $('md-disc').value) || 0)));
+    const discPct = Math.min(100, Math.max(0, Number(($('md-disc') && $('md-disc').value) || 0)));
+    const disc = PCT.round2(sub * (discPct / 100));
+    state.manualDiscountAmt = disc;
     const beforeVat = PCT.round2(sub - disc);
     const vat = PCT.round2(beforeVat * (vatRate / 100));
     const grand = PCT.round2(beforeVat + vat);
     $('md-totals-box').innerHTML = `
-      รวมเงิน: ฿${PCT.fmtMoney(sub)} | ส่วนลด: -฿${PCT.fmtMoney(disc)} | มูลค่าก่อน VAT: ฿${PCT.fmtMoney(beforeVat)} | VAT ${vatRate}%: ฿${PCT.fmtMoney(vat)}<br/>
+      รวมเงิน: ฿${PCT.fmtMoney(sub)} | ส่วนลด (${discPct}%): -฿${PCT.fmtMoney(disc)} | มูลค่าก่อน VAT: ฿${PCT.fmtMoney(beforeVat)} | VAT ${vatRate}%: ฿${PCT.fmtMoney(vat)}<br/>
       <strong style="font-size:17px;color:var(--primary);">ยอดรวมสุทธิ: ฿${PCT.fmtMoney(grand)} (${PCT.thaiBahtText(grand)})</strong>
     `;
   }
@@ -454,7 +456,7 @@
       docType: $('md-type').value, docDate: $('md-date').value, soNumber: $('md-so').value.trim(),
       customerName: $('md-cname').value.trim() || 'ลูกค้าทั่วไป', customerTaxId: $('md-ctax').value.trim(),
       branchCode: $('md-cbranch').value.trim() || 'สำนักงานใหญ่', customerAddress: $('md-caddr').value.trim(),
-      items: valid, discountAmount: Number($('md-disc').value || 0),
+      items: valid, discountAmount: Number(state.manualDiscountAmt || 0),
       vatRate: Number(state.boot.company.vatRate || 7),
       paymentStatus: $('md-pstat').value, transferDate: $('md-tdate').value
     });

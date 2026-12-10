@@ -816,11 +816,12 @@
       return { sel, c, unitPrice, lineTotal, isCustom: false };
     }).filter(Boolean);
 
-    const discount = Math.min(subtotal, Math.max(0, PCT.round2(Number($('j-discount').value || 0))));
+    const discountPct = Math.min(100, Math.max(0, Number($('j-discount').value || 0)));
+    const discount = PCT.round2(subtotal * (discountPct / 100));
     const beforeVat = PCT.round2(subtotal - discount);
     const vatAmount = PCT.round2(beforeVat * (vatRate / 100));
     const grandTotal = PCT.round2(beforeVat + vatAmount);
-    return { lines, subtotal, discount, beforeVat, vatRate, vatAmount, grandTotal };
+    return { lines, subtotal, discountPct, discount, beforeVat, vatRate, vatAmount, grandTotal };
   }
 
   function renderSelectedItems() {
@@ -861,7 +862,7 @@
     const calc = computeTotals();
     $('tech-totals-preview').innerHTML = `
       <div class="totals-row"><span>รวมค่าอุปกรณ์/บริการ</span><span>฿${PCT.fmtMoney(calc.subtotal)}</span></div>
-      ${calc.discount > 0 ? `<div class="totals-row" style="color:var(--danger);"><span>ส่วนลด</span><span>-฿${PCT.fmtMoney(calc.discount)}</span></div>` : ''}
+      ${calc.discount > 0 ? `<div class="totals-row" style="color:var(--danger);"><span>ส่วนลด (${calc.discountPct}%)</span><span>-฿${PCT.fmtMoney(calc.discount)}</span></div>` : ''}
       <div class="totals-row"><span>ยอดก่อนภาษีมูลค่าเพิ่ม</span><span>฿${PCT.fmtMoney(calc.beforeVat)}</span></div>
       <div class="totals-row"><span>ภาษีมูลค่าเพิ่ม VAT ${calc.vatRate}%</span><span>฿${PCT.fmtMoney(calc.vatAmount)}</span></div>
       <div class="totals-row grand"><span>ยอดสุทธิที่ลูกค้าต้องชำระ</span><span>฿${PCT.fmtMoney(calc.grandTotal)}</span></div>
@@ -1285,8 +1286,8 @@
         customerBranch: $('j-need-tax').checked ? $('j-cust-branch').value.trim() : '',
         customerAddress: $('j-need-tax').checked ? $('j-cust-addr').value.trim() : '',
         items: state.selectedItems,
-        extraDiscount: Number($('j-discount').value || 0),
-        discountNote: $('j-discount-note').value.trim(),
+        extraDiscount: calc.discount,
+        discountNote: (calc.discountPct > 0 ? `[ลด ${calc.discountPct}%] ` : '') + $('j-discount-note').value.trim(),
         paymentMethod: $('j-pay-method').value,
         slipImage: state.photos.SLIP || '',
         cleaningVideo: state.cleaningVideo ? { dataUrl: state.cleaningVideo.dataUrl, ext: state.cleaningVideo.ext } : null,
@@ -1520,8 +1521,8 @@
       soNumber: j.SO_Number,
       customerName: j.Customer_Name || '',
       customerPhone: j.Customer_Phone || '',
-      discount: Number(j.Discount_Amount || 0),
-      discountNote: j.Discount_Note || '',
+      discountPct: Number(j.Subtotal) > 0 ? PCT.round2((Number(j.Discount_Amount || 0) / Number(j.Subtotal)) * 100) : 0,
+      discountNote: String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, ''),
       editCode: '',
       items: (j.items || []).map(it => {
         const isCust = String(it.Item_ID) === 'CUSTOM';
@@ -1575,7 +1576,7 @@
       <div id="ed-items-list" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;"></div>
 
       <div class="form-grid" style="margin-top:8px;">
-        <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ed-disc" type="number" min="0" value="${d.discount}" oninput="MobileApp.syncEditMeta();MobileApp.renderEditItems()" /></div>
+        <div class="field"><label>ส่วนลดท้ายบิล (%)</label><input id="ed-disc" type="number" min="0" max="100" step="0.5" value="${d.discountPct}" oninput="MobileApp.syncEditMeta();MobileApp.renderEditItems()" /></div>
         <div class="field"><label>หมายเหตุส่วนลด/การแก้ไข</label><input id="ed-dnote" value="${PCT.esc(d.discountNote)}" oninput="MobileApp.syncEditMeta()" /></div>
       </div>
       <div id="ed-totals-preview" style="background:#EFF6FF;border-radius:8px;padding:10px;font-size:12.5px;text-align:right;margin-bottom:10px;"></div>
@@ -1592,7 +1593,7 @@
     if ($('ed-code')) state.editDraft.editCode = $('ed-code').value;
     if ($('ed-cname')) state.editDraft.customerName = $('ed-cname').value;
     if ($('ed-cphone')) state.editDraft.customerPhone = $('ed-cphone').value;
-    if ($('ed-disc')) state.editDraft.discount = Number($('ed-disc').value || 0);
+    if ($('ed-disc')) state.editDraft.discountPct = Math.min(100, Math.max(0, Number($('ed-disc').value || 0)));
     if ($('ed-dnote')) state.editDraft.discountNote = $('ed-dnote').value;
   }
 
@@ -1628,11 +1629,13 @@
     }).join('');
     $('ed-items-list').innerHTML = html || '<p style="text-align:center;color:var(--muted);font-size:12px;margin:8px 0;">ไม่มีรายการอุปกรณ์ (กดเพิ่มจากด้านบนได้)</p>';
 
-    const disc = Math.min(sub, Math.max(0, Number(($('ed-disc') && $('ed-disc').value) || 0)));
+    const discPct = Math.min(100, Math.max(0, Number(($('ed-disc') && $('ed-disc').value) || 0)));
+    const disc = PCT.round2(sub * (discPct / 100));
     const beforeVat = PCT.round2(sub - disc);
     const vat = PCT.round2(beforeVat * (vatRate / 100));
     const grand = PCT.round2(beforeVat + vat);
-    $('ed-totals-preview').innerHTML = `รวม ฿${PCT.fmtMoney(sub)} | ส่วนลด -฿${PCT.fmtMoney(disc)} | VAT ${vatRate}% ฿${PCT.fmtMoney(vat)}<br/><strong style="font-size:15px;color:var(--primary);">ยอดสุทธิใหม่: ฿${PCT.fmtMoney(grand)}</strong>`;
+    if (state.editDraft) state.editDraft.computedDiscountAmt = disc;
+    $('ed-totals-preview').innerHTML = `รวม ฿${PCT.fmtMoney(sub)} | ส่วนลด (${discPct}%) -฿${PCT.fmtMoney(disc)} | VAT ${vatRate}% ฿${PCT.fmtMoney(vat)}<br/><strong style="font-size:15px;color:var(--primary);">ยอดสุทธิใหม่: ฿${PCT.fmtMoney(grand)}</strong>`;
   }
 
   function addEditItem() {
@@ -1657,13 +1660,16 @@
     const editCode = $('ed-code').value.trim();
     if (!editCode) return PCT.toast('กรุณากรอกรหัสสุ่ม 6 หลักที่ได้รับจากหลังบ้าน', 'error');
     const items = (state.editDraft ? state.editDraft.items : []).filter(i => Number(i.qty) > 0);
+    const discPct = Math.min(100, Math.max(0, Number($('ed-disc').value || 0)));
+    const discAmt = state.editDraft ? Number(state.editDraft.computedDiscountAmt || 0) : 0;
+    const rawNote = $('ed-dnote').value.trim();
     const res = await PCT.api('verifyAndEditJob', {
       jobId, editCode,
       customerName: $('ed-cname').value.trim(),
       customerPhone: $('ed-cphone').value.trim(),
       items,
-      extraDiscount: Number($('ed-disc').value || 0),
-      discountNote: $('ed-dnote').value.trim()
+      extraDiscount: discAmt,
+      discountNote: (discPct > 0 ? `[ลด ${discPct}%] ` : '') + rawNote
     });
     if (!res.ok) return PCT.toast(res.error || 'รหัสแก้ไขไม่ถูกต้อง', 'error');
     closeModal();
