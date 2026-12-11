@@ -251,26 +251,21 @@
 
           <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px;margin-top:12px;">
             <div style="font-size:13px;font-weight:700;color:#92400E;margin-bottom:8px;" data-i18n="s3.discount_title">
-              🔒 ส่วนลดที่คุยกับหลังบ้านแล้ว (ลูกค้าจะไม่เห็นช่องกรอก/หมายเหตุนี้)
+              🔒 ส่วนลดท้ายบิล & หมายเหตุเพิ่มเติม (ปุ่มลัดสูงสุด 3% / 5% หรือพิมพ์ % เองได้)
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="discount-pct-presets">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;" id="discount-pct-presets">
               <button type="button" class="survey-opt selected" onclick="MobileApp.setDiscountPct(0)">0%</button>
+              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(3)">3%</button>
               <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(5)">5%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(10)">10%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(15)">15%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(20)">20%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(25)">25%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(30)">30%</button>
-              <button type="button" class="survey-opt" onclick="MobileApp.setDiscountPct(50)">50%</button>
             </div>
             <div class="form-grid">
               <div class="field">
-                <label data-i18n="s3.discount_pct">ส่วนลดท้ายบิล (%) — แตะปุ่มด้านบนหรือพิมพ์เอง</label>
-                <input id="j-discount" type="number" min="0" max="100" step="0.5" value="0" />
+                <label data-i18n="s3.discount_pct">ส่วนลด (%) — แตะ 3% / 5% หรือพิมพ์ใส่เอง</label>
+                <input id="j-discount" type="number" min="0" max="100" step="0.5" value="0" placeholder="0" />
               </div>
-              <div class="field">
-                <label data-i18n="s3.discount_note">หมายเหตุ/ผู้อนุมัติส่วนลด (ส่งแอดมิน)</label>
-                <input id="j-discount-note" type="text" placeholder="เช่น แอดมินอนุมัติลด 10%..." />
+              <div class="field" style="grid-column:1 / -1;">
+                <label data-i18n="s3.discount_note">📝 หมายเหตุราคาที่ลด / หมายเหตุเพิ่มเติม (บันทึกและแสดงในภาพสรุปราคา)</label>
+                <textarea id="j-discount-note" rows="2" data-i18n-placeholder="s3.discount_note_ph" placeholder="เช่น ส่วนลดพิเศษจากบริษัท, หมายเหตุเงื่อนไขติดตั้งหรือรายการเพิ่มเติม..."></textarea>
               </div>
             </div>
           </div>
@@ -308,6 +303,7 @@
             <tbody id="cust-items-tbody"></tbody>
           </table>
           <div class="totals-box" id="cust-totals-box"></div>
+          <div id="cust-note-box" class="hidden" style="margin-top:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#78350F;line-height:1.55;"></div>
 
           <div style="text-align:center;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#FAFCFF;">
             <div style="font-weight:700;font-size:14px;color:var(--primary);margin-bottom:8px;" data-i18n="s4.qr_title">สแกน QR ชำระเงินเข้าบัญชีบริษัท</div>
@@ -628,13 +624,13 @@
 
   <script src="./vendor/qrcode.js"></script>
   <script src="./config.js?v=210"></script>
-  <script src="./i18n.js?v=210"></script>
+  <script src="./i18n.js?v=211"></script>
   <script src="./db.js?v=210"></script>
   <script src="./catalog-seed.js?v=210"></script>
   <script src="./knowledge-seed.js?v=210"></script>
   <script src="./product-specs-seed.js?v=210"></script>
   <script src="./shared.js?v=210"></script>
-  <script src="./mobile.js?v=210"></script>
+  <script src="./mobile.js?v=211"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

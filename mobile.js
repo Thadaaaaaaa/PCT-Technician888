@@ -1053,6 +1053,17 @@
       <div class="totals-row"><span>VAT ${t.vatRate}%</span><span>฿${PCT.fmtMoney(t.vat)}</span></div>
       <div class="totals-row grand"><span>${T('s4.grand_total')}</span><span>฿${PCT.fmtMoney(t.grandTotal)}</span></div>`;
 
+    const noteVal = ($('j-discount-note') ? $('j-discount-note').value.trim() : '');
+    const noteBox = $('cust-note-box');
+    if (noteBox) {
+      if (noteVal) {
+        noteBox.innerHTML = `<strong>${T('s4.note_label')}:</strong><br/>${PCT.esc(noteVal).replace(/\n/g, '<br/>')}`;
+        noteBox.classList.remove('hidden');
+      } else {
+        noteBox.classList.add('hidden');
+      }
+    }
+
     $('cust-bank-text').innerHTML = `
       <div style="font-size:15px;font-weight:800;color:var(--primary);">${PCT.esc(comp.bankName)}</div>
       <div style="font-size:20px;font-weight:900;letter-spacing:1px;color:#0F172A;margin:4px 0;">${PCT.esc(comp.bankAccountNo)}</div>
@@ -1308,6 +1319,23 @@
     return c.toDataURL('image/jpeg', 0.85);
   }
 
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const lines = [];
+    String(text || '').split(/\r?\n/).forEach(para => {
+      let cur = '';
+      for (const ch of para) {
+        if (ctx.measureText(cur + ch).width > maxWidth && cur) {
+          lines.push(cur);
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) lines.push(cur);
+    });
+    return lines;
+  }
+
   function buildCustomerStatementDataUrl(override) {
     const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
     const t = override ? computeTotals(override.items, override.discountPct) : computeTotals();
@@ -1315,10 +1343,18 @@
     const dateText = override ? PCT.formatDateDMY(override.serviceDate) : PCT.formatDateDMY($('j-date').value);
     const custName = override ? override.customerName : ($('j-cust-name').value.trim() || '-');
     const custPhone = override ? override.customerPhone : ($('j-cust-phone').value.trim() || '');
+    const rawNote = override ? (override.discountNote || '') : ($('j-discount-note') ? $('j-discount-note').value.trim() : '');
+    const cleanNote = String(rawNote || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim();
 
     const W = 1000;
     const rowH = 44;
-    const H = 680 + Math.max(1, t.lines.length) * rowH;
+    const tmpC = document.createElement('canvas');
+    const tmpCtx = tmpC.getContext('2d');
+    tmpCtx.font = '15px sans-serif';
+    const noteLines = cleanNote ? wrapCanvasText(tmpCtx, cleanNote, W - 110).slice(0, 6) : [];
+    const noteBoxH = noteLines.length ? (44 + noteLines.length * 24) : 0;
+
+    const H = 680 + Math.max(1, t.lines.length) * rowH + (noteBoxH ? noteBoxH + 18 : 0);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
@@ -1375,7 +1411,23 @@
     ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 24px sans-serif';
     ctx.fillText(T('s4.grand_total'), 52, y + 120); ctx.textAlign = 'right'; ctx.fillText(`฿${PCT.fmtMoney(t.grandTotal)}`, W - 52, y + 120); ctx.textAlign = 'left';
 
-    y += 176;
+    y += 156;
+    if (noteLines.length) {
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(32, y, W - 64, noteBoxH);
+      ctx.strokeStyle = '#F59E0B';
+      ctx.strokeRect(32, y, W - 64, noteBoxH);
+      ctx.fillStyle = '#92400E'; ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(T('s4.note_label') + ':', 48, y + 24);
+      ctx.fillStyle = '#0F172A'; ctx.font = '15px sans-serif';
+      noteLines.forEach((ln, idx) => {
+        ctx.fillText(ln, 48, y + 48 + idx * 24);
+      });
+      y += noteBoxH + 22;
+    } else {
+      y += 20;
+    }
+
     ctx.fillStyle = '#334155'; ctx.font = 'bold 16px sans-serif';
     ctx.fillText(`${comp.bankName} — ${comp.bankAccountNo} (${comp.bankAccountName || comp.nameTh})`, 36, y);
 
@@ -1930,6 +1982,10 @@
           <div class="totals-row"><span>VAT ${tot.vatRate}%</span><span>฿${PCT.fmtMoney(tot.vat)}</span></div>
           <div class="totals-row grand"><span>${T('s4.grand_total')}</span><span>฿${PCT.fmtMoney(tot.grandTotal)}</span></div>
         </div>
+        ${(dataObj.discountNote && String(dataObj.discountNote).replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim()) ? `
+          <div style="margin-top:8px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:8px 10px;font-size:12px;color:#78350F;">
+            <strong>${T('s4.note_label')}:</strong> ${PCT.esc(String(dataObj.discountNote).replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim())}
+          </div>` : ''}
         <div style="text-align:center;margin-top:10px;">
           <img src="assets/qr-payment.jpg?v=3" style="max-width:190px;border-radius:10px;border:1px solid #E2E8F0;" alt="QR" />
           <div style="font-size:12px;font-weight:700;color:var(--primary);margin-top:4px;">${PCT.esc(comp.bankName)} • ${PCT.esc(comp.bankAccountNo)}</div>
@@ -1955,6 +2011,7 @@
       serviceDate: j.Service_Date,
       customerName: j.Customer_Name,
       customerPhone: j.Customer_Phone,
+      discountNote: String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, ''),
       discountPct: Number(j.Subtotal) > 0 ? PCT.round2((Number(j.Discount_Amount || 0) / Number(j.Subtotal)) * 100) : 0,
       items: (j.items || []).map(it => ({
         itemId: it.Item_ID,
