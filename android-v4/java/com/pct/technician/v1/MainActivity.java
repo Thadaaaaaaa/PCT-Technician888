@@ -10,8 +10,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -21,6 +23,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -32,7 +35,7 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
-    private Uri cameraImageUri;
+    private Uri cameraMediaUri;
     private long lastBackPressMs = 0L;
 
     @Override
@@ -55,6 +58,9 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        // Native JS Bridge so every photo & video saves directly into Android Gallery (Pictures/PCTTech & Movies/PCTTech)
+        webView.addJavascriptInterface(new GalleryBridge(), "AndroidBridge");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -103,17 +109,10 @@ public class MainActivity extends Activity {
                 contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
                 contentIntent.setType(isVideo ? "video/*" : "image/*");
 
-                Intent chooser = Intent.createChooser(contentIntent, isVideo ? "เลือกหรือถ่ายวิดีโอ" : "เลือกจากคลังภาพ หรือ ถ่ายรูป");
-                if (!isVideo && params != null && params.isCaptureEnabled()) {
-                    Intent cameraIntent = createCameraIntent();
-                    if (cameraIntent != null) {
-                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
-                    }
-                } else if (!isVideo) {
-                    Intent cameraIntent = createCameraIntent();
-                    if (cameraIntent != null) {
-                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
-                    }
+                Intent captureIntent = isVideo ? createVideoIntent() : createCameraIntent();
+                Intent chooser = Intent.createChooser(contentIntent, isVideo ? "เลือกหรือถ่ายวิดีโอ (บันทึกลงเครื่องอัตโนมัติ)" : "เลือกจากคลังภาพ หรือ ถ่ายรูป (บันทึกลงเครื่องอัตโนมัติ)");
+                if (captureIntent != null) {
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{captureIntent});
                 }
                 try {
                     startActivityForResult(chooser, FILE_CHOOSER_REQ);
@@ -143,6 +142,36 @@ public class MainActivity extends Activity {
         webView.loadUrl(START_URL);
     }
 
+    private class GalleryBridge {
+        @JavascriptInterface
+        public boolean saveToGallery(String dataUrl, String fileName, String mimeType) {
+            try {
+                int comma = dataUrl.indexOf(',');
+                if (comma < 0) return false;
+                byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
+                boolean isVideo = mimeType != null && mimeType.toLowerCase(Locale.US).startsWith("video/");
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType != null ? mimeType : (isVideo ? "video/mp4" : "image/jpeg"));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                            (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/PCTTech");
+                }
+                Uri collection = isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                Uri uri = getContentResolver().insert(collection, values);
+                if (uri == null) return false;
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) return false;
+                    out.write(bytes);
+                    out.flush();
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
@@ -151,9 +180,7 @@ public class MainActivity extends Activity {
 
     private Intent createCameraIntent() {
         try {
-            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                return null;
-            }
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return null;
             String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, "PCT_" + ts + ".jpg");
@@ -161,13 +188,34 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PCTTech");
             }
-            cameraImageUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-            if (cameraImageUri == null) return null;
+            cameraMediaUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (cameraMediaUri == null) return null;
             Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.putExtra(MediaStore.EXTRA_OUTPUT, cameraImageUri);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, cameraMediaUri);
             return intent;
         } catch (Exception e) {
-            cameraImageUri = null;
+            cameraMediaUri = null;
+            return null;
+        }
+    }
+
+    private Intent createVideoIntent() {
+        try {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return null;
+            String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Video.Media.DISPLAY_NAME, "PCT_VID_" + ts + ".mp4");
+            values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/PCTTech");
+            }
+            cameraMediaUri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+            if (cameraMediaUri == null) return null;
+            Intent intent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, cameraMediaUri);
+            return intent;
+        } catch (Exception e) {
+            cameraMediaUri = null;
             return null;
         }
     }
@@ -179,13 +227,13 @@ public class MainActivity extends Activity {
             if (resultCode == Activity.RESULT_OK) {
                 if (data != null && data.getData() != null) {
                     results = new Uri[]{data.getData()};
-                } else if (cameraImageUri != null) {
-                    results = new Uri[]{cameraImageUri};
+                } else if (cameraMediaUri != null) {
+                    results = new Uri[]{cameraMediaUri};
                 }
             }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
-            cameraImageUri = null;
+            cameraMediaUri = null;
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
@@ -202,7 +250,7 @@ public class MainActivity extends Activity {
         if (webView != null) {
             webView.evaluateJavascript("window.PCT_HANDLE_BACK ? String(window.PCT_HANDLE_BACK()) : 'false'", value -> {
                 if ("\"true\"".equals(value) || "true".equals(value)) {
-                    return; // Web app handled Back safely (closed modal / stepped back / showed toast)
+                    return;
                 }
                 long now = System.currentTimeMillis();
                 if (now - lastBackPressMs < 2000) {

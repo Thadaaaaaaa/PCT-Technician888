@@ -15,16 +15,56 @@
   'use strict';
 
   /* ============================================================
-   * MULTILINGUAL CHECKLIST, RISK WAIVER, SURVEY & PHOTO SLOTS
+   * PRODUCT-SPECIFIC CHECKLISTS & PHOTO SLOTS (TH / EN / ZH)
    * ============================================================ */
-  const SO_CHECKLIST_ITEMS = [
-    { id: 'in_level',   th: 'ตัวเครื่องติดตั้งได้ระดับน้ำ ไม่เอียง', en: 'Unit installed level (spirit level verified)', zh: '机身安装水平无倾斜' },
-    { id: 'in_gap',     th: 'เว้นระยะห่างรอบตัวเครื่อง/เพดานตามมาตรฐาน', en: 'Clearance around unit/ceiling meets standard', zh: '机身周围及顶部预留间距达标' },
-    { id: 'in_ground',  th: 'ต่อสายดินและเบรกเกอร์/ปลั๊กปลอดภัยแน่นหนา', en: 'Ground wire & breaker/plug secured safely', zh: '接地线与空开/插座连接牢固安全' },
-    { id: 'out_vacuum', th: 'แวคคั่มระบบ / ตรวจการรั่วซึม (น้ำ/น้ำยา) เรียบร้อย', en: 'Vacuumed / leak check (water/refrigerant) passed', zh: '抽真空/检漏（水路/冷媒）通过' },
-    { id: 'test_run',   th: 'ทดสอบเดินเครื่องจริง เย็น/ซัก/ภาพเสียงปกติ ไม่มีเสียงดังผิดปกติ', en: 'Full test run passed without abnormal noise/vibration', zh: '试机运行正常，无异常噪音或震动' },
-    { id: 'clean_area', th: 'เก็บขยะ ทำความสะอาดพื้นที่ และแนะนำการใช้งานลูกค้าเรียบร้อย', en: 'Area cleaned and operation explained to customer', zh: '现场清理干净并已向客户演示操作' }
-  ];
+  const CHECKLIST_BY_PRODUCT = {
+    air: [
+      { id: 'ac_level',   th: 'ติดตั้งคอยล์เย็น (IDU) และคอยล์ร้อน (ODU) ได้ระดับน้ำและเว้นระยะตามมาตรฐาน', en: 'IDU & ODU installed level with standard clearance', zh: '室内外机安装水平且预留间距达标' },
+      { id: 'ac_ground',  th: 'ต่อสายดินและเบรกเกอร์ปลอดภัยแน่นหนา', en: 'Ground wire & circuit breaker secured safely', zh: '接地线与空开连接牢固安全' },
+      { id: 'ac_vacuum',  th: 'แวคคั่มระบบผ่านแอปและตรวจเช็กรั่วซึมน้ำยา/ท่อน้ำทิ้งเรียบร้อย', en: 'Vacuumed via app & refrigerant/drain leak check passed', zh: 'App抽真空及冷媒/排水检漏通过' },
+      { id: 'ac_cool',    th: 'ทดสอบเดินเครื่อง 16°C เย็นปกติ ไม่มีเสียงดังหรือน้ำหยด', en: 'Test run at 16°C normal cooling, no abnormal noise/leaks', zh: '16°C制冷试机正常，无异响或漏水' },
+      { id: 'ac_mihome',  th: 'เชื่อมต่อแอป Mi Home (Xiaomi Home) สำเร็จ', en: 'Connected to Mi Home (Xiaomi Home) app successfully', zh: '已成功连接米家 (Mi Home) App' },
+      { id: 'ac_clean',   th: 'เก็บขยะ ทำความสะอาดพื้นที่ และแนะนำการใช้งานลูกค้าเรียบร้อย', en: 'Area cleaned and operation explained to customer', zh: '清理现场并向客户演示操作' }
+    ],
+    washer: [
+      { id: 'wm_bolts',   th: 'ถอดน็อตล็อกถังซักด้านหลังครบทั้ง 4 ตัว และใส่จุกปิดรูเรียบร้อย', en: 'Removed all 4 rear transit bolts and installed hole caps', zh: '已拆除背部全部4颗运输螺栓并装好堵盖' },
+      { id: 'wm_level',   th: 'ปรับขาตั้งเครื่องซักผ้าได้ระดับน้ำ แน่นหนา ไม่โยกคลอน', en: 'Leveled washer feet firmly with spirit level (no wobble)', zh: '洗衣机底脚调平锁紧，机身稳固无晃动' },
+      { id: 'wm_pipe',    th: 'การต่อท่อและก๊อกน้ำ (ท่อน้ำเข้า ก๊อกน้ำ และท่อน้ำทิ้ง) แน่นหนา ไม่มีน้ำรั่วซึม', en: 'Water pipes, faucet & drain hose secured tightly with zero leaks', zh: '进水管、水龙头与排水管连接牢固无渗漏' },
+      { id: 'wm_run',     th: 'ทดสอบการทำงานของเครื่อง (เติมน้ำ/ซัก/ปั่นหมาด) ปกติ ไม่มีเสียงหรือสั่นผิดปกติ', en: 'Test run (fill/wash/spin) normal, no abnormal vibration', zh: '进水/洗涤/脱水试机正常，无异常震动异响' },
+      { id: 'wm_mihome',  th: 'เชื่อมต่อแอป Mi Home (Xiaomi Home) สำเร็จ', en: 'Connected to Mi Home (Xiaomi Home) app successfully', zh: '已成功连接米家 (Mi Home) App' },
+      { id: 'wm_clean',   th: 'ทำความสะอาดพื้นที่และแนะนำการใช้งานลูกค้าเรียบร้อย', en: 'Area cleaned and operation explained to customer', zh: '清理现场并向客户演示操作' }
+    ],
+    fridge: [
+      { id: 'fr_level',   th: 'จัดวางตำแหน่งตู้เย็นและปรับขาตั้งหน้าให้ได้ระดับ ไม่โยกคลอน', en: 'Positioned refrigerator & leveled front feet firmly', zh: '冰箱摆放就位并调平前脚稳固' },
+      { id: 'fr_gap',     th: 'เว้นระยะระบายความร้อนซ้าย-ขวา-หลัง-บน และตรวจการเปิดประตูเรียบร้อย', en: 'Verified ventilation clearance & smooth door swing', zh: '核查散热预留间距及开门顺畅无磕碰' },
+      { id: 'fr_wait',    th: 'แจ้งลูกค้าตั้งทิ้งไว้ 4–6 ชม. ก่อนเสียบปลั๊ก (หรือตรวจการทำงานเมื่อพร้อม)', en: 'Advised 4–6 hr settle time before power-on', zh: '已告知客户静置4–6小时后再通电' },
+      { id: 'fr_mihome',  th: 'เชื่อมต่อแอป Mi Home (Xiaomi Home) / แนะนำการตั้งอุณหภูมิ', en: 'Connected Mi Home app & explained temperature settings', zh: '连接米家 App 并演示温度调节' },
+      { id: 'fr_clean',   th: 'ทำความสะอาดตัวเครื่อง/พื้นที่ และส่งมอบงานเรียบร้อย', en: 'Cleaned unit & area and handed over to customer', zh: '清理机身与现场并完成交付' }
+    ],
+    tv: [
+      { id: 'tv_mount',   th: 'ยึดขาแขวนผนัง (VESA) หรือประกอบขาตั้งแน่นหนา ได้ระดับน้ำ', en: 'Wall mount (VESA) or stand installed level & secure', zh: '壁挂架 (VESA) 或底座安装水平牢固' },
+      { id: 'tv_screen',  th: 'ทดสอบเปิดหน้าจอ ตรวจภาพ/สี/เสียง และพอร์ตเชื่อมต่อปกติ', en: 'Verified screen display, audio, and ports working normally', zh: '开机检测画面、音效及接口均正常' },
+      { id: 'tv_wifi',    th: 'เชื่อมต่อ Wi-Fi, จับคู่รีโมท และตั้งค่าเริ่มต้นเรียบร้อย', en: 'Connected Wi-Fi, paired remote, and completed initial setup', zh: '已连接 Wi-Fi、配对遥控器并完成初始设置' },
+      { id: 'tv_clean',   th: 'เก็บสายไฟ ทำความสะอาดพื้นที่ และแนะนำการใช้งานลูกค้า', en: 'Tidied cables, cleaned area, and guided customer', zh: '整理线缆、清理现场并指导客户使用' }
+    ],
+    vacuum: [
+      { id: 'vc_dock',    th: 'วางแท่น Omni/ชาร์จชิดผนังพื้นเรียบ เว้นระยะข้างและหน้าตามมาตรฐาน', en: 'Placed dock flat against wall with recommended clearance', zh: '基站靠墙平放且两侧及前方净空达标' },
+      { id: 'vc_mihome',  th: 'เชื่อมต่อแอป Mi Home (Wi-Fi 2.4GHz) และอัปเดตสถานะออนไลน์สำเร็จ', en: 'Connected Mi Home app (2.4GHz Wi-Fi) successfully', zh: '已成功连接米家 App (2.4GHz Wi-Fi)' },
+      { id: 'vc_test',    th: 'ทดสอบเดินเครื่องและสั่งกลับแท่นชาร์จ/ซักผ้าถูพื้นทำงานปกติ', en: 'Tested cleaning run & auto-return to dock successfully', zh: '试机清扫及自动回充/洗拖布均正常' },
+      { id: 'vc_clean',   th: 'เก็บกล่อง ทำความสะอาดพื้นที่ และแนะนำการดูแลถังน้ำ/ถุงฝุ่น', en: 'Cleaned area & explained water tank/dust bag care', zh: '清理现场并说明水箱/尘袋维护方式' }
+    ],
+    oow: [
+      { id: 'oow_diag',   th: 'ตรวจสอบอาการเสียและแจ้งรายละเอียดค่าซ่อม/อะไหล่ให้ลูกค้าทราบแล้ว', en: 'Diagnosed fault & explained repair/parts cost clearly', zh: '已排查故障并向客户说明维修及配件费用' },
+      { id: 'oow_fix',    th: 'ดำเนินการซ่อม/เปลี่ยนอะไหล่ตามมาตรฐานความปลอดภัยเรียบร้อย', en: 'Completed repair/part replacement safely to standard', zh: '已按安全规范完成维修/更换配件' },
+      { id: 'oow_test',   th: 'ทดสอบเดินเครื่องหลังซ่อม ทำงานปกติ ไม่มีเสียงหรือการรั่วซึม', en: 'Post-repair test run passed normally without leaks/noise', zh: '修后试机运行正常，无异响或渗漏' },
+      { id: 'oow_clean',  th: 'ทำความสะอาดพื้นที่และส่งมอบงานเรียบร้อย', en: 'Cleaned work area and handed over to customer', zh: '清理现场并交付客户' }
+    ]
+  };
+
+  function getChecklistItems() {
+    const cat = ($('j-category') && $('j-category').value) || 'air';
+    return CHECKLIST_BY_PRODUCT[cat] || CHECKLIST_BY_PRODUCT.air;
+  }
 
   const RISK_WAIVER_BY_PRODUCT = {
     air: {
@@ -98,17 +138,60 @@
     ]
   };
 
-  const PHOTO_SLOTS = [
-    { tag: 'IDU_16C',            kind: 'image', label: { th: '1. รูปตัวเครื่อง/คอยล์เย็น (IDU) ภาพกว้าง', en: '1. Indoor Unit / Main Appliance Wide Shot', zh: '1. 室内机/主机全景照' } },
-    { tag: 'ODU_WIDE',           kind: 'image', label: { th: '2. รูปคอยล์ร้อน (ODU) / ด้านหลังการติดตั้ง', en: '2. Outdoor Unit / Rear Installation Shot', zh: '2. 室外机/背面安装照' } },
-    { tag: 'VACUUM_APP',         kind: 'image', label: { th: '3. ภาพแวคคั่ม / ผลทดสอบการทำงาน', en: '3. Vacuum / Test Run Proof', zh: '3. 抽真空/试机检测照' } },
-    { tag: 'REMOTE_SN',          kind: 'image', label: { th: '4. ภาพ Serial Number (SN) เครื่อง/รีโมท', en: '4. Product Serial Number (SN)', zh: '4. 机身/遥控器 SN 序列号' } },
-    { tag: 'RISK_WAIVER_IMG',    kind: 'image', autoFrom: 'waiver', label: { th: '5. ภาพใบความเสี่ยง (จากระบบ)', en: '5. Signed Risk Waiver (System)', zh: '5. 风险确认书图片（系统生成）' } },
-    { tag: 'CLEANING_VIDEO',     kind: 'video', label: { th: '6. วีดีโอทำความสะอาด (ไม่เกิน 20 MB)', en: '6. Area Cleaning Video (Max 20 MB)', zh: '6. 现场清理视频（≤20MB）' } },
-    { tag: 'SERVICE_CHARGE_IMG', kind: 'image', autoFrom: 'statement', label: { th: '7. ภาพใบสรุปราคา (Service Charge)', en: '7. Service Charge Summary (System)', zh: '7. 费用汇总单图片（系统生成）' } },
-    { tag: 'SLIP',               kind: 'image', isSlip: true, label: { th: '8. สลิปโอนเงิน (ถ่ายรูปหรืออัปจากคลังภาพ)', en: '8. Payment Slip (Camera or Gallery)', zh: '8. 转账凭证（拍照或相册上传）' } },
-    { tag: 'SURVEY_PHOTO',       kind: 'image', isSurveyPhoto: true, label: { th: '9. รูปใบประเมินความพึงพอใจ (ถ้ามี — ถ่าย/อัปโหลด)', en: '9. Satisfaction Survey Photo (Optional)', zh: '9. 满意度评价表照片（选填/相册上传）' } }
+  const COMMON_PHOTO_SLOTS = [
+    { tag: 'RISK_WAIVER_IMG',    kind: 'image', autoFrom: 'waiver', label: { th: 'ภาพใบความเสี่ยง (จากระบบ)', en: 'Signed Risk Waiver (System)', zh: '风险确认书图片（系统生成）' } },
+    { tag: 'CLEANING_VIDEO',     kind: 'video', label: { th: 'วีดีโอทำความสะอาด (ไม่เกิน 20 MB)', en: 'Area Cleaning Video (Max 20 MB)', zh: '现场清理视频（≤20MB）' } },
+    { tag: 'SERVICE_CHARGE_IMG', kind: 'image', autoFrom: 'statement', label: { th: 'ภาพใบสรุปราคา (Service Charge)', en: 'Service Charge Summary (System)', zh: '费用汇总单图片（系统生成）' } },
+    { tag: 'SLIP',               kind: 'image', isSlip: true, label: { th: 'สลิปโอนเงิน (ถ่ายรูปหรืออัปจากคลังภาพ)', en: 'Payment Slip (Camera or Gallery)', zh: '转账凭证（拍照或相册上传）' } },
+    { tag: 'SURVEY_PHOTO',       kind: 'image', isSurveyPhoto: true, label: { th: 'รูปใบประเมินความพึงพอใจ (ถ้ามี — ถ่าย/อัปโหลด)', en: 'Satisfaction Survey Photo (Optional)', zh: '满意度评价表照片（选填/相册上传）' } }
   ];
+
+  const PRODUCT_PHOTO_SLOTS = {
+    air: [
+      { tag: 'IDU_16C',     kind: 'image', label: { th: 'รูปคอยล์เย็น (IDU) ภาพกว้าง 16°C / สายไฟ / ท่อ', en: 'Indoor Unit (IDU) Wide Shot 16°C / Pipes', zh: '室内机 (IDU) 16°C 全景/管线照' } },
+      { tag: 'ODU_WIDE',    kind: 'image', label: { th: 'รูปคอยล์ร้อน (ODU) ภาพกว้าง / สายไฟ / ท่อ', en: 'Outdoor Unit (ODU) Wide Shot / Pipes', zh: '室外机 (ODU) 全景/管线照' } },
+      { tag: 'VACUUM_APP',  kind: 'image', label: { th: 'ภาพแวคคั่มสำเร็จผ่านแอป', en: 'Vacuum Completed Proof (App)', zh: 'App 抽真空完成截图/照片' } },
+      { tag: 'REMOTE_SN',   kind: 'image', label: { th: 'ภาพ SN บนรีโมท / ตัวเครื่อง (IDU & ODU)', en: 'Serial Number (SN) IDU / ODU / Remote', zh: '室内外机/遥控器 SN 序列号' } },
+      { tag: 'MI_HOME_APP', kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (แอร์ออนไลน์)', en: 'Mi Home App Connected Screenshot/Photo', zh: '米家 (Mi Home) App 联网成功照' } }
+    ],
+    washer: [
+      { tag: 'WM_FULL_VIEW', kind: 'image', label: { th: 'รูปภาพเต็มของเครื่องซักผ้า (หลังติดตั้งเสร็จ)', en: 'Full View of Installed Washing Machine', zh: '洗衣机安装完成全景照' } },
+      { tag: 'WM_OPERATION', kind: 'image', label: { th: 'รูปการทำงานของเครื่องซักผ้า (ทดสอบซัก/ปั่น)', en: 'Machine Operation / Test Run Photo', zh: '洗衣机运行试机照' } },
+      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (เครื่องซักผ้า)', en: 'Mi Home App Connected Photo', zh: '米家 (Mi Home) App 联网照' } },
+      { tag: 'WM_PIPING',    kind: 'image', label: { th: 'รูปการต่อท่อและก๊อก (ท่อน้ำเข้า ก๊อกน้ำ และท่อน้ำทิ้ง)', en: 'Water Pipe & Faucet Connection Photo', zh: '进排水管与水龙头连接照' } },
+      { tag: 'WM_BOLTS',     kind: 'image', label: { th: 'รูปการถอดน็อตล็อกถัง (ครบ 4 ตัวด้านหลัง)', en: '4 Rear Transit Bolts Removed Photo', zh: '拆除背部4颗运输螺栓照' } }
+    ],
+    fridge: [
+      { tag: 'FR_FULL_VIEW', kind: 'image', label: { th: 'รูปเต็มตัวเครื่องตู้เย็นและพื้นที่ติดตั้ง', en: 'Full Refrigerator View & Clearance', zh: '冰箱安装全景及散热间距照' } },
+      { tag: 'FR_LEVEL',     kind: 'image', label: { th: 'รูปปรับระดับขาตั้ง / ด้านข้างตู้เย็น', en: 'Leveled Feet & Side Clearance Photo', zh: '底脚调平与侧面照' } },
+      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (ตู้เย็น)', en: 'Mi Home App Connected Photo', zh: '米家 (Mi Home) App 联网照' } },
+      { tag: 'PRODUCT_SN',   kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง', en: 'Product Serial Number (SN)', zh: '机身 SN 序列号照' } }
+    ],
+    tv: [
+      { tag: 'TV_SCREEN_TEST', kind: 'image', label: { th: 'รูปภาพเต็มหน้าจอทีวีเปิดทดสอบภาพ/เสียง', en: 'Full TV Screen Powered-On Test', zh: '电视开机画面全景测试照' } },
+      { tag: 'TV_MOUNT',       kind: 'image', label: { th: 'รูปการยึดขาแขวนผนัง (VESA) / ขาตั้งทีวี', en: 'VESA Wall Mount / Stand Installation', zh: 'VESA 壁挂架/底座安装照' } },
+      { tag: 'TV_WIFI_REMOTE', kind: 'image', label: { th: 'ภาพเชื่อมต่อ Wi-Fi / Mi Home / รีโมท', en: 'Wi-Fi / Mi Home / Remote Connected', zh: 'Wi-Fi / 米家 / 遥控器连接照' } },
+      { tag: 'PRODUCT_SN',     kind: 'image', label: { th: 'ภาพ Serial Number (SN) ด้านหลังเครื่อง', en: 'TV Rear Serial Number (SN)', zh: '电视背部 SN 序列号照' } }
+    ],
+    vacuum: [
+      { tag: 'VC_DOCK_POS',  kind: 'image', label: { th: 'รูปเต็มตัวหุ่นยนต์และตำแหน่งแท่น Omni Station', en: 'Robot Vacuum & Omni Station Full View', zh: '扫地机与全能基站全景照' } },
+      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (ออนไลน์)', en: 'Mi Home App Connected Screenshot/Photo', zh: '米家 (Mi Home) App 联网照' } },
+      { tag: 'VC_TEST_DOCK', kind: 'image', label: { th: 'รูปทดสอบการทำงานและกลับแท่นชาร์จ', en: 'Operation & Auto-Docking Test Photo', zh: '试机与自动回充测试照' } },
+      { tag: 'PRODUCT_SN',   kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง/แท่น', en: 'Serial Number (SN) Unit/Dock', zh: '机身/基站 SN 序列号照' } }
+    ],
+    oow: [
+      { tag: 'OOW_BEFORE', kind: 'image', label: { th: 'รูปอาการเสียก่อนซ่อม', en: 'Before Repair / Fault Condition', zh: '维修前故障照' } },
+      { tag: 'OOW_PARTS',  kind: 'image', label: { th: 'รูปอะไหล่ที่เปลี่ยน / จุดดำเนินการซ่อม', en: 'Replaced Parts / Repair Work', zh: '更换配件/维修部位照' } },
+      { tag: 'OOW_AFTER',  kind: 'image', label: { th: 'รูปทดสอบการทำงานหลังซ่อมปกติ', en: 'After Repair Working Test', zh: '修后正常运行测试照' } },
+      { tag: 'PRODUCT_SN', kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง', en: 'Product Serial Number (SN)', zh: '机身 SN 序列号照' } }
+    ]
+  };
+
+  function getActivePhotoSlots() {
+    const cat = ($('j-category') && $('j-category').value) || 'air';
+    const prodSlots = PRODUCT_PHOTO_SLOTS[cat] || PRODUCT_PHOTO_SLOTS.air;
+    return [...prodSlots, ...COMMON_PHOTO_SLOTS].map((s, idx) => Object.assign({}, s, { num: idx + 1 }));
+  }
 
   const state = {
     lang: PCT_I18N.getLang(),
@@ -486,6 +569,8 @@
     $('j-category').addEventListener('change', () => {
       renderRiskWaiver();
       renderSurvey();
+      renderChecklist();
+      renderPhotoSlots();
       scheduleAutoSave();
     });
     $('j-pay-method').addEventListener('change', scheduleAutoSave);
@@ -554,7 +639,7 @@
 
     // Checklist, Export, Submit
     $('btn-tick-all-check').addEventListener('click', () => {
-      SO_CHECKLIST_ITEMS.forEach(c => { state.checklist[c.id] = true; });
+      getChecklistItems().forEach(c => { state.checklist[c.id] = true; });
       renderChecklist();
       scheduleAutoSave();
     });
@@ -1169,10 +1254,11 @@
   }
 
   /* ============================================================
-   * STEP 6: CHECKLIST
+   * STEP 6: PRODUCT-SPECIFIC CHECKLIST
    * ============================================================ */
   function renderChecklist() {
-    $('checklist-container').innerHTML = SO_CHECKLIST_ITEMS.map(item => `
+    const items = getChecklistItems();
+    $('checklist-container').innerHTML = items.map(item => `
       <label class="check-item">
         <input type="checkbox" ${state.checklist[item.id] ? 'checked' : ''} onchange="MobileApp.toggleCheck('${item.id}', this.checked)" />
         <span>${PCT.esc(L(item))}</span>
@@ -1180,11 +1266,60 @@
   }
 
   /* ============================================================
-   * STEP 7: DUAL CAMERA + GALLERY UPLOAD & LOCK-FREE SUBMIT
+   * STEP 7: PRODUCT-SPECIFIC PHOTOS + AUTO-SAVE TO PHONE DEVICE
    * ============================================================ */
+  function saveMediaToPhoneDevice(dataUrl, tag, ext, silent) {
+    if (!dataUrl || !String(dataUrl).startsWith('data:')) return;
+    const so = ($('j-so') && $('j-so').value.trim().replace(/[^\w-]/g, '')) || 'PCT';
+    const d = new Date();
+    const ts = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+    const fileName = `${so}_${tag}_${ts}.${ext || 'jpg'}`;
+    const mimeMatch = String(dataUrl).match(/^data:([^;]+);/);
+    const mime = (mimeMatch && mimeMatch[1]) || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg');
+
+    // 1. Native Android APK Bridge -> saves straight to Pictures/PCTTech or Movies/PCTTech!
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveToGallery === 'function') {
+      try {
+        window.AndroidBridge.saveToGallery(dataUrl, fileName, mime);
+        if (!silent) PCT.toast(`💾 บันทึกลงแกลเลอรีมือถือแล้ว (${fileName})`, 'success');
+        return;
+      } catch (_) {}
+    }
+
+    // 2. Web Browser / PWA -> instant local download to phone storage!
+    try {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 250);
+      if (!silent) PCT.toast(`💾 บันทึกไฟล์ลงเครื่องแล้ว (${fileName})`, 'success');
+    } catch (_) {}
+  }
+
+  function backupAllMediaToPhone() {
+    const slots = getActivePhotoSlots();
+    let count = 0;
+    slots.forEach((s, idx) => {
+      if (s.kind === 'video') {
+        if (state.cleaningVideo && state.cleaningVideo.dataUrl) {
+          count++;
+          setTimeout(() => saveMediaToPhoneDevice(state.cleaningVideo.dataUrl, s.tag, state.cleaningVideo.ext || 'mp4', true), idx * 250);
+        }
+      } else if (state.photos[s.tag]) {
+        count++;
+        setTimeout(() => saveMediaToPhoneDevice(state.photos[s.tag], s.tag, 'jpg', true), idx * 250);
+      }
+    });
+    if (!count) return PCT.toast('ยังไม่มีรูปหรือวิดีโอในเคสนี้', 'warning');
+    PCT.toast(`💾 กำลังบันทึกรูปและวิดีโอทั้งหมด ${count} ไฟล์ลงเครื่องโทรศัพท์...`, 'success');
+  }
+
   function renderPhotoSlots() {
-    $('photo-slots-grid').innerHTML = PHOTO_SLOTS.map(slot => {
-      const label = L(slot.label);
+    const slots = getActivePhotoSlots();
+    $('photo-slots-grid').innerHTML = slots.map(slot => {
+      const label = `${slot.num}. ${L(slot.label)}`;
       if (slot.kind === 'video') {
         const vid = state.cleaningVideo;
         return `
@@ -1192,8 +1327,8 @@
             <div style="font-size:12px;font-weight:700;">🎬 ${PCT.esc(label)}</div>
             ${vid ? `
               <video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video>
-              <div style="font-size:11px;color:var(--success);font-weight:600;">${vid.sizeMB} MB (${PCT.esc(vid.name)})</div>
-            ` : '<div style="font-size:11px;color:var(--muted);">MP4 / MOV ≤ 20 MB</div>'}
+              <div style="font-size:11px;color:var(--success);font-weight:600;">✅ ${vid.sizeMB} MB (${PCT.esc(vid.name)}) • เซฟลงเครื่องแล้ว</div>
+            ` : '<div style="font-size:11px;color:var(--muted);">MP4 / MOV ≤ 20 MB (บันทึกเข้าเครื่องอัตโนมัติ)</div>'}
             <div style="display:flex;gap:6px;">
               <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
                 🎥 ${T('s7.btn_camera')}
@@ -1220,11 +1355,11 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <label class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;flex:1;">
               ${T('s7.btn_camera')}
-              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this)" />
+              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this, true)" />
             </label>
             <label class="btn ${slot.isSlip || slot.isSurveyPhoto ? 'btn-primary' : 'btn-ghost'} btn-sm" style="cursor:pointer;flex:1;">
               ${T('s7.btn_gallery')}
-              <input type="file" accept="image/*" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this)" />
+              <input type="file" accept="image/*" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this, false)" />
             </label>
             ${autoBtn}
           </div>
@@ -1244,17 +1379,21 @@
     reader.onload = e => {
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
       state.cleaningVideo = { dataUrl: e.target.result, ext, sizeMB, name: file.name };
+      saveMediaToPhoneDevice(e.target.result, 'CLEANING_VIDEO', ext, false);
       renderPhotoSlots();
       scheduleAutoSave();
     };
     reader.readAsDataURL(file);
   }
 
-  async function onPhotoSelected(tag, input) {
+  async function onPhotoSelected(tag, input, fromCamera) {
     const file = input.files && input.files[0];
     if (!file) return;
     try {
-      state.photos[tag] = await PCT.compressImageFile(file, 1100, 0.72);
+      const compressed = await PCT.compressImageFile(file, 1100, 0.72);
+      state.photos[tag] = compressed;
+      // ALWAYS save captured/selected photo to phone storage as safety backup!
+      saveMediaToPhoneDevice(compressed, tag, 'jpg', false);
       renderPhotoSlots();
       scheduleAutoSave();
     } catch (e) {
@@ -1489,7 +1628,7 @@
     const tot = computeTotals();
     const discNote = (tot.discountPct > 0 ? `[ลด ${tot.discountPct}%] ` : '') + ($('j-discount-note').value.trim() || '');
     const mediaList = [];
-    PHOTO_SLOTS.forEach(s => {
+    getActivePhotoSlots().forEach(s => {
       if (s.kind === 'video') {
         if (state.cleaningVideo) {
           mediaList.push({ tag: s.tag, label: L(s.label), type: 'video', ext: state.cleaningVideo.ext, dataUrl: state.cleaningVideo.dataUrl });
@@ -1527,7 +1666,7 @@
       },
       customRiskNote: $('rw-custom-note').value.trim(),
       checklistData: state.checklist,
-      checklistPassed: SO_CHECKLIST_ITEMS.every(c => state.checklist[c.id]),
+      checklistPassed: getChecklistItems().every(c => state.checklist[c.id]),
       surveyCategory: currentProductKey(),
       surveyMode: state.surveyMode
     };
@@ -2387,7 +2526,7 @@
     pickSurvey(qid, val) { state.survey[qid] = val; renderSurvey(); scheduleAutoSave(); },
     showLineOaPostScreen,
     clearSig(k) { if (state.sigs[k]) state.sigs[k].clear(); },
-    onPhotoSelected, onVideoSelected, regenSystemImage, exportCustomerPng,
+    onPhotoSelected, onVideoSelected, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
     submitTransfer, confirmReceipt,
     resumeDraft, removeLocalDraft,
     openEditJobModal, syncEditMeta, renderEditItems, addEditItem, submitEditJob,
