@@ -1,11 +1,10 @@
 {
   "version": "1.0.0",
-  "webVersion": "2.0.0",
   "versionCode": 10000,
   "packageId": "com.pct.technician.v1",
   "apk": "downloads/PCT-v1.apk",
   "bytes": 49656,
-  "sha256": "8696dc19d58afd391e18b3e79f56c2ebef4ef32f0bcd1a322d7dd24bdf753e0d",
-  "builtAt": "2026-12-10",
+  "sha256": "2af46d4ea39bb9674b4e1faf52368dbf59df10b0cc2c499e09ad3e6ba505cc36",
+  "builtAt": "2026-12-11",
   "minAndroid": "8.0"
 }
