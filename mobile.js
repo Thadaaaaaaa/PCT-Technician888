@@ -2134,18 +2134,110 @@
     }
   }
 
+  function fmtCm(mm) {
+    const n = Number(mm || 0);
+    if (!n) return '-';
+    const cm = Math.round(n) / 10;
+    return (Number.isInteger(cm) ? cm.toFixed(0) : cm.toFixed(1)) + ' ซม.';
+  }
+
+  function buildPhotoDimOverlaySvg(sp) {
+    const uid = String(sp.id || 'x').replace(/[^a-z0-9]/gi, '');
+    const cat = sp.category;
+    const lbl = (x, y, text, bg = '#0F4C81') => {
+      const w = Math.max(76, text.length * 8.2 + 18);
+      return `
+        <rect x="${x - w / 2}" y="${y - 13}" width="${w}" height="24" rx="12" fill="${bg}" fill-opacity="0.94" stroke="#FFFFFF" stroke-width="1.5"/>
+        <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="13" font-weight="800" fill="#FFFFFF" font-family="sans-serif">${PCT.esc(text)}</text>`;
+    };
+    const arrow = (x1, y1, x2, y2, color = '#0F4C81') => `
+      <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="2.6" marker-start="url(#as-${uid})" marker-end="url(#ae-${uid})"/>`;
+
+    let body = '';
+    if (cat === 'ac') {
+      // Left: IDU (Indoor Unit) | Right: ODU (Outdoor Unit)
+      body = `
+        ${arrow(64, 108, 412, 108, '#0F4C81')}
+        ${lbl(238, 88, 'กว้าง ' + fmtCm(sp.w), '#0F4C81')}
+        ${arrow(44, 140, 44, 314, '#0F4C81')}
+        ${lbl(94, 344, 'สูง ' + fmtCm(sp.h), '#0369A1')}
+        ${arrow(376, 336, 424, 304, '#0284C7')}
+        ${lbl(338, 366, 'ลึก ' + fmtCm(sp.d), '#0284C7')}
+
+        ${arrow(468, 92, 742, 92, '#1E293B')}
+        ${lbl(605, 70, 'ODU กว้าง ' + fmtCm(sp.subW || 860), '#1E293B')}
+        ${arrow(758, 122, 758, 348, '#1E293B')}
+        ${lbl(710, 382, 'สูง ' + fmtCm(sp.subH || 551), '#334155')}
+        ${arrow(468, 362, 542, 362, '#475569')}
+        ${lbl(524, 392, 'ลึก ' + fmtCm(sp.subD || 331), '#475569')}`;
+    } else if (cat === 'fridge') {
+      body = `
+        ${arrow(270, 42, 520, 42, '#0F4C81')}
+        ${lbl(395, 22, 'กว้าง ' + fmtCm(sp.w), '#0F4C81')}
+        ${arrow(238, 66, 238, 412, '#0F4C81')}
+        ${lbl(154, 240, 'สูง ' + fmtCm(sp.h), '#0369A1')}
+        ${arrow(536, 398, 622, 368, '#0284C7')}
+        ${lbl(646, 392, 'ลึก ' + fmtCm(sp.d), '#0284C7')}`;
+    } else if (cat === 'washer') {
+      body = `
+        ${arrow(248, 56, 542, 56, '#0F4C81')}
+        ${lbl(395, 34, 'กว้าง ' + fmtCm(sp.w), '#0F4C81')}
+        ${arrow(222, 82, 222, 396, '#0F4C81')}
+        ${lbl(140, 240, 'สูง ' + fmtCm(sp.h), '#0369A1')}
+        ${arrow(556, 384, 636, 354, '#0284C7')}
+        ${lbl(656, 382, 'ลึก ' + fmtCm(sp.d), '#0284C7')}`;
+    } else if (cat === 'tv') {
+      const vesaCm = sp.vesa ? sp.vesa.replace(/(\d+)\s*[×x]\s*(\d+)\s*มม\.?/gi, (_, a, b) => `${Number(a)/10}×${Number(b)/10} ซม.`) : '';
+      body = `
+        ${arrow(46, 98, 386, 98, '#0F4C81')}
+        ${lbl(216, 76, 'กว้าง ' + fmtCm(sp.w), '#0F4C81')}
+        ${arrow(30, 122, 30, 326, '#0F4C81')}
+        ${lbl(94, 362, 'สูง ' + fmtCm(sp.h), '#0369A1')}
+        ${lbl(276, 362, 'หนา ' + fmtCm(sp.d), '#0284C7')}
+
+        <rect x="546" y="198" width="96" height="80" rx="6" fill="rgba(14,165,233,0.16)" stroke="#0EA5E9" stroke-width="2.5" stroke-dasharray="6 4"/>
+        ${lbl(594, 314, 'VESA ' + (vesaCm || sp.vesa || '-'), '#0284C7')}`;
+    } else {
+      // Vacuum + Omni Base Station
+      body = `
+        ${arrow(156, 392, 412, 392, '#0F4C81')}
+        ${lbl(284, 422, 'หุ่นยนต์ Ø ' + fmtCm(sp.w) + ' • สูง ' + fmtCm(sp.h), '#0F4C81')}
+        ${arrow(320, 48, 560, 48, '#1E293B')}
+        ${lbl(440, 26, 'แท่น กว้าง ' + fmtCm(sp.subW || 340), '#1E293B')}
+        ${arrow(594, 72, 594, 344, '#334155')}
+        ${lbl(684, 206, 'แท่นสูง ' + fmtCm(sp.subH || 586), '#334155')}
+        ${arrow(554, 360, 646, 330, '#475569')}
+        ${lbl(670, 362, 'ลึก ' + fmtCm(sp.subD || 427), '#475569')}`;
+    }
+
+    return `
+      <svg class="spec-dim-svg" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <marker id="as-${uid}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 10 1 L 0 5 L 10 9 z" fill="#0F4C81"/>
+          </marker>
+          <marker id="ae-${uid}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F4C81"/>
+          </marker>
+        </defs>
+        ${body}
+      </svg>`;
+  }
+
   function openSpecPhotoZoom(specId) {
     const sp = (state.kb.specs || []).find(x => x.id === specId);
     if (!sp) return;
     const title = state.lang === 'en' ? (sp.nameEn || sp.nameTh) : (state.lang === 'zh' ? (sp.nameZh || sp.nameTh) : sp.nameTh);
     const clr = state.lang === 'en' ? (sp.clearanceEn || sp.clearanceTh) : (state.lang === 'zh' ? (sp.clearanceZh || sp.clearanceTh) : sp.clearanceTh);
     $('qr-lightbox-body').innerHTML = `
-      <h3 style="margin:0 0 6px;color:var(--primary);font-size:15px;">${PCT.esc(title)}</h3>
-      <img src="${PCT.esc(sp.imageUrl)}" class="qr-lightbox-img" alt="${PCT.esc(sp.modelCode)}" style="max-height:55vh;object-fit:contain;background:#fff;" />
-      <div class="spec-dim-overlay" style="margin:8px 0;">
-        <span class="spec-dim-pill">📏 ${PCT.esc(sp.mainDims)}</span>
-        ${sp.subDims ? `<span class="spec-dim-pill sub">📦 ${PCT.esc(sp.subDims)}</span>` : ''}
-        ${sp.vesa ? `<span class="spec-dim-pill vesa">🔩 VESA ${PCT.esc(sp.vesa)}</span>` : ''}
+      <h3 style="margin:0 0 8px;color:var(--primary);font-size:15px;">${PCT.esc(title)}</h3>
+      <div class="spec-photo-stage" style="cursor:default;margin:0 0 10px;">
+        <img src="${PCT.esc(sp.imageUrl)}" class="spec-photo-img" alt="${PCT.esc(sp.modelCode)}" />
+        ${buildPhotoDimOverlaySvg(sp)}
+      </div>
+      <div class="spec-grid" style="text-align:left;">
+        <div class="spec-kv"><strong>📏 ขนาดตัวเครื่อง (มม.)</strong>${PCT.esc(sp.mainDims)}</div>
+        <div class="spec-kv"><strong>📦 ขนาดเสริม / ODU / VESA</strong>${PCT.esc(sp.subDims || '-')}</div>
       </div>
       <div style="text-align:left;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px;font-size:12px;color:#78350F;margin-top:8px;">
         <strong>🔧 ข้อควรเช็กก่อนติดตั้ง:</strong><br/>${PCT.esc(clr || '-')}
@@ -2165,7 +2257,7 @@
         if (!q) return true;
         return `${sp.modelCode} ${sp.nameTh} ${sp.nameEn} ${sp.nameZh} ${sp.mainDims} ${sp.subDims} ${sp.keywords || ''}`.toLowerCase().includes(q);
       });
-      $('kb-stats').textContent = `📐 ${list.length} รุ่นสินค้า Xiaomi (พร้อมรูปจริงออฟไลน์ • อ้างอิง mi.com/th)`;
+      $('kb-stats').textContent = `📐 ${list.length} รุ่นสินค้า Xiaomi (พร้อมเส้นวัด ซม. บนภาพจริง • อ้างอิง mi.com/th)`;
       $('kb-results').innerHTML = list.map(sp => {
         const title = state.lang === 'en' ? (sp.nameEn || sp.nameTh) : (state.lang === 'zh' ? (sp.nameZh || sp.nameTh) : sp.nameTh);
         const clr = state.lang === 'en' ? (sp.clearanceEn || sp.clearanceTh) : (state.lang === 'zh' ? (sp.clearanceZh || sp.clearanceTh) : sp.clearanceTh);
@@ -2181,14 +2273,10 @@
             <div class="spec-photo-stage" onclick="MobileApp.openSpecPhotoZoom('${PCT.esc(sp.id)}')">
               <span class="spec-zoom-tag">🔍 แตะขยาย</span>
               <img src="${PCT.esc(sp.imageUrl)}" class="spec-photo-img" alt="${PCT.esc(sp.modelCode)}" loading="lazy" />
-              <div class="spec-dim-overlay">
-                <span class="spec-dim-pill">↔ ก ${sp.w || '-'} × ล ${sp.d || '-'} × ส ${sp.h || '-'} มม.</span>
-                ${sp.subW ? `<span class="spec-dim-pill sub">${sp.category === 'ac' ? 'ODU' : 'แท่น'}: ${sp.subW}×${sp.subD}×${sp.subH} มม.</span>` : ''}
-                ${sp.vesa ? `<span class="spec-dim-pill vesa">VESA ${PCT.esc(sp.vesa)}</span>` : ''}
-              </div>
+              ${buildPhotoDimOverlaySvg(sp)}
             </div>
             <div class="spec-grid">
-              <div class="spec-kv"><strong>📏 ขนาดตัวเครื่อง (Dimensions)</strong>${PCT.esc(sp.mainDims)}</div>
+              <div class="spec-kv"><strong>📏 ขนาดตัวเครื่อง (มม.)</strong>${PCT.esc(sp.mainDims)}</div>
               <div class="spec-kv"><strong>📦 ขนาดเสริม / ODU / แท่น / VESA</strong>${PCT.esc(sp.subDims || '-')}</div>
             </div>
             <div style="margin-top:8px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;color:#78350F;">

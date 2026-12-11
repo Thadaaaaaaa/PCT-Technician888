@@ -7,7 +7,7 @@
   <title>PCT v2 — แอปทีมช่างหน้างาน</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./mobile.css?v=210" />
+  <link rel="stylesheet" href="./mobile.css?v=212" />
 </head>
 <body>
   <!-- TOPBAR (APK button removed — shown ONLY inside Settings tab) -->
@@ -86,8 +86,8 @@
           <div class="form-grid">
             <div class="field" style="grid-column:1 / -1;">
               <label data-i18n="s1.so">เลขคำสั่งบริการ (Order Number) *</label>
-              <input id="j-so" type="text" placeholder="ASTH26120380021900" autocomplete="off" style="font-weight:700;letter-spacing:.6px;text-transform:uppercase;" />
-              <div id="j-so-status" class="order-status hint">กรอกให้ครบ 18 หลัก เช่น ASTH26120380021900</div>
+              <input id="j-so" type="text" placeholder="ASTH.............." autocomplete="off" style="font-weight:700;letter-spacing:.6px;text-transform:uppercase;" />
+              <div id="j-so-status" class="order-status hint">กรอกให้ครบ 18 หลัก เช่น ASTH..............</div>
             </div>
             <div class="field">
               <label data-i18n="s1.date">วันที่ให้บริการ</label>
@@ -623,14 +623,14 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=210"></script>
+  <script src="./config.js?v=212"></script>
   <script src="./i18n.js?v=211"></script>
   <script src="./db.js?v=210"></script>
   <script src="./catalog-seed.js?v=210"></script>
   <script src="./knowledge-seed.js?v=210"></script>
   <script src="./product-specs-seed.js?v=210"></script>
   <script src="./shared.js?v=210"></script>
-  <script src="./mobile.js?v=211"></script>
+  <script src="./mobile.js?v=212"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

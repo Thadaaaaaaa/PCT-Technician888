@@ -22,7 +22,7 @@ window.PCT_CONFIG = {
     prefixes: ['ASTH'],
     length: 18,
     digitsAfterPrefix: true,
-    example: 'ASTH26120380021900'
+    example: 'ASTH..............'
   },
 
   defaultVehicles: [

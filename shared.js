@@ -154,7 +154,7 @@
     return {
       prefixes: prefixes.length ? prefixes : ['ASTH'],
       length: length > 0 ? length : 18,
-      example: cfg.example || 'ASTH26120380021900'
+      example: cfg.example || 'ASTH..............'
     };
   }
 

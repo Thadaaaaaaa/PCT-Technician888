@@ -609,8 +609,8 @@
       <h3 style="margin:0 0 10px;">➕ สร้าง Order / ใบงานใหม่จากหน้า Admin</h3>
       <div class="form-grid">
         <div class="field">
-          <label>เลข Order (ครบ 18 หลัก เช่น ASTH26120380021900) *</label>
-          <input id="ao-so" class="input" value="${PCT.esc(src ? src.SO_Number : '')}" placeholder="ASTH26120380021900" style="text-transform:uppercase;font-weight:700;" />
+          <label>เลข Order (ครบ 18 หลัก เช่น ASTH..............) *</label>
+          <input id="ao-so" class="input" value="${PCT.esc(src ? src.SO_Number : '')}" placeholder="ASTH.............." style="text-transform:uppercase;font-weight:700;" />
         </div>
         <div class="field"><label>วันที่ให้บริการ</label><input id="ao-date" type="date" class="input" value="${PCT.esc(src ? src.Service_Date : PCT.todayStr())}" /></div>
         <div class="field"><label>ทะเบียนรถ (ตัดสต็อกคันนี้) *</label><select id="ao-plate" class="input">${plates}</select></div>
@@ -756,7 +756,7 @@
         <div class="field"><label>ชื่อลูกค้า / นิติบุคคล *</label><input id="md-cname" class="input" /></div>
         <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="md-ctax" class="input" maxlength="13" /></div>
         <div class="field"><label>สาขา</label><input id="md-cbranch" class="input" value="สำนักงานใหญ่" /></div>
-        <div class="field"><label>เลข Order อ้างอิง</label><input id="md-so" class="input" placeholder="ASTH26120380021900" /></div>
+        <div class="field"><label>เลข Order อ้างอิง</label><input id="md-so" class="input" placeholder="ASTH.............." /></div>
       </div>
       <div class="field"><label>ที่อยู่ลูกค้า</label><input id="md-caddr" class="input" /></div>
       <div class="toolbar">
