@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -32,6 +33,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
+    private long lastBackPressMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,6 +41,10 @@ public class MainActivity extends Activity {
 
         webView = new WebView(this);
         setContentView(webView);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -61,7 +67,8 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 if (host.contains("lin.ee") || host.contains("line.me") ||
-                    host.contains("docs.google.com") || host.contains("drive.google.com")) {
+                    host.contains("docs.google.com") || host.contains("drive.google.com") ||
+                    host.contains("mi.com")) {
                     openExternal(uri);
                     return true;
                 }
@@ -82,14 +89,31 @@ public class MainActivity extends Activity {
                 }
                 filePathCallback = callback;
 
+                boolean isVideo = false;
+                if (params != null && params.getAcceptTypes() != null) {
+                    for (String t : params.getAcceptTypes()) {
+                        if (t != null && t.toLowerCase(Locale.US).contains("video")) {
+                            isVideo = true;
+                            break;
+                        }
+                    }
+                }
+
                 Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
                 contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
-                contentIntent.setType("image/*");
+                contentIntent.setType(isVideo ? "video/*" : "image/*");
 
-                Intent cameraIntent = createCameraIntent();
-                Intent chooser = Intent.createChooser(contentIntent, "เลือกหรือถ่ายรูปภาพ");
-                if (cameraIntent != null) {
-                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                Intent chooser = Intent.createChooser(contentIntent, isVideo ? "เลือกหรือถ่ายวิดีโอ" : "เลือกจากคลังภาพ หรือ ถ่ายรูป");
+                if (!isVideo && params != null && params.isCaptureEnabled()) {
+                    Intent cameraIntent = createCameraIntent();
+                    if (cameraIntent != null) {
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                    }
+                } else if (!isVideo) {
+                    Intent cameraIntent = createCameraIntent();
+                    if (cameraIntent != null) {
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cameraIntent});
+                    }
                 }
                 try {
                     startActivityForResult(chooser, FILE_CHOOSER_REQ);
@@ -117,6 +141,12 @@ public class MainActivity extends Activity {
         }
 
         webView.loadUrl(START_URL);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
     }
 
     private Intent createCameraIntent() {
@@ -169,10 +199,21 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+        if (webView != null) {
+            webView.evaluateJavascript("window.PCT_HANDLE_BACK ? String(window.PCT_HANDLE_BACK()) : 'false'", value -> {
+                if ("\"true\"".equals(value) || "true".equals(value)) {
+                    return; // Web app handled Back safely (closed modal / stepped back / showed toast)
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastBackPressMs < 2000) {
+                    MainActivity.super.onBackPressed();
+                } else {
+                    lastBackPressMs = now;
+                    Toast.makeText(MainActivity.this, "กดย้อนกลับอีกครั้งเพื่อออกจากแอป", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return;
         }
+        super.onBackPressed();
     }
 }

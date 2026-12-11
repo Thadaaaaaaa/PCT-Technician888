@@ -27,7 +27,7 @@ const WB_IDS = {
 
 const DEFAULT_DRIVE_ROOT_ID = '13FQKKzrVDlgBBJNCrS24X2N3l2BNdG5G';
 const DEFAULT_MANAGER_EMAIL = 'thada.konklang96@gmail.com';
-const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days persistent signed token (never evicted like CacheService!)
 
 /* ============================================================
  * ONE-CLICK V2 MIGRATION & SCHEMA SETUP (SAFE / IDEMPOTENT)
@@ -117,7 +117,7 @@ function setupV2Schema() {
  * HTTP ENTRY POINTS
  * ============================================================ */
 function doGet() {
-  return jsonOut_({ ok: true, service: 'PCT v2 API', version: '2.0.0', time: new Date().toISOString() });
+  return jsonOut_({ ok: true, service: 'PCT v2 API', version: '2.1.0', time: new Date().toISOString() });
 }
 
 function doPost(e) {
@@ -227,6 +227,33 @@ function requireManager_(sess) {
   if (r !== 'MANAGER') throw new Error('FORBIDDEN: MANAGER_ONLY — เฉพาะ Manager (ADMIN01) เท่านั้นที่ทำรายการนี้ได้');
 }
 
+function getSigningSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let sec = props.getProperty('PCT_SIGN_SECRET');
+  if (!sec) {
+    sec = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('PCT_SIGN_SECRET', sec);
+  }
+  return sec;
+}
+
+function hmacSign_(dataStr) {
+  const bytes = Utilities.computeHmacSha256Signature(String(dataStr), getSigningSecret_(), Utilities.Charset.UTF_8);
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+
+function createSignedToken_(sessObj) {
+  const payload = {
+    u: sessObj.userId,
+    n: sessObj.fullName,
+    r: sessObj.role,
+    p: sessObj.defaultPlate || '',
+    exp: Date.now() + SESSION_TTL_MS
+  };
+  const b64 = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify(payload), 'application/json').getBytes()).replace(/=+$/, '');
+  return 'PCT2.' + b64 + '.' + hmacSign_(b64);
+}
+
 function handleLogin_(payload) {
   const uid = String(payload.userId || '').trim().toUpperCase();
   const pin = String(payload.pin || '').trim();
@@ -237,19 +264,50 @@ function handleLogin_(payload) {
     return { ok: false, error: 'ไม่พบรหัสพนักงานหรือบัญชีถูกปิดใช้งาน' };
   }
   const stored = String(user.PIN_Hash || '').trim();
-  const match = (stored === pin) || (stored === sha256Hex_(pin)) || (stored === sha256Hex_(uid + ':' + pin));
+  const match = (stored === pin) || (stored.toLowerCase() === sha256Hex_(pin)) || (stored.toLowerCase() === sha256Hex_(uid + ':' + pin));
   if (!match) return { ok: false, error: 'รหัสผ่าน / PIN ไม่ถูกต้อง' };
 
   const role = normalizeUserRole_(uid, user.Role);
-  const token = Utilities.getUuid().replace(/-/g, '') + Date.now().toString(36);
-  const sess = { userId: uid, fullName: user.Full_Name, role, defaultPlate: user.Default_Plate || '', token };
-  CacheService.getScriptCache().put('SESS_' + token, JSON.stringify(sess), SESSION_TTL_SEC);
+  const sessBase = { userId: uid, fullName: user.Full_Name, role, defaultPlate: user.Default_Plate || '' };
+  const token = createSignedToken_(sessBase);
+  const sess = Object.assign({}, sessBase, { token });
+  try { CacheService.getScriptCache().put('SESS_' + token, JSON.stringify(sess), 21600); } catch (e) {}
   appendAudit_(sess, 'LOGIN', 'USER', uid, { role });
   return { ok: true, session: sess };
 }
 
+function isUserActiveCached_(uid) {
+  const cache = CacheService.getScriptCache();
+  const key = 'UACT_' + uid;
+  const cached = cache.get(key);
+  if (cached !== null) return cached === '1';
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const rows = sheetToObjects_(wb3.getSheetByName('Users_Auth'));
+  const user = rows.find(u => String(u.User_ID || '').trim().toUpperCase() === uid);
+  const active = Boolean(user && String(user.Active || '').trim() !== 'ไม่');
+  try { cache.put(key, active ? '1' : '0', 300); } catch (e) {}
+  return active;
+}
+
 function verifyToken_(token) {
   if (!token) return null;
+  // 1. Stateless 30-day signed token (never evicted by Google CacheService!)
+  if (token.indexOf('PCT2.') === 0) {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const b64 = parts[1], sig = parts[2];
+    if (hmacSign_(b64) !== sig) return null;
+    try {
+      const jsonStr = Utilities.newBlob(Utilities.base64DecodeWebSafe(b64)).getDataAsString('UTF-8');
+      const data = JSON.parse(jsonStr);
+      if (!data.u || !data.exp || Date.now() > Number(data.exp)) return null;
+      if (!isUserActiveCached_(String(data.u).toUpperCase())) return null;
+      return { userId: data.u, fullName: data.n || data.u, role: normalizeUserRole_(data.u, data.r), defaultPlate: data.p || '', token };
+    } catch (e) {
+      return null;
+    }
+  }
+  // 2. Legacy CacheService token fallback
   const raw = CacheService.getScriptCache().get('SESS_' + token);
   if (!raw) return null;
   try { return JSON.parse(raw); } catch (e) { return null; }

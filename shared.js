@@ -8,6 +8,7 @@
 
   const STORAGE_API_URL = 'pct.v1.apiUrl';
   const STORAGE_SESSION = 'pct.v1.session';
+  const STORAGE_LAST_UID = 'pct.v2.lastUid';
 
   function round2(n) {
     return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
@@ -87,8 +88,37 @@
   }
 
   function setSession(sess) {
-    if (!sess) localStorage.removeItem(STORAGE_SESSION);
-    else localStorage.setItem(STORAGE_SESSION, JSON.stringify(sess));
+    if (!sess) {
+      localStorage.removeItem(STORAGE_SESSION);
+      if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', null);
+    } else {
+      localStorage.setItem(STORAGE_SESSION, JSON.stringify(sess));
+      if (sess.userId) localStorage.setItem(STORAGE_LAST_UID, String(sess.userId).trim().toUpperCase());
+      if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', sess);
+    }
+  }
+
+  async function restoreSessionAsync() {
+    const local = getSession();
+    if (local && local.token) return local;
+    if (global.PCT_DB && global.PCT_DB.getCache) {
+      try {
+        const idbSess = await global.PCT_DB.getCache('session');
+        if (idbSess && idbSess.token) {
+          localStorage.setItem(STORAGE_SESSION, JSON.stringify(idbSess));
+          return idbSess;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function getSavedLoginId() {
+    return localStorage.getItem(STORAGE_LAST_UID) || '';
+  }
+
+  function setSavedLoginId(uid) {
+    if (uid) localStorage.setItem(STORAGE_LAST_UID, String(uid).trim().toUpperCase());
   }
 
   /* ============================================================
@@ -397,6 +427,7 @@
 
   global.PCT = {
     api, uploadMediaList, getApiUrl, setApiUrl, getSession, setSession,
+    restoreSessionAsync, getSavedLoginId, setSavedLoginId,
     normalizeRole, isManager, isAdminOrManager,
     getOrderRule, validateOrderNumber,
     isLiveMode: () => Boolean(getApiUrl()),

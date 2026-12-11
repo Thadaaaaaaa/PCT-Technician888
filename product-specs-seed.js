@@ -9,6 +9,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-ac-pro-eco-1hp',
     category: 'ac',
+    imageUrl: './assets/products/ac-pro-eco.jpg',
     modelCode: 'Mijia AC Pro Eco 1.0HP (9,000 BTU)',
     nameTh: 'แอร์ Mijia Pro Eco Inverter 9,000–12,000 BTU (1.0–1.5 HP)',
     nameEn: 'Mijia Air Conditioner Pro Eco Inverter 1.0–1.5 HP',
@@ -27,6 +28,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-ac-eco-compact',
     category: 'ac',
+    imageUrl: './assets/products/ac-pro-eco.jpg',
     modelCode: 'Mijia AC Eco Inverter (Compact IDU)',
     nameTh: 'แอร์ Mijia Eco Inverter รุ่นตัวเครื่องกะทัดรัด (9,000 BTU)',
     nameEn: 'Mijia Air Conditioner Eco Inverter (Compact)',
@@ -45,6 +47,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-ac-gentleair-24k',
     category: 'ac',
+    imageUrl: './assets/products/ac-gentleair.jpg',
     modelCode: 'Mijia AC GentleAir 7.0 kW (~24,000 BTU)',
     nameTh: 'แอร์ Mijia GentleAir Inverter 18,000–24,000 BTU (2.0–2.5 HP)',
     nameEn: 'Mijia Air Conditioner GentleAir 7.0 kW',
@@ -65,6 +68,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-fridge-cross-510l',
     category: 'fridge',
+    imageUrl: './assets/products/fridge-cross-510l.jpg',
     modelCode: 'Mijia Refrigerator Cross Door 510L',
     nameTh: 'ตู้เย็น Mijia 4 ประตู Cross Door 510 ลิตร (บาง 60 ซม.)',
     nameEn: 'Mijia Refrigerator Cross Door 510L',
@@ -82,6 +86,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-fridge-sbs-635l',
     category: 'fridge',
+    imageUrl: './assets/products/fridge-sbs-635l.jpg',
     modelCode: 'Mijia Refrigerator Side-by-Side 635L',
     nameTh: 'ตู้เย็น Mijia 2 ประตู Side-by-Side 635 ลิตร',
     nameEn: 'Mijia Refrigerator Side-by-Side 635L',
@@ -99,6 +104,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-fridge-pro-560l',
     category: 'fridge',
+    imageUrl: './assets/products/fridge-cross-510l.jpg',
     modelCode: 'Mijia Refrigerator Pro Cross Door 560L',
     nameTh: 'ตู้เย็น Mijia Pro Cross Door 560 ลิตร (Built-in Slim)',
     nameEn: 'Mijia Refrigerator Pro Cross Door 560L',
@@ -118,6 +124,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-washer-9kg',
     category: 'washer',
+    imageUrl: './assets/products/washer-front.jpg',
     modelCode: 'Mijia Front Load Washer Dryer 9kg',
     nameTh: 'เครื่องซักและอบผ้าฝาหน้า Mijia 9 กก. (ตัวเครื่องบาง)',
     nameEn: 'Mijia Front Load Washer Dryer 9kg',
@@ -135,6 +142,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-washer-10.5kg',
     category: 'washer',
+    imageUrl: './assets/products/washer-front.jpg',
     modelCode: 'Mijia Front Load Washer Dryer 10.5kg',
     nameTh: 'เครื่องซักและอบผ้าฝาหน้า Mijia 10.5 กก.',
     nameEn: 'Mijia Front Load Washer Dryer 10.5kg',
@@ -154,6 +162,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-tv-32',
     category: 'tv',
+    imageUrl: './assets/products/tv-vesa.jpg',
     modelCode: 'Xiaomi TV A 32" (2025/2026)',
     nameTh: 'ทีวี Xiaomi TV A 32 นิ้ว',
     nameEn: 'Xiaomi TV A 32" (2025/2026)',
@@ -172,6 +181,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-tv-43',
     category: 'tv',
+    imageUrl: './assets/products/tv-vesa.jpg',
     modelCode: 'Xiaomi TV A / A Pro / Mini LED 43"',
     nameTh: 'ทีวี Xiaomi 43 นิ้ว (A / A Pro / Mini LED)',
     nameEn: 'Xiaomi TV 43" (A / A Pro / Mini LED)',
@@ -190,6 +200,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-tv-55',
     category: 'tv',
+    imageUrl: './assets/products/tv-vesa.jpg',
     modelCode: 'Xiaomi TV A Pro 55" (2025/2026)',
     nameTh: 'ทีวี Xiaomi TV A Pro 55 นิ้ว (4K QLED)',
     nameEn: 'Xiaomi TV A Pro 55" (4K QLED)',
@@ -208,6 +219,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-tv-65',
     category: 'tv',
+    imageUrl: './assets/products/tv-vesa.jpg',
     modelCode: 'Xiaomi TV S Mini LED / A Pro 65"',
     nameTh: 'ทีวี Xiaomi S Mini LED / A Pro 65 นิ้ว',
     nameEn: 'Xiaomi TV S Mini LED / A Pro 65"',
@@ -228,6 +240,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-vac-x20plus',
     category: 'vacuum',
+    imageUrl: './assets/products/vacuum-omni.jpg',
     modelCode: 'Xiaomi Robot Vacuum X20+ (All-in-One Omni)',
     nameTh: 'หุ่นยนต์ดูดฝุ่นถูพื้น Xiaomi Robot Vacuum X20+ พร้อมแท่นซักผ้า',
     nameEn: 'Xiaomi Robot Vacuum X20+ (with Omni Station)',
@@ -246,6 +259,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-vac-x20',
     category: 'vacuum',
+    imageUrl: './assets/products/vacuum-omni.jpg',
     modelCode: 'Xiaomi Robot Vacuum X20',
     nameTh: 'หุ่นยนต์ดูดฝุ่น Xiaomi Robot Vacuum X20 (แท่นซักม็อบ)',
     nameEn: 'Xiaomi Robot Vacuum X20 (with Mop-Cleaning Station)',
@@ -264,6 +278,7 @@ window.PCT_PRODUCT_SPECS_SEED = [
   {
     id: 'spec-vac-mop2-ultra',
     category: 'vacuum',
+    imageUrl: './assets/products/vacuum-omni.jpg',
     modelCode: 'Mi Robot Vacuum-Mop 2 Ultra / Vacuum 5 Pro',
     nameTh: 'หุ่นยนต์ดูดฝุ่น Xiaomi Robot Vacuum-Mop 2 Ultra (แท่นเก็บฝุ่น)',
     nameEn: 'Mi Robot Vacuum-Mop 2 Ultra (Auto-Empty Station)',

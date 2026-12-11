@@ -194,9 +194,11 @@
       'kb.title': '📖 คลังความรู้, Error Code & ขนาดสินค้า Xiaomi',
       'kb.sync': '🔄 อัปเดตจากชีท',
       'kb.tab_error': '🧰 Error Code',
-      'kb.tab_specs': '📐 ขนาด & สเปกสินค้า',
+      'kb.tab_specs': '📐 ขนาดสินค้า',
+      'kb.tab_guide': '📋 คู่มือ & Q&A',
       'kb.tab_info': '📋 ข้อมูลทั่วไป',
       'kb.tab_qa': '❓ Q&A',
+      's1.save_sync': '💾 บันทึกข้อมูล & ซิงก์',
       'kb.search_ph': '🔍 ค้นหารหัส Error, ชื่อรุ่น Xiaomi (เช่น 510L, 635L, 65", Pro Eco) หรืออาการ...',
 
       // Admin Console
@@ -405,9 +407,11 @@
       'kb.title': '📖 Knowledge Base, Error Codes & Xiaomi Product Specs',
       'kb.sync': '🔄 Sync Sheet',
       'kb.tab_error': '🧰 Error Codes',
-      'kb.tab_specs': '📐 Dimensions & Specs',
+      'kb.tab_specs': '📐 Dimensions',
+      'kb.tab_guide': '📋 Guide & Q&A',
       'kb.tab_info': '📋 General Info',
       'kb.tab_qa': '❓ Q&A',
+      's1.save_sync': '💾 Save & Sync',
       'kb.search_ph': '🔍 Search Error Code, Xiaomi model (e.g. 510L, 635L, 65", Pro Eco)...',
 
       'adm.title': 'PCT Back-Office v2',
@@ -615,9 +619,11 @@
       'kb.title': '📖 知识库、故障码与小米产品尺寸',
       'kb.sync': '🔄 同步表格',
       'kb.tab_error': '🧰 故障码',
-      'kb.tab_specs': '📐 产品尺寸与规格',
+      'kb.tab_specs': '📐 产品尺寸',
+      'kb.tab_guide': '📋 指南与问答',
       'kb.tab_info': '📋 通用信息',
       'kb.tab_qa': '❓ 常见问答',
+      's1.save_sync': '💾 保存并同步',
       'kb.search_ph': '🔍 搜索故障码、小米型号（如 510L, 635L, 65", Pro Eco）...',
 
       'adm.title': 'PCT 管理后台 v2',

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v2.0.0-live';
+const CACHE_NAME = 'pct-v2.1.0-live';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -21,7 +21,14 @@ const CORE_ASSETS = [
   './assets/qr-payment.jpg',
   './assets/qr-line-oa.png',
   './assets/icon-192.png',
-  './assets/icon-512.png'
+  './assets/icon-512.png',
+  './assets/products/ac-pro-eco.jpg',
+  './assets/products/ac-gentleair.jpg',
+  './assets/products/fridge-cross-510l.jpg',
+  './assets/products/fridge-sbs-635l.jpg',
+  './assets/products/washer-front.jpg',
+  './assets/products/tv-vesa.jpg',
+  './assets/products/vacuum-omni.jpg'
 ];
 
 self.addEventListener('install', event => {

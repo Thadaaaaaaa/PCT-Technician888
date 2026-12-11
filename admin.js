@@ -47,7 +47,7 @@
     $('admin-app').classList.remove('sidebar-open');
   }
 
-  function init() {
+  async function init() {
     const lang = PCT_I18N.getLang();
     PCT_I18N.setLang(lang);
     [$('adm-lang-login'), $('adm-lang-select')].forEach(sel => {
@@ -60,6 +60,26 @@
         updatePageHeading();
         if (state.boot) refreshCurrent();
       });
+    });
+
+    const savedUid = localStorage.getItem('pct.v2.lastAdmUid') || PCT.getSavedLoginId();
+    if (savedUid && $('adm-uid')) $('adm-uid').value = savedUid;
+
+    // Back-button guard for Admin modals & print view
+    try { history.pushState({ pctAdm: true }, ''); } catch (_) {}
+    window.addEventListener('popstate', () => {
+      if ($('print-overlay') && !$('print-overlay').classList.contains('hidden')) {
+        closePrint();
+        try { history.pushState({ pctAdm: true }, ''); } catch (_) {}
+      } else if ($('adm-modal') && !$('adm-modal').classList.contains('hidden')) {
+        closeModal();
+        try { history.pushState({ pctAdm: true }, ''); } catch (_) {}
+      } else if ($('admin-app') && !$('admin-app').classList.contains('hidden')) {
+        if (state.page !== 'dashboard') {
+          goPage('dashboard');
+          try { history.pushState({ pctAdm: true }, ''); } catch (_) {}
+        }
+      }
     });
 
     if (localStorage.getItem('pct.v2.admSidebarCollapsed') === '1' && window.innerWidth > 1024) {
@@ -93,7 +113,7 @@
     if ($('an-month-b')) $('an-month-b').value = prevYm;
     if ($('wipe-date')) $('wipe-date').value = PCT.todayStr();
 
-    const sess = PCT.getSession();
+    const sess = await PCT.restoreSessionAsync();
     if (sess && PCT.isAdminOrManager(sess)) {
       enterConsole();
     }
@@ -108,6 +128,7 @@
     if (!PCT.isAdminOrManager(res.session)) {
       return PCT.toast('บัญชีนี้เป็นสิทธิ์ช่างหน้างาน ไม่มีสิทธิ์เข้าหลังบ้าน', 'error');
     }
+    localStorage.setItem('pct.v2.lastAdmUid', uid.toUpperCase());
     PCT.setSession(res.session);
     enterConsole();
   }

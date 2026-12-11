@@ -7,7 +7,7 @@
   <title>PCT v2 — แอปทีมช่างหน้างาน</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./mobile.css?v=200" />
+  <link rel="stylesheet" href="./mobile.css?v=210" />
 </head>
 <body>
   <!-- TOPBAR (APK button removed — shown ONLY inside Settings tab) -->
@@ -138,7 +138,8 @@
               <textarea id="j-cust-addr" rows="2" placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์"></textarea>
             </div>
           </div>
-          <div class="btn-row" style="margin-top:12px;justify-content:flex-end;">
+          <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
+            <button type="button" class="btn btn-outline" onclick="MobileApp.preSaveCase()" data-i18n="s1.save_sync">💾 บันทึกข้อมูล & ซิงก์</button>
             <button class="btn btn-primary" onclick="MobileApp.goStep(2)" data-i18n="s1.next">ถัดไป: ใบความเสี่ยงก่อนติดตั้ง →</button>
           </div>
         </div>
@@ -585,28 +586,20 @@
         <div class="field" style="margin-bottom:8px;">
           <input id="kb-search" type="search" data-i18n-placeholder="kb.search_ph" placeholder="🔍 ค้นหารหัส Error, ชื่อรุ่น Xiaomi (เช่น 510L, 635L, 65&quot;, Pro Eco)..." />
         </div>
-        <!-- 5 Product Filter Pills (Added Vacuum!) -->
-        <div class="cat-tabs" id="kb-prod-tabs">
-          <button type="button" class="cat-tab active" data-prod="all" data-i18n="common.all">ทั้งหมด</button>
-          <button type="button" class="cat-tab" data-prod="ac">❄️ แอร์</button>
-          <button type="button" class="cat-tab" data-prod="fridge">🧊 ตู้เย็น</button>
-          <button type="button" class="cat-tab" data-prod="washer">🧼 ซักผ้า</button>
-          <button type="button" class="cat-tab" data-prod="tv">📺 ทีวี</button>
-          <button type="button" class="cat-tab" data-prod="vacuum">🧹 ดูดฝุ่น</button>
-        </div>
-        <!-- Topic Type Tabs (Added Product Dimensions!) -->
-        <div class="cat-tabs" id="kb-type-tabs">
-          <button type="button" class="cat-tab active" data-kbtype="specs" data-i18n="kb.tab_specs">📐 ขนาด & สเปกสินค้า</button>
+        <!-- Row 1: 3 Clean Primary Tabs -->
+        <div class="cat-tabs" id="kb-type-tabs" style="margin-bottom:8px;">
+          <button type="button" class="cat-tab active" data-kbtype="specs" data-i18n="kb.tab_specs">📐 ขนาดสินค้า</button>
           <button type="button" class="cat-tab" data-kbtype="error" data-i18n="kb.tab_error">🧰 Error Code</button>
-          <button type="button" class="cat-tab" data-kbtype="info" data-i18n="kb.tab_info">📋 ข้อมูลทั่วไป</button>
-          <button type="button" class="cat-tab" data-kbtype="qa" data-i18n="kb.tab_qa">❓ Q&A</button>
+          <button type="button" class="cat-tab" data-kbtype="guide" data-i18n="kb.tab_guide">📋 คู่มือ & Q&A</button>
         </div>
-        <!-- Severity Filter (shown on Error tab) -->
-        <div id="kb-sev-row" class="hidden" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-          <button type="button" class="survey-opt selected" data-sev="all" data-i18n="common.all">ทุกระดับ</button>
-          <button type="button" class="survey-opt" data-sev="warning">⚠️ Warning</button>
-          <button type="button" class="survey-opt" data-sev="standard">🔧 Standard</button>
-          <button type="button" class="survey-opt" data-sev="info">ℹ️ Info</button>
+        <!-- Row 2: Single-Line Horizontal Scroll Product Filter -->
+        <div class="kb-scroll-row" id="kb-prod-tabs">
+          <button type="button" class="kb-chip active" data-prod="all" data-i18n="common.all">ทั้งหมด</button>
+          <button type="button" class="kb-chip" data-prod="ac">❄️ แอร์</button>
+          <button type="button" class="kb-chip" data-prod="fridge">🧊 ตู้เย็น</button>
+          <button type="button" class="kb-chip" data-prod="washer">🧼 ซักผ้า</button>
+          <button type="button" class="kb-chip" data-prod="tv">📺 ทีวี</button>
+          <button type="button" class="kb-chip" data-prod="vacuum">🧹 ดูดฝุ่น</button>
         </div>
         <div id="kb-stats" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;"></div>
         <div id="kb-results"></div>
@@ -634,13 +627,20 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=200"></script>
-  <script src="./i18n.js?v=200"></script>
-  <script src="./db.js?v=200"></script>
-  <script src="./catalog-seed.js?v=200"></script>
-  <script src="./knowledge-seed.js?v=200"></script>
-  <script src="./product-specs-seed.js?v=200"></script>
-  <script src="./shared.js?v=200"></script>
-  <script src="./mobile.js?v=200"></script>
+  <script src="./config.js?v=210"></script>
+  <script src="./i18n.js?v=210"></script>
+  <script src="./db.js?v=210"></script>
+  <script src="./catalog-seed.js?v=210"></script>
+  <script src="./knowledge-seed.js?v=210"></script>
+  <script src="./product-specs-seed.js?v=210"></script>
+  <script src="./shared.js?v=210"></script>
+  <script src="./mobile.js?v=210"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>

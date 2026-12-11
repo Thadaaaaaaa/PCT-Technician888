@@ -134,7 +134,9 @@
     photos: {},
     cleaningVideo: null,
     editDraft: null,
-    kb: { errors: [], articles: [], specs: [], prod: 'all', type: 'specs', sev: 'all', loadedLive: false },
+    kb: { errors: [], articles: [], specs: [], prod: 'all', type: 'specs', loadedLive: false },
+    activeTab: 'job',
+    lastBackPressAt: 0,
     sigs: {},
     autoSaveTimer: null,
     isFlushingQueue: false
@@ -244,18 +246,81 @@
     };
   }
 
+  async function flushDraftNow() {
+    if (!PCT.getSession()) return;
+    const draft = collectCurrentDraft();
+    if (draft.soNumber || draft.customerName || draft.customerPhone || draft.selectedItems.length || draft.riskWaiverEnabled || Object.keys(draft.photos).length) {
+      await PCT_DB.saveDraft(draft);
+      localStorage.setItem('pct.v2.activeDraftId', state.draftId);
+      updateSyncBar(T('common.autosaved') + ' (' + new Date().toTimeString().slice(0, 5) + ')');
+    }
+  }
+
   function scheduleAutoSave() {
     if (!PCT.getSession()) return;
     if (state.autoSaveTimer) clearTimeout(state.autoSaveTimer);
-    state.autoSaveTimer = setTimeout(async () => {
-      const draft = collectCurrentDraft();
-      // Only persist if user entered something meaningful
-      if (draft.soNumber || draft.customerName || draft.selectedItems.length || draft.riskWaiverEnabled || Object.keys(draft.photos).length) {
-        await PCT_DB.saveDraft(draft);
-        localStorage.setItem('pct.v2.activeDraftId', state.draftId);
-        updateSyncBar(T('common.autosaved') + ' (' + new Date().toTimeString().slice(0, 5) + ')');
+    state.autoSaveTimer = setTimeout(flushDraftNow, 350);
+  }
+
+  /* ============================================================
+   * SMART BACK-BUTTON GUARD (WEB PWA + ANDROID APK)
+   * Prevents accidental app exit & session loss when pressing Back!
+   * ============================================================ */
+  function handleAppBackAction() {
+    // 1. Close QR / Spec Photo Lightbox
+    if ($('qr-lightbox') && !$('qr-lightbox').classList.contains('hidden')) {
+      closeQrZoom();
+      return true;
+    }
+    // 2. Close Generic Modal
+    if ($('modal-root') && !$('modal-root').classList.contains('hidden')) {
+      closeModal();
+      return true;
+    }
+    // 3. Guest KB back to Login
+    if (!PCT.getSession() && $('tab-kb') && !$('tab-kb').classList.contains('hidden')) {
+      $('tab-kb').classList.add('hidden');
+      $('app-view').classList.add('hidden');
+      $('login-view').classList.remove('hidden');
+      $('btn-kb-back-login').classList.add('hidden');
+      return true;
+    }
+    if (!PCT.getSession()) return false;
+
+    // 4. If on another bottom tab -> return to main Job tab
+    if (state.activeTab !== 'job') {
+      switchTab('job');
+      return true;
+    }
+    // 5. If on Job Step > 1 -> step backward safely
+    if (state.step > 1) {
+      goStep(state.step - 1);
+      return true;
+    }
+    // 6. On Step 1 of Job tab: require double-back within 2s to exit!
+    flushDraftNow();
+    const now = Date.now();
+    if (now - state.lastBackPressAt < 2000) {
+      return false; // Allow exit on 2nd quick back press
+    }
+    state.lastBackPressAt = now;
+    PCT.toast('กดย้อนกลับอีกครั้งเพื่อออกจากแอป (ข้อมูลลูกค้าบันทึกไว้แล้ว)', 'info');
+    return true;
+  }
+
+  function initBackButtonGuard() {
+    window.PCT_HANDLE_BACK = handleAppBackAction;
+    try { history.pushState({ pctGuard: true }, ''); } catch (_) {}
+    window.addEventListener('popstate', () => {
+      const handled = handleAppBackAction();
+      if (handled) {
+        try { history.pushState({ pctGuard: true }, ''); } catch (_) {}
       }
-    }, 500);
+    });
+    // Immediate save whenever technician switches apps, locks phone, or minimizes WebView
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraftNow(); });
+    window.addEventListener('pagehide', () => { flushDraftNow(); });
+    window.addEventListener('blur', () => { flushDraftNow(); });
   }
 
   async function updateSyncBar(statusMsg) {
@@ -341,6 +406,11 @@
     });
 
     $('j-date').value = PCT.todayStr();
+    // Auto-fill remembered Employee ID
+    const savedUid = PCT.getSavedLoginId();
+    if (savedUid && $('login-uid')) $('login-uid').value = savedUid;
+    initBackButtonGuard();
+
     $('btn-login').addEventListener('click', doLogin);
     $('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
     $('btn-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
@@ -368,12 +438,12 @@
       $('btn-kb-back-login').classList.add('hidden');
     });
 
-    // KB Listeners
+    // KB Listeners (Clean 2-row layout: 3 primary tabs + horizontal product chips)
     $('kb-search').addEventListener('input', renderKb);
     $('btn-kb-sync').addEventListener('click', () => syncKnowledgeFromSheet(true));
-    document.querySelectorAll('#kb-prod-tabs .cat-tab').forEach(b => {
+    document.querySelectorAll('#kb-prod-tabs .kb-chip').forEach(b => {
       b.addEventListener('click', () => {
-        document.querySelectorAll('#kb-prod-tabs .cat-tab').forEach(x => x.classList.remove('active'));
+        document.querySelectorAll('#kb-prod-tabs .kb-chip').forEach(x => x.classList.remove('active'));
         b.classList.add('active');
         state.kb.prod = b.dataset.prod;
         renderKb();
@@ -384,15 +454,6 @@
         document.querySelectorAll('#kb-type-tabs .cat-tab').forEach(x => x.classList.remove('active'));
         b.classList.add('active');
         state.kb.type = b.dataset.kbtype;
-        $('kb-sev-row').classList.toggle('hidden', state.kb.type !== 'error');
-        renderKb();
-      });
-    });
-    document.querySelectorAll('#kb-sev-row .survey-opt').forEach(b => {
-      b.addEventListener('click', () => {
-        document.querySelectorAll('#kb-sev-row .survey-opt').forEach(x => x.classList.remove('selected'));
-        b.classList.add('selected');
-        state.kb.sev = b.dataset.sev;
         renderKb();
       });
     });
@@ -523,7 +584,9 @@
       });
     });
 
-    if (PCT.getSession()) {
+    // Restore persistent 30-day session (localStorage + IndexedDB backup)
+    const restoredSess = await PCT.restoreSessionAsync();
+    if (restoredSess) {
       await enterApp();
     }
   }
@@ -650,6 +713,7 @@
   }
 
   function switchTab(tab) {
+    state.activeTab = tab;
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
     $('tab-' + tab).classList.remove('hidden');
     document.querySelectorAll('#bottom-nav .nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -1962,6 +2026,23 @@
   /* ============================================================
    * TAB 5: KNOWLEDGE BASE + XIAOMI PRODUCT DIMENSIONS (5 CATEGORIES)
    * ============================================================ */
+  function mergeSpecPhotos(specsList) {
+    const seed = window.PCT_PRODUCT_SPECS_SEED || [];
+    const byId = {};
+    const catImg = {
+      ac: './assets/products/ac-pro-eco.jpg',
+      fridge: './assets/products/fridge-cross-510l.jpg',
+      washer: './assets/products/washer-front.jpg',
+      tv: './assets/products/tv-vesa.jpg',
+      vacuum: './assets/products/vacuum-omni.jpg'
+    };
+    seed.forEach(s => { if (s.id) byId[s.id] = s.imageUrl; });
+    return (specsList || []).map(sp => {
+      const img = sp.imageUrl || byId[sp.id] || catImg[sp.category] || './assets/products/ac-pro-eco.jpg';
+      return Object.assign({}, sp, { imageUrl: img });
+    });
+  }
+
   function initKnowledgeBase() {
     try {
       const cached = JSON.parse(localStorage.getItem('pct.v2.kbCache') || 'null');
@@ -1969,11 +2050,11 @@
       const specSeed = window.PCT_PRODUCT_SPECS_SEED || [];
       state.kb.errors = (cached && cached.errors && cached.errors.length) ? cached.errors : (seed.errors || []);
       state.kb.articles = (cached && cached.articles && cached.articles.length) ? cached.articles : (seed.articles || []);
-      state.kb.specs = (cached && cached.specs && cached.specs.length) ? cached.specs : specSeed;
+      state.kb.specs = mergeSpecPhotos((cached && cached.specs && cached.specs.length) ? cached.specs : specSeed);
     } catch (e) {
       state.kb.errors = (window.PCT_KB_SEED && window.PCT_KB_SEED.errors) || [];
       state.kb.articles = (window.PCT_KB_SEED && window.PCT_KB_SEED.articles) || [];
-      state.kb.specs = window.PCT_PRODUCT_SPECS_SEED || [];
+      state.kb.specs = mergeSpecPhotos(window.PCT_PRODUCT_SPECS_SEED || []);
     }
     renderKb();
     if (!state.kb.loadedLive && navigator.onLine && PCT.isLiveMode()) {
@@ -1987,7 +2068,7 @@
       state.kb.loadedLive = true;
       if (res.errors && res.errors.length) state.kb.errors = res.errors;
       if (res.articles && res.articles.length) state.kb.articles = res.articles;
-      if (res.productSpecs && res.productSpecs.length) state.kb.specs = res.productSpecs;
+      if (res.productSpecs && res.productSpecs.length) state.kb.specs = mergeSpecPhotos(res.productSpecs);
       localStorage.setItem('pct.v2.kbCache', JSON.stringify({ errors: state.kb.errors, articles: state.kb.articles, specs: state.kb.specs }));
       renderKb();
       if (showToast) PCT.toast('Knowledge Base & Product Specs synced!', 'success');
@@ -1996,73 +2077,24 @@
     }
   }
 
-  function buildSpecSvg(sp) {
-    const cat = sp.category;
-    const w = sp.w || 600, d = sp.d || 500, h = sp.h || 800;
-    if (cat === 'ac') {
-      return `
-        <svg viewBox="0 0 420 150" style="width:100%;max-width:420px;height:auto;">
-          <rect x="20" y="28" width="165" height="58" rx="10" fill="#E0F2FE" stroke="#0F4C81" stroke-width="2"/>
-          <line x1="34" y1="68" x2="171" y2="68" stroke="#0284C7" stroke-width="2"/>
-          <text x="102" y="52" text-anchor="middle" font-size="11" font-weight="700" fill="#0F4C81">IDU (คอยล์เย็น)</text>
-          <text x="102" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#0369A1">↔ W ${w} mm</text>
-          <text x="102" y="106" text-anchor="middle" font-size="10.5" fill="#334155">H ${h} × D ${d} mm</text>
-          <rect x="235" y="26" width="150" height="86" rx="8" fill="#F1F5F9" stroke="#334155" stroke-width="2"/>
-          <circle cx="290" cy="69" r="28" fill="#CBD5E1" stroke="#475569" stroke-width="2"/>
-          <text x="350" y="62" text-anchor="middle" font-size="10" font-weight="700" fill="#0F172A">ODU</text>
-          <text x="310" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">↔ W ${sp.subW || 860} mm</text>
-          <text x="310" y="132" text-anchor="middle" font-size="10.5" fill="#334155">H ${sp.subH || 551} × D ${sp.subD || 331} mm</text>
-        </svg>`;
-    }
-    if (cat === 'fridge') {
-      return `
-        <svg viewBox="0 0 360 165" style="width:100%;max-width:360px;height:auto;">
-          <rect x="55" y="26" width="96" height="122" rx="6" fill="#E0F2FE" stroke="#0F4C81" stroke-width="2"/>
-          <line x1="103" y1="26" x2="103" y2="148" stroke="#0F4C81" stroke-width="1.5"/>
-          <line x1="55" y1="92" x2="151" y2="92" stroke="#0F4C81" stroke-width="1.5"/>
-          <text x="103" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#0F4C81">↔ W ${w} mm</text>
-          <text x="16" y="92" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F4C81" transform="rotate(-90 16 92)">↕ H ${h} mm</text>
-          <rect x="215" y="26" width="62" height="122" rx="6" fill="#F1F5F9" stroke="#334155" stroke-width="2"/>
-          <text x="246" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">↔ D ${d} mm</text>
-          <text x="246" y="90" text-anchor="middle" font-size="10" fill="#475569">Side / ลึก</text>
-        </svg>`;
-    }
-    if (cat === 'washer') {
-      return `
-        <svg viewBox="0 0 360 155" style="width:100%;max-width:360px;height:auto;">
-          <rect x="58" y="26" width="92" height="112" rx="8" fill="#E0F2FE" stroke="#0F4C81" stroke-width="2"/>
-          <circle cx="104" cy="88" r="28" fill="#FFFFFF" stroke="#0284C7" stroke-width="3"/>
-          <text x="104" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#0F4C81">↔ W ${w} mm</text>
-          <text x="20" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F4C81" transform="rotate(-90 20 84)">↕ H ${h} mm</text>
-          <rect x="210" y="26" width="84" height="112" rx="8" fill="#F1F5F9" stroke="#334155" stroke-width="2"/>
-          <text x="252" y="18" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">↔ D ${d} mm</text>
-          <text x="252" y="86" text-anchor="middle" font-size="10" fill="#475569">Depth / ลึก</text>
-        </svg>`;
-    }
-    if (cat === 'tv') {
-      return `
-        <svg viewBox="0 0 380 150" style="width:100%;max-width:380px;height:auto;">
-          <rect x="55" y="24" width="210" height="104" rx="5" fill="#0F172A" stroke="#0F4C81" stroke-width="2.5"/>
-          <rect x="132" y="54" width="56" height="44" rx="4" fill="none" stroke="#38BDF8" stroke-dasharray="4 3" stroke-width="2"/>
-          <text x="160" y="80" text-anchor="middle" font-size="10" font-weight="700" fill="#38BDF8">VESA</text>
-          <text x="160" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#0F4C81">↔ W ${w} mm</text>
-          <text x="22" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F4C81" transform="rotate(-90 22 78)">↕ H ${h} mm</text>
-          <text x="322" y="68" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0369A1">VESA:</text>
-          <text x="322" y="86" text-anchor="middle" font-size="10.5" fill="#0F172A">${PCT.esc(sp.vesa || '-')}</text>
-          <text x="322" y="108" text-anchor="middle" font-size="10" fill="#64748B">D ${d} mm</text>
-        </svg>`;
-    }
-    // Vacuum / Robot Vacuum
-    return `
-      <svg viewBox="0 0 380 150" style="width:100%;max-width:380px;height:auto;">
-        <circle cx="96" cy="78" r="42" fill="#E0F2FE" stroke="#0F4C81" stroke-width="2.5"/>
-        <circle cx="96" cy="78" r="14" fill="#0284C7"/>
-        <text x="96" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#0F4C81">Ø ${w} × H ${h} mm</text>
-        <rect x="220" y="28" width="96" height="98" rx="8" fill="#F1F5F9" stroke="#334155" stroke-width="2"/>
-        <text x="268" y="72" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F172A">Omni / Dock</text>
-        <text x="268" y="20" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">W ${sp.subW || 340} × D ${sp.subD || 427}</text>
-        <text x="268" y="142" text-anchor="middle" font-size="10.5" fill="#334155">H ${sp.subH || 586} mm</text>
-      </svg>`;
+  function openSpecPhotoZoom(specId) {
+    const sp = (state.kb.specs || []).find(x => x.id === specId);
+    if (!sp) return;
+    const title = state.lang === 'en' ? (sp.nameEn || sp.nameTh) : (state.lang === 'zh' ? (sp.nameZh || sp.nameTh) : sp.nameTh);
+    const clr = state.lang === 'en' ? (sp.clearanceEn || sp.clearanceTh) : (state.lang === 'zh' ? (sp.clearanceZh || sp.clearanceTh) : sp.clearanceTh);
+    $('qr-lightbox-body').innerHTML = `
+      <h3 style="margin:0 0 6px;color:var(--primary);font-size:15px;">${PCT.esc(title)}</h3>
+      <img src="${PCT.esc(sp.imageUrl)}" class="qr-lightbox-img" alt="${PCT.esc(sp.modelCode)}" style="max-height:55vh;object-fit:contain;background:#fff;" />
+      <div class="spec-dim-overlay" style="margin:8px 0;">
+        <span class="spec-dim-pill">📏 ${PCT.esc(sp.mainDims)}</span>
+        ${sp.subDims ? `<span class="spec-dim-pill sub">📦 ${PCT.esc(sp.subDims)}</span>` : ''}
+        ${sp.vesa ? `<span class="spec-dim-pill vesa">🔩 VESA ${PCT.esc(sp.vesa)}</span>` : ''}
+      </div>
+      <div style="text-align:left;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px;font-size:12px;color:#78350F;margin-top:8px;">
+        <strong>🔧 ข้อควรเช็กก่อนติดตั้ง:</strong><br/>${PCT.esc(clr || '-')}
+      </div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px;" onclick="MobileApp.closeQrZoom()">${T('common.close')}</button>`;
+    $('qr-lightbox').classList.remove('hidden');
   }
 
   function renderKb() {
@@ -2076,7 +2108,7 @@
         if (!q) return true;
         return `${sp.modelCode} ${sp.nameTh} ${sp.nameEn} ${sp.nameZh} ${sp.mainDims} ${sp.subDims} ${sp.keywords || ''}`.toLowerCase().includes(q);
       });
-      $('kb-stats').textContent = `📐 ${list.length} Xiaomi models (Ref: mi.com/th/smart-home/)`;
+      $('kb-stats').textContent = `📐 ${list.length} รุ่นสินค้า Xiaomi (พร้อมรูปจริงออฟไลน์ • อ้างอิง mi.com/th)`;
       $('kb-results').innerHTML = list.map(sp => {
         const title = state.lang === 'en' ? (sp.nameEn || sp.nameTh) : (state.lang === 'zh' ? (sp.nameZh || sp.nameTh) : sp.nameTh);
         const clr = state.lang === 'en' ? (sp.clearanceEn || sp.clearanceTh) : (state.lang === 'zh' ? (sp.clearanceZh || sp.clearanceTh) : sp.clearanceTh);
@@ -2089,7 +2121,15 @@
               </div>
               <span class="badge badge-blue">${PCT.esc(sp.category.toUpperCase())}</span>
             </div>
-            <div class="spec-diagram">${sp.imageUrl ? `<img src="${PCT.esc(sp.imageUrl)}" style="max-height:140px;max-width:100%;border-radius:8px;margin-bottom:6px;" />` : ''}${buildSpecSvg(sp)}</div>
+            <div class="spec-photo-stage" onclick="MobileApp.openSpecPhotoZoom('${PCT.esc(sp.id)}')">
+              <span class="spec-zoom-tag">🔍 แตะขยาย</span>
+              <img src="${PCT.esc(sp.imageUrl)}" class="spec-photo-img" alt="${PCT.esc(sp.modelCode)}" loading="lazy" />
+              <div class="spec-dim-overlay">
+                <span class="spec-dim-pill">↔ ก ${sp.w || '-'} × ล ${sp.d || '-'} × ส ${sp.h || '-'} มม.</span>
+                ${sp.subW ? `<span class="spec-dim-pill sub">${sp.category === 'ac' ? 'ODU' : 'แท่น'}: ${sp.subW}×${sp.subD}×${sp.subH} มม.</span>` : ''}
+                ${sp.vesa ? `<span class="spec-dim-pill vesa">VESA ${PCT.esc(sp.vesa)}</span>` : ''}
+              </div>
+            </div>
             <div class="spec-grid">
               <div class="spec-kv"><strong>📏 ขนาดตัวเครื่อง (Dimensions)</strong>${PCT.esc(sp.mainDims)}</div>
               <div class="spec-kv"><strong>📦 ขนาดเสริม / ODU / แท่น / VESA</strong>${PCT.esc(sp.subDims || '-')}</div>
@@ -2102,14 +2142,13 @@
               <a href="${PCT.esc(sp.refUrl || 'https://www.mi.com/th/smart-home/')}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;">🔗 mi.com/th</a>
             </div>
           </div>`;
-      }).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;">No matching product specs</p>';
+      }).join('') || '<p style="text-align:center;color:var(--muted);font-size:13px;">ไม่พบรุ่นสินค้าที่ค้นหา</p>';
       return;
     }
 
     if (type === 'error') {
       const list = (state.kb.errors || []).filter(e => {
         if (prod !== 'all' && e.product !== prod) return false;
-        if (state.kb.sev !== 'all' && e.severity !== state.kb.sev) return false;
         if (!q) return true;
         return `${e.code} ${e.meaning} ${e.rootCause} ${e.steps} ${e.keywords || ''}`.toLowerCase().includes(q);
       });
@@ -2124,23 +2163,25 @@
             ${e.rootCause ? `<strong>สาเหตุ:</strong> ${PCT.esc(e.rootCause)}\n` : ''}
             ${e.steps ? `<strong>วิธีแก้:</strong>\n${PCT.esc(e.steps)}` : ''}
           </div>
-        </details>`).join('') || '<p style="text-align:center;color:var(--muted);">No matching error codes</p>';
+        </details>`).join('') || '<p style="text-align:center;color:var(--muted);">ไม่พบรหัส Error ที่ค้นหา</p>';
       return;
     }
 
-    const artType = type === 'qa' ? 'Q&A' : 'ข้อมูลทั่วไป';
+    // Unified Guide & Q&A tab
     const list = (state.kb.articles || []).filter(a => {
       if (prod !== 'all' && a.product !== prod) return false;
-      if (a.type && a.type !== artType) return false;
       if (!q) return true;
-      return `${a.title} ${a.content}`.toLowerCase().includes(q);
+      return `${a.title} ${a.content} ${a.type || ''}`.toLowerCase().includes(q);
     });
-    $('kb-stats').textContent = `📋 ${list.length} items`;
-    $('kb-results').innerHTML = list.slice(0, 60).map(a => `
+    $('kb-stats').textContent = `📋 ${list.length} คู่มือ & Q&A`;
+    $('kb-results').innerHTML = list.slice(0, 80).map(a => `
       <details class="line-card" style="cursor:pointer;">
-        <summary style="font-weight:700;font-size:13px;">${PCT.esc(a.title)}</summary>
+        <summary style="font-weight:700;font-size:13px;">
+          <span class="badge ${a.type === 'Q&A' ? 'badge-purple' : 'badge-blue'}" style="margin-right:6px;">${PCT.esc(a.type || 'คู่มือ')}</span>
+          ${PCT.esc(a.title)}
+        </summary>
         <div style="margin-top:8px;font-size:12.5px;line-height:1.6;white-space:pre-line;">${PCT.esc(a.content)}</div>
-      </details>`).join('') || '<p style="text-align:center;color:var(--muted);">No matching articles</p>';
+      </details>`).join('') || '<p style="text-align:center;color:var(--muted);">ไม่พบคู่มือหรือคำถามที่ค้นหา</p>';
   }
 
   /* ============================================================
@@ -2208,7 +2249,7 @@
     previewEditCustomerSummary, previewSubmittedJobSummary,
     updateEditQty(idx, val) { if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].qty = Math.max(0.1, Number(val || 1)); renderEditItems(); },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
-    saveApiUrl, openQrZoom, closeQrZoom, closeModal
+    saveApiUrl, openQrZoom, openSpecPhotoZoom, closeQrZoom, closeModal
   };
 
   document.addEventListener('DOMContentLoaded', init);
