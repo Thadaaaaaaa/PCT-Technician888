@@ -1024,7 +1024,9 @@
             <div style="font-size:11px;color:#0C4A6E;">กด Copy แถว 9 คอลัมน์เพื่อวางเป็น <strong>รูปภาพจริง + "No" สำหรับช่องที่ว่าง</strong> ลง Feishu ได้ทันที (ไฟล์เปิดดูได้ทุกคนไม่ต้องขอสิทธิ์)</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถว 9 คอลัมน์ (รูปภาพ + No)</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ ส่งเข้าโปรแกรมวาง Feishu (Auto-Paster)</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรมช่วยวาง (Windows)</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถวข้อความ/ลิงก์</button>
             <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส (1–9)</button>
           </div>
@@ -1168,6 +1170,67 @@
       () => PCT.toast('คัดลอกแถว 9 คอลัมน์ (ลิงก์รูปตรง + No) แล้ว! กด Ctrl+V วางใน Feishu ได้เลย', 'success'),
       () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
     );
+  }
+
+  function copyForFeishuAutoPaster() {
+    const ctx = state._lastFeishuCols;
+    if (!ctx) return;
+    const j = ctx.job || {};
+    const packet = {
+      soNumber: j.SO_Number || j.Job_ID || '',
+      customerName: j.Customer_Name || '',
+      cols: ctx.cols.map(c => {
+        if (c.type === 'text') return { key: c.key, col: c.col, type: 'text', text: String(c.text || '').trim() || 'No' };
+        if (c.type === 'multi') return { key: c.key, col: c.col, type: 'multi', urls: (c.items || []).map(it => toDirectPublicImageUrl(it.url)) };
+        const has = Boolean(c.item && c.item.url);
+        return { key: c.key, col: c.col, type: 'file', url: has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '' };
+      })
+    };
+    const payloadStr = 'PCT_FEISHU_JOB:' + JSON.stringify(packet);
+    navigator.clipboard.writeText(payloadStr).then(
+      () => PCT.toast('⚡ คัดลอกแพ็กเกจแล้ว! สลับไปที่โปรแกรม PCT-Feishu-AutoPaster แล้วกดปุ่ม "1. โหลดข้อมูลเคสจากคลิปบอร์ด" ได้เลย', 'success'),
+      () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
+    );
+  }
+
+  async function downloadAutoPasterTool() {
+    if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
+    PCT.toast('กำลังเตรียมไฟล์โปรแกรมช่วยวาง Feishu (Windows)...', 'info');
+    try {
+      const [psResp, batResp] = await Promise.all([
+        fetch('./tools/PCT-Feishu-AutoPaster.ps1?v=310'),
+        fetch('./tools/Start-PCT-Feishu-AutoPaster.bat?v=310')
+      ]);
+      if (!psResp.ok || !batResp.ok) throw new Error('โหลดไฟล์โปรแกรมไม่สำเร็จ');
+      const psText = await psResp.text();
+      const batText = await batResp.text();
+      const readme = [
+        '======================================================',
+        'PCT -> Feishu Auto-Paster v3.1 (สำหรับ Windows)',
+        '======================================================',
+        '',
+        'วิธีใช้งาน (ไม่ต้องติดตั้งโปรแกรมเสริมใดๆ):',
+        '1. แตกไฟล์ ZIP นี้ลงโฟลเดอร์ใดก็ได้บนเครื่องคอม',
+        '2. ดับเบิลคลิกไฟล์ Start-PCT-Feishu-AutoPaster.bat (หน้าต่างเล็กจะลอยอยู่มุมจอ)',
+        '3. ในหน้า Admin (ตรวจใบงาน) กดปุ่ม "⚡ ส่งเข้าโปรแกรมวาง Feishu (Auto-Paster)"',
+        '4. กดปุ่ม "1. โหลดข้อมูลเคสจากคลิปบอร์ด" ในโปรแกรม (โปรแกรมจะโหลดรูปจริงทั้ง 9 ช่องอัตโนมัติ)',
+        '5. เปิดหน้า Feishu Sheet แล้วคลิกช่อง "Connected to Mi Home App？" ของเคสนั้น',
+        '6. กดปุ่มสีเขียว "2. เริ่มวางอัตโนมัติลง Feishu" -> คลิกกลับไปที่ช่องแรกภายใน 3 วินาที',
+        '   โปรแกรมจะวางรูปจริงทีละช่อง + พิมพ์ "No" ในช่องที่ว่าง + กด Tab เลื่อนช่องให้อัตโนมัติจนครบ 9 คอลัมน์!',
+        ''
+      ].join('\r\n');
+
+      const te = new TextEncoder();
+      const zipBlob = PCTExport.buildZip([
+        { name: 'PCT-Feishu-AutoPaster.ps1', data: new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(psText)]) },
+        { name: 'Start-PCT-Feishu-AutoPaster.bat', data: te.encode(batText) },
+        { name: 'วิธีใช้งาน.txt', data: new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(readme)]) }
+      ]);
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-AutoPaster-Windows.zip');
+      PCT.toast('✅ ดาวน์โหลด PCT-Feishu-AutoPaster-Windows.zip แล้ว! แตกไฟล์และดับเบิลคลิก Start-PCT-Feishu-AutoPaster.bat ได้เลย', 'success');
+    } catch (e) {
+      PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+    }
   }
 
   function copyFeishuText(ci) {
@@ -1845,7 +1908,7 @@
     openEditDocCustomerModal, submitEditDocCustomer,
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
-    copyFeishuRowTsv, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
+    copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
     addManualFromCatalog() {
       const c = (state.boot.catalog || []).find(x => x.id === $('md-pick-cat').value);
       if (!c) return;
