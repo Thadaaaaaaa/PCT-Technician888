@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v2.2.0-live';
+const CACHE_NAME = 'pct-v3.0.0-live';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const CORE_ASSETS = [
   './mobile.js',
   './admin.js',
   './vendor/qrcode.js',
+  './vendor/pct-export.js',
   './manifest.webmanifest',
   './assets/qr-payment.jpg',
   './assets/qr-line-oa.png',

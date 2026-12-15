@@ -1,6 +1,6 @@
 window.PCT_CONFIG = {
-  appName: 'PCT v2',
-  version: '2.0.0',
+  appName: 'PCT v3',
+  version: '3.0.0',
   apiMode: 'gas', // 'gas' (Google Apps Script) | future: 'supabase'
   apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec',
 

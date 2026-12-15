@@ -111,39 +111,87 @@
     }
   };
 
-  const SURVEY_QS = {
-    th: [
-      { id: 'q1', text: 'สินค้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-      { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของสินค้าหลังการติดตั้งหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-      { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: ['ใช่', 'ไม่ใช่'] },
-      { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: ['ใช่', 'ไม่ใช่'] },
-      { id: 'q5', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] },
-      { id: 'q6', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'] }
-    ],
-    en: [
-      { id: 'q1', text: 'Was the appliance installed in the agreed location correctly?', opts: ['Yes', 'No'] },
-      { id: 'q2', text: 'Did the technician test the appliance thoroughly after installation?', opts: ['Yes', 'No'] },
-      { id: 'q3', text: 'Confirmed no abnormal noise, vibration, or leakage?', opts: ['Yes', 'No'] },
-      { id: 'q4', text: 'Were all extra charges clearly explained and transparent?', opts: ['Yes', 'No'] },
-      { id: 'q5', text: 'Cleanliness of product & work area after installation', opts: ['Very Satisfied', 'Satisfied', 'Unsatisfied'] },
-      { id: 'q6', text: 'Overall satisfaction with the installation service', opts: ['Very Satisfied', 'Satisfied', 'Unsatisfied'] }
-    ],
-    zh: [
-      { id: 'q1', text: '设备是否按约定位置正确安装？', opts: ['是', '否'] },
-      { id: 'q2', text: '安装完成后工程师是否进行了试机检测？', opts: ['是', '否'] },
-      { id: 'q3', text: '是否确认无异常噪音、震动或漏水？', opts: ['是', '否'] },
-      { id: 'q4', text: '费用明细是否清晰合理？', opts: ['是', '否'] },
-      { id: 'q5', text: '安装后产品及现场整洁度', opts: ['非常满意', '满意', '不满意'] },
-      { id: 'q6', text: '对本次安装服务的总体满意度', opts: ['非常满意', '满意', '不满意'] }
-    ]
+  const SURVEY_TEMPLATES = {
+    air: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งเครื่องปรับอากาศ Xiaomi',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อผู้ติดตั้งยูนิตภายในอาคาร', 'ชื่อผู้ติดตั้งชุดภายนอก'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เครื่องปรับอากาศได้รับการติดตั้งในสถานที่ที่ตกลงไว้ถูกต้องหรือไม่' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ทดสอบเครื่องปรับอากาศหลังการติดตั้งหรือไม่' },
+        { id: 'q3', type: 'yn', text: 'รบกวนยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือนหรือการรั่วไหลใดๆ' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายในการติดตั้งอย่างชัดเจนหรือไม่ และคิดว่าราคานั้นสมเหตุสมผลหรือไม่' },
+        { id: 'q5', type: 'yn', text: 'คุณพึงพอใจกับความเรียบร้อยของการติดตั้ง (ท่อ, สายไฟและการจัดวางตำแหน่งของอุปกรณ์) หรือไม่' },
+        { id: 'q6', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดและความเรียบร้อยของผลิตภัณฑ์หลังการติดตั้งมากน้อยแค่ไหน (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)' },
+        { id: 'q7', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดของพื้นที่ทำงานหลังจากการติดตั้งเสร็จสิ้นมากน้อยแค่ไหน' },
+        { id: 'q8', type: 'rate', text: 'คุณพึงพอใจกับประสิทธิภาพการทำความเย็นของเครื่องปรับอากาศมากน้อยแค่ไหน' },
+        { id: 'q9', type: 'rate', text: 'คุณพึงพอใจกับบริการติดตั้งโดยรวมมากน้อยแค่ไหน' }
+      ]
+    },
+    washer: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งเครื่องซักผ้า Xiaomi',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อช่างผู้ติดตั้ง', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เครื่องซักผ้าได้รับการติดตั้งในสถานที่ที่ตกลงไว้ถูกต้องหรือไม่' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ถอดน็อตล็อกถังและทดสอบการทำงานหลังการติดตั้งหรือไม่' },
+        { id: 'q3', type: 'yn', text: 'รบกวนยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือนหรือการรั่วไหลของน้ำใดๆ' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายในการติดตั้งอย่างชัดเจนหรือไม่ และคิดว่าราคานั้นสมเหตุสมผลหรือไม่' },
+        { id: 'q5', type: 'yn', text: 'คุณพึงพอใจกับความเรียบร้อยของการติดตั้ง (ท่อน้ำเข้า, ท่อน้ำทิ้ง, ก๊อกน้ำ และการปรับระดับ) หรือไม่' },
+        { id: 'q6', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดและความเรียบร้อยของผลิตภัณฑ์หลังการติดตั้งมากน้อยแค่ไหน (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)' },
+        { id: 'q7', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดของพื้นที่ทำงานหลังจากการติดตั้งเสร็จสิ้นมากน้อยแค่ไหน' },
+        { id: 'q8', type: 'rate', text: 'คุณพึงพอใจกับประสิทธิภาพการซัก/ปั่นหมาดของเครื่องซักผ้ามากน้อยแค่ไหน' },
+        { id: 'q9', type: 'rate', text: 'คุณพึงพอใจกับบริการติดตั้งโดยรวมมากน้อยแค่ไหน' }
+      ]
+    },
+    oow: {
+      title: 'แบบสำรวจความพึงพอใจในการซ่อมเครื่องใช้ไฟฟ้า Xiaomi',
+      dateLabel: 'วันที่เข้าซ่อม',
+      techRows: ['ชื่อช่างผู้ดำเนินการซ่อม', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เจ้าหน้าที่ได้ชี้แจงสาเหตุอาการเสียและขั้นตอนการซ่อมอย่างชัดเจนหรือไม่' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของเครื่องหลังการซ่อมเรียบร้อยหรือไม่' },
+        { id: 'q3', type: 'yn', text: 'รบกวนยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรืออาการเสียเดิมหลังซ่อม' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายและค่าอะไหล่อย่างชัดเจนหรือไม่ และคิดว่าราคานั้นสมเหตุสมผลหรือไม่' },
+        { id: 'q5', type: 'yn', text: 'คุณพึงพอใจกับความเรียบร้อยในการประกอบเครื่องและจัดเก็บงานซ่อมหรือไม่' },
+        { id: 'q6', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดและความเรียบร้อยของผลิตภัณฑ์หลังการซ่อมมากน้อยแค่ไหน (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)' },
+        { id: 'q7', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดของพื้นที่ทำงานหลังจากการซ่อมเสร็จสิ้นมากน้อยแค่ไหน' },
+        { id: 'q8', type: 'rate', text: 'คุณพึงพอใจกับประสิทธิภาพการทำงานของเครื่องหลังการซ่อมมากน้อยแค่ไหน' },
+        { id: 'q9', type: 'rate', text: 'คุณพึงพอใจกับบริการซ่อมโดยรวมมากน้อยแค่ไหน' }
+      ]
+    },
+    general: {
+      title: 'แบบสำรวจความพึงพอใจในการให้บริการผลิตภัณฑ์ Xiaomi',
+      dateLabel: 'วันที่ให้บริการ',
+      techRows: ['ชื่อช่างผู้ให้บริการ', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'ผลิตภัณฑ์ได้รับการติดตั้ง/ให้บริการในสถานที่ที่ตกลงไว้ถูกต้องหรือไม่' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของผลิตภัณฑ์หลังการให้บริการหรือไม่' },
+        { id: 'q3', type: 'yn', text: 'รบกวนยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือนหรือความผิดปกติใดๆ' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนหรือไม่ และคิดว่าราคานั้นสมเหตุสมผลหรือไม่' },
+        { id: 'q5', type: 'yn', text: 'คุณพึงพอใจกับความเรียบร้อยของการติดตั้ง/จัดวางตำแหน่งอุปกรณ์หรือไม่' },
+        { id: 'q6', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดและความเรียบร้อยของผลิตภัณฑ์หลังให้บริการมากน้อยแค่ไหน (ไม่มีรอยนิ้วมือ/สิ่งสกปรก)' },
+        { id: 'q7', type: 'rate', text: 'คุณพึงพอใจกับความสะอาดของพื้นที่ทำงานหลังจากเสร็จสิ้นงานมากน้อยแค่ไหน' },
+        { id: 'q8', type: 'rate', text: 'คุณพึงพอใจกับประสิทธิภาพการทำงานของผลิตภัณฑ์มากน้อยแค่ไหน' },
+        { id: 'q9', type: 'rate', text: 'คุณพึงพอใจกับบริการโดยรวมมากน้อยแค่ไหน' }
+      ]
+    }
   };
 
+  function getSurveyTemplate(cat) {
+    const k = cat || currentProductKey();
+    if (SURVEY_TEMPLATES[k]) return SURVEY_TEMPLATES[k];
+    return SURVEY_TEMPLATES.general;
+  }
+
   const COMMON_PHOTO_SLOTS = [
-    { tag: 'RISK_WAIVER_IMG',    kind: 'image', autoFrom: 'waiver', label: { th: 'ภาพใบความเสี่ยง (จากระบบ)', en: 'Signed Risk Waiver (System)', zh: '风险确认书图片（系统生成）' } },
-    { tag: 'CLEANING_VIDEO',     kind: 'video', label: { th: 'วีดีโอทำความสะอาด (ไม่เกิน 20 MB)', en: 'Area Cleaning Video (Max 20 MB)', zh: '现场清理视频（≤20MB）' } },
-    { tag: 'SERVICE_CHARGE_IMG', kind: 'image', autoFrom: 'statement', label: { th: 'ภาพใบสรุปราคา (Service Charge)', en: 'Service Charge Summary (System)', zh: '费用汇总单图片（系统生成）' } },
-    { tag: 'SLIP',               kind: 'image', isSlip: true, label: { th: 'สลิปโอนเงิน (ถ่ายรูปหรืออัปจากคลังภาพ)', en: 'Payment Slip (Camera or Gallery)', zh: '转账凭证（拍照或相册上传）' } },
-    { tag: 'SURVEY_PHOTO',       kind: 'image', isSurveyPhoto: true, label: { th: 'รูปใบประเมินความพึงพอใจ (ถ้ามี — ถ่าย/อัปโหลด)', en: 'Satisfaction Survey Photo (Optional)', zh: '满意度评价表照片（选填/相册上传）' } }
+    { tag: 'MI_HOME_APP',        kind: 'image', feishuCol: 'Connected to Mi Home App？', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (Connected to Mi Home App)', en: 'Connected to Mi Home App Screenshot/Photo', zh: '米家 (Mi Home) App 联网成功照' } },
+    { tag: 'SURVEY_PHOTO',       kind: 'image', isSurveyPhoto: true, autoFrom: 'survey', feishuCol: 'SatisfactionForm', label: { th: 'ภาพใบประเมินความพึงพอใจ (SatisfactionForm — สร้างอัตโนมัติ/ถ่ายเพิ่ม)', en: 'Satisfaction Form Image (Auto-generated / Upload)', zh: '满意度评价表图片（系统生成/相册上传）' } },
+    { tag: 'RISK_WAIVER_IMG',    kind: 'image', autoFrom: 'waiver', feishuCol: 'Service Order Signature', label: { th: 'ภาพใบความเสี่ยง (Service Order Signature — จากระบบ)', en: 'Signed Risk Waiver (System)', zh: '风险确认书图片（系统生成）' } },
+    { tag: 'LINE_OA_PHOTO',      kind: 'image', feishuCol: 'Phone number on the User Manual', label: { th: 'รูปยืนยันลูกค้า Add LINE OA (Phone number on User Manual)', en: 'Customer Added LINE OA Confirmation Photo', zh: '客户添加 LINE OA 确认照片' } },
+    { tag: 'CLEANING_VIDEO',     kind: 'media', feishuCol: 'Video of cleaning the room', label: { th: 'รูปภาพหรือวีดีโอทำความสะอาด (ไม่เกิน 20 MB)', en: 'Cleaning Photo or Video (Max 20 MB)', zh: '现场清理照片或视频（≤20MB）' } },
+    { tag: 'SERVICE_CHARGE_IMG', kind: 'image', autoFrom: 'statement', feishuCol: 'Service Charge Form', label: { th: 'ภาพใบสรุปค่าใช้จ่ายเพิ่มเติม (Service Charge Form)', en: 'Service Charge Summary (System)', zh: '费用汇总单图片（系统生成）' } },
+    { tag: 'SLIP',               kind: 'image', isSlip: true, feishuCol: 'Invoice No', label: { th: 'รูปสลิปใบเสร็จ / สลิปโอนเงิน (Invoice No)', en: 'Payment Slip / Receipt Photo (Camera or Gallery)', zh: '转账凭证/收据照片（拍照或相册上传）' } }
   ];
 
   const PRODUCT_PHOTO_SLOTS = {
@@ -151,46 +199,40 @@
       { tag: 'IDU_16C',     kind: 'image', label: { th: 'รูปคอยล์เย็น (IDU) ภาพกว้าง 16°C / สายไฟ / ท่อ', en: 'Indoor Unit (IDU) Wide Shot 16°C / Pipes', zh: '室内机 (IDU) 16°C 全景/管线照' } },
       { tag: 'ODU_WIDE',    kind: 'image', label: { th: 'รูปคอยล์ร้อน (ODU) ภาพกว้าง / สายไฟ / ท่อ', en: 'Outdoor Unit (ODU) Wide Shot / Pipes', zh: '室外机 (ODU) 全景/管线照' } },
       { tag: 'VACUUM_APP',  kind: 'image', label: { th: 'ภาพแวคคั่มสำเร็จผ่านแอป', en: 'Vacuum Completed Proof (App)', zh: 'App 抽真空完成截图/照片' } },
-      { tag: 'REMOTE_SN',   kind: 'image', label: { th: 'ภาพ SN บนรีโมท / ตัวเครื่อง (IDU & ODU)', en: 'Serial Number (SN) IDU / ODU / Remote', zh: '室内外机/遥控器 SN 序列号' } },
-      { tag: 'MI_HOME_APP', kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (แอร์ออนไลน์)', en: 'Mi Home App Connected Screenshot/Photo', zh: '米家 (Mi Home) App 联网成功照' } }
+      { tag: 'REMOTE_SN',   kind: 'image', label: { th: 'ภาพ SN บนรีโมท / ตัวเครื่อง (IDU & ODU)', en: 'Serial Number (SN) IDU / ODU / Remote', zh: '室内外机/遥控器 SN 序列号' } }
     ],
     washer: [
       { tag: 'WM_FULL_VIEW', kind: 'image', label: { th: 'รูปภาพเต็มของเครื่องซักผ้า (หลังติดตั้งเสร็จ)', en: 'Full View of Installed Washing Machine', zh: '洗衣机安装完成全景照' } },
       { tag: 'WM_OPERATION', kind: 'image', label: { th: 'รูปการทำงานของเครื่องซักผ้า (ทดสอบซัก/ปั่น)', en: 'Machine Operation / Test Run Photo', zh: '洗衣机运行试机照' } },
-      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (เครื่องซักผ้า)', en: 'Mi Home App Connected Photo', zh: '米家 (Mi Home) App 联网照' } },
       { tag: 'WM_PIPING',    kind: 'image', label: { th: 'รูปการต่อท่อและก๊อก (ท่อน้ำเข้า ก๊อกน้ำ และท่อน้ำทิ้ง)', en: 'Water Pipe & Faucet Connection Photo', zh: '进排水管与水龙头连接照' } },
       { tag: 'WM_BOLTS',     kind: 'image', label: { th: 'รูปการถอดน็อตล็อกถัง (ครบ 4 ตัวด้านหลัง)', en: '4 Rear Transit Bolts Removed Photo', zh: '拆除背部4颗运输螺栓照' } }
     ],
     fridge: [
       { tag: 'FR_FULL_VIEW', kind: 'image', label: { th: 'รูปเต็มตัวเครื่องตู้เย็นและพื้นที่ติดตั้ง', en: 'Full Refrigerator View & Clearance', zh: '冰箱安装全景及散热间距照' } },
       { tag: 'FR_LEVEL',     kind: 'image', label: { th: 'รูปปรับระดับขาตั้ง / ด้านข้างตู้เย็น', en: 'Leveled Feet & Side Clearance Photo', zh: '底脚调平与侧面照' } },
-      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (ตู้เย็น)', en: 'Mi Home App Connected Photo', zh: '米家 (Mi Home) App 联网照' } },
       { tag: 'PRODUCT_SN',   kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง', en: 'Product Serial Number (SN)', zh: '机身 SN 序列号照' } }
     ],
     tv: [
       { tag: 'TV_SCREEN_TEST', kind: 'image', label: { th: 'รูปภาพเต็มหน้าจอทีวีเปิดทดสอบภาพ/เสียง', en: 'Full TV Screen Powered-On Test', zh: '电视开机画面全景测试照' } },
       { tag: 'TV_MOUNT',       kind: 'image', label: { th: 'รูปการยึดขาแขวนผนัง (VESA) / ขาตั้งทีวี', en: 'VESA Wall Mount / Stand Installation', zh: 'VESA 壁挂架/底座安装照' } },
-      { tag: 'TV_WIFI_REMOTE', kind: 'image', label: { th: 'ภาพเชื่อมต่อ Wi-Fi / Mi Home / รีโมท', en: 'Wi-Fi / Mi Home / Remote Connected', zh: 'Wi-Fi / 米家 / 遥控器连接照' } },
       { tag: 'PRODUCT_SN',     kind: 'image', label: { th: 'ภาพ Serial Number (SN) ด้านหลังเครื่อง', en: 'TV Rear Serial Number (SN)', zh: '电视背部 SN 序列号照' } }
     ],
     vacuum: [
       { tag: 'VC_DOCK_POS',  kind: 'image', label: { th: 'รูปเต็มตัวหุ่นยนต์และตำแหน่งแท่น Omni Station', en: 'Robot Vacuum & Omni Station Full View', zh: '扫地机与全能基站全景照' } },
-      { tag: 'MI_HOME_APP',  kind: 'image', label: { th: 'ภาพเชื่อมต่อแอป Mi Home (ออนไลน์)', en: 'Mi Home App Connected Screenshot/Photo', zh: '米家 (Mi Home) App 联网照' } },
       { tag: 'VC_TEST_DOCK', kind: 'image', label: { th: 'รูปทดสอบการทำงานและกลับแท่นชาร์จ', en: 'Operation & Auto-Docking Test Photo', zh: '试机与自动回充测试照' } },
       { tag: 'PRODUCT_SN',   kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง/แท่น', en: 'Serial Number (SN) Unit/Dock', zh: '机身/基站 SN 序列号照' } }
     ],
-    oow: [
-      { tag: 'OOW_BEFORE', kind: 'image', label: { th: 'รูปอาการเสียก่อนซ่อม', en: 'Before Repair / Fault Condition', zh: '维修前故障照' } },
-      { tag: 'OOW_PARTS',  kind: 'image', label: { th: 'รูปอะไหล่ที่เปลี่ยน / จุดดำเนินการซ่อม', en: 'Replaced Parts / Repair Work', zh: '更换配件/维修部位照' } },
-      { tag: 'OOW_AFTER',  kind: 'image', label: { th: 'รูปทดสอบการทำงานหลังซ่อมปกติ', en: 'After Repair Working Test', zh: '修后正常运行测试照' } },
-      { tag: 'PRODUCT_SN', kind: 'image', label: { th: 'ภาพ Serial Number (SN) ตัวเครื่อง', en: 'Product Serial Number (SN)', zh: '机身 SN 序列号照' } }
-    ]
+    oow: []
   };
 
   function getActivePhotoSlots() {
     const cat = ($('j-category') && $('j-category').value) || 'air';
     const prodSlots = PRODUCT_PHOTO_SLOTS[cat] || PRODUCT_PHOTO_SLOTS.air;
-    return [...prodSlots, ...COMMON_PHOTO_SLOTS].map((s, idx) => Object.assign({}, s, { num: idx + 1 }));
+    const baseNum = cat === 'oow' ? 4 : 0; // Keep standard items numbered 5-11 on repair jobs
+    return [
+      ...prodSlots.map((s, idx) => Object.assign({}, s, { num: idx + 1, isOtherGroup: true })),
+      ...COMMON_PHOTO_SLOTS.map((s, idx) => Object.assign({}, s, { num: (cat === 'oow' ? baseNum : prodSlots.length) + idx + 1 }))
+    ];
   }
 
   const state = {
@@ -215,6 +257,7 @@
     riskWaiver: {},
     survey: {},
     photos: {},
+    repairPhotos: [],
     cleaningVideo: null,
     editDraft: null,
     kb: { errors: [], articles: [], specs: [], prod: 'all', type: 'specs', loadedLive: false },
@@ -318,6 +361,7 @@
       survey: state.surveyLocked ? {} : Object.assign({}, state.survey),
       paymentMethod: ($('j-pay-method') ? $('j-pay-method').value : 'TRANSFER'),
       photos: Object.assign({}, state.photos),
+      repairPhotos: (state.repairPhotos || []).slice(),
       cleaningVideo: state.cleaningVideo,
       sigsData: {
         waiver: state.sigs.waiver ? state.sigs.waiver.toDataURL() : '',
@@ -1030,26 +1074,35 @@
     const vatRate = Number((state.boot && state.boot.company.vatRate) || 7);
     const srcItems = itemsOverride || state.selectedItems;
     const lines = srcItems.map((sel, idx) => {
+      const itemDiscountPct = Math.min(100, Math.max(0, Number(sel.itemDiscountPct || 0)));
       if (sel.isCustom || sel.itemId === 'CUSTOM') {
         const unitPrice = PCT.round2(Number(sel.customUnitPrice || 0));
         const qty = Number(sel.qty || 0);
+        const grossTotal = PCT.round2(unitPrice * qty);
+        const itemDiscountAmt = PCT.round2(grossTotal * (itemDiscountPct / 100));
+        const lineTotal = PCT.round2(Math.max(0, grossTotal - itemDiscountAmt));
         return {
           idx, itemId: 'CUSTOM', isCustom: true,
           name: sel.customName || 'Custom Item',
           unit: sel.customUnit || 'ชิ้น',
-          qty, unitPrice, lineTotal: PCT.round2(unitPrice * qty), stockSku: ''
+          qty, unitPrice, grossTotal, itemDiscountPct, itemDiscountAmt, lineTotal, stockSku: ''
         };
       }
       const c = (state.boot && state.boot.catalog || []).find(x => x.id === sel.itemId);
       if (!c) return null;
       const unitPrice = c.pricingMode === 'accessory50' ? PCT.round2(sel.accessoryBasePrice * 0.5) : Number(c.price || 0);
       const qty = Number(sel.qty || 0);
+      const grossTotal = PCT.round2(unitPrice * qty);
+      const itemDiscountAmt = PCT.round2(grossTotal * (itemDiscountPct / 100));
+      const lineTotal = PCT.round2(Math.max(0, grossTotal - itemDiscountAmt));
       return {
         idx, itemId: c.id, name: itemName(c), unit: c.unit,
-        qty, unitPrice, lineTotal: PCT.round2(unitPrice * qty), stockSku: c.stockSku || ''
+        qty, unitPrice, grossTotal, itemDiscountPct, itemDiscountAmt, lineTotal, stockSku: c.stockSku || ''
       };
     }).filter(Boolean);
 
+    const grossSubtotal = PCT.round2(lines.reduce((s, l) => s + l.grossTotal, 0));
+    const itemDiscountTotal = PCT.round2(lines.reduce((s, l) => s + l.itemDiscountAmt, 0));
     const subtotal = PCT.round2(lines.reduce((s, l) => s + l.lineTotal, 0));
     const discountPct = discountPctOverride != null
       ? Math.min(100, Math.max(0, Number(discountPctOverride || 0)))
@@ -1058,7 +1111,7 @@
     const beforeVat = PCT.round2(subtotal - discount);
     const vat = PCT.round2(beforeVat * (vatRate / 100));
     const grandTotal = PCT.round2(beforeVat + vat);
-    return { lines, subtotal, discountPct, discount, beforeVat, vatRate, vat, grandTotal };
+    return { lines, grossSubtotal, itemDiscountTotal, subtotal, discountPct, discount, beforeVat, vatRate, vat, grandTotal };
   }
 
   function renderSelectedItems() {
@@ -1071,7 +1124,7 @@
     $('selected-items-box').innerHTML = tot.lines.map(l => `
       <div class="line-card">
         <div class="line-head">
-          <div><strong>${PCT.esc(l.name)}</strong> ${l.isCustom ? '<span class="badge badge-amber">Custom</span>' : ''}</div>
+          <div><strong>${PCT.esc(l.name)}</strong> ${l.isCustom ? '<span class="badge badge-amber">Custom</span>' : ''} ${l.itemDiscountPct > 0 ? `<span class="badge badge-green">ลด ${l.itemDiscountPct}%</span>` : ''}</div>
           <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="MobileApp.removeItem(${l.idx})">✕</button>
         </div>
         <div class="line-controls">
@@ -1079,7 +1132,17 @@
           <label style="font-size:12px;">${T('s4.col_qty')}:
             <input type="number" min="0.1" step="0.5" value="${l.qty}" onchange="MobileApp.updateQty(${l.idx}, this.value)" />
           </label>
-          <span style="margin-left:auto;font-weight:800;color:var(--primary);">฿${PCT.fmtMoney(l.lineTotal)}</span>
+          <span style="margin-left:auto;font-weight:800;color:var(--primary);">
+            ${l.itemDiscountPct > 0 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;margin-right:4px;">฿${PCT.fmtMoney(l.grossTotal)}</span>` : ''}
+            ฿${PCT.fmtMoney(l.lineTotal)}
+          </span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:6px;border-top:1px dashed #E2E8F0;flex-wrap:wrap;">
+          <span style="font-size:11px;color:var(--muted);font-weight:600;">ลดเฉพาะชิ้นนี้:</span>
+          <button type="button" class="survey-opt ${l.itemDiscountPct === 0 ? 'selected' : ''}" style="padding:3px 9px;font-size:11px;" onclick="MobileApp.setItemDiscount(${l.idx}, 0)">0%</button>
+          <button type="button" class="survey-opt ${l.itemDiscountPct === 50 ? 'selected' : ''}" style="padding:3px 9px;font-size:11px;" onclick="MobileApp.setItemDiscount(${l.idx}, 50)">50% (มีของเดิม)</button>
+          <input type="number" min="0" max="100" step="1" value="${l.itemDiscountPct || 0}" onchange="MobileApp.setItemDiscount(${l.idx}, this.value)" style="width:58px;padding:3px 6px;border:1px solid #CBD5E1;border-radius:6px;font-size:11px;text-align:right;" />
+          <span style="font-size:11px;color:var(--muted);">%</span>
         </div>
       </div>`).join('');
   }
@@ -1116,15 +1179,16 @@
     const t = computeTotals();
     $('cust-company-name').textContent = state.lang === 'en' ? comp.nameEn : comp.nameTh;
     $('cust-company-sub').textContent = `${comp.nameEn} | Tax ID: ${comp.taxId}`;
+    const dispPhone = PCT.fmtPhone($('j-cust-phone').value);
     $('cust-meta-info').innerHTML = `
       <strong>Order:</strong> ${PCT.esc($('j-so').value.trim() || '-')} &nbsp;|&nbsp;
       <strong>Date:</strong> ${PCT.esc(PCT.formatDateDMY($('j-date').value))}<br/>
-      <strong>Customer:</strong> ${PCT.esc($('j-cust-name').value.trim() || '-')} ${$('j-cust-phone').value ? `(${PCT.esc($('j-cust-phone').value)})` : ''}`;
+      <strong>Customer:</strong> ${PCT.esc($('j-cust-name').value.trim() || '-')} ${dispPhone ? `(${PCT.esc(dispPhone)})` : ''}`;
 
     $('cust-items-tbody').innerHTML = t.lines.length
       ? t.lines.map(l => `
           <tr>
-            <td>${PCT.esc(l.name)}</td>
+            <td>${PCT.esc(l.name)}${l.itemDiscountPct > 0 ? `<div style="font-size:11px;color:#059669;font-weight:700;">ส่วนลดเฉพาะชิ้น ${l.itemDiscountPct}% (-฿${PCT.fmtMoney(l.itemDiscountAmt)})</div>` : ''}</td>
             <td class="num">${l.qty} ${PCT.esc(l.unit)}</td>
             <td class="num">${PCT.fmtMoney(l.unitPrice)}</td>
             <td class="num"><strong>${PCT.fmtMoney(l.lineTotal)}</strong></td>
@@ -1162,16 +1226,181 @@
     const pKey = currentProductKey();
     const cfg = RISK_WAIVER_BY_PRODUCT[pKey] || RISK_WAIVER_BY_PRODUCT.air;
     $('survey-cat-badge').textContent = L(cfg.label);
-    const qs = SURVEY_QS[state.lang] || SURVEY_QS.th;
-    $('survey-container').innerHTML = qs.map((q, idx) => `
-      <div class="survey-q">
-        <div style="font-size:13px;font-weight:600;">${idx + 1}. ${PCT.esc(q.text)}</div>
-        <div class="survey-opts">
-          ${q.opts.map(opt => `
-            <button type="button" class="survey-opt ${state.survey[q.id] === opt ? 'selected' : ''}"
-              onclick="MobileApp.pickSurvey('${q.id}', '${PCT.esc(opt)}')">${PCT.esc(opt)}</button>`).join('')}
-        </div>
-      </div>`).join('');
+    const tpl = getSurveyTemplate(pKey);
+    $('survey-container').innerHTML = `
+      <div style="font-size:13px;font-weight:800;color:var(--primary);margin-bottom:8px;padding:8px 10px;background:#EFF6FF;border-radius:8px;">
+        📋 ${PCT.esc(tpl.title)}
+      </div>
+      ${tpl.qs.map((q, idx) => {
+        const opts = q.type === 'yn' ? ['ใช่', 'ไม่ใช่'] : ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'];
+        return `
+          <div class="survey-q">
+            <div style="font-size:13px;font-weight:600;">${idx + 1}. ${PCT.esc(q.text)}</div>
+            <div class="survey-opts">
+              ${opts.map(opt => `
+                <button type="button" class="survey-opt ${state.survey[q.id] === opt ? 'selected' : ''}"
+                  onclick="MobileApp.pickSurvey('${q.id}', '${PCT.esc(opt)}')">${PCT.esc(opt)}</button>`).join('')}
+            </div>
+          </div>`;
+      }).join('')}`;
+  }
+
+  function buildSatisfactionFormDataUrl(cat, answers, sigDataUrl) {
+    const tpl = getSurveyTemplate(cat);
+    const dateText = PCT.formatDateDMY(($('j-date') && $('j-date').value) || PCT.todayStr());
+    const custName = ($('j-cust-name') && $('j-cust-name').value.trim()) || '-';
+    const soText = ($('j-so') && $('j-so').value.trim()) || '-';
+    const sess = PCT.getSession() || {};
+    const techName = sess.name || sess.userId || '-';
+    const plateNo = ($('j-plate') && $('j-plate').value) || '';
+
+    const W = 1000;
+    const H = 1360;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1.5;
+
+    // Outer header box
+    const M = 46;
+    const TW = W - M * 2;
+    let y = 44;
+    ctx.strokeRect(M, y, TW, 64);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(tpl.title, W / 2, y + 41);
+    ctx.textAlign = 'left';
+
+    // Date & Customer Row
+    y += 64;
+    ctx.strokeRect(M, y, TW, 42);
+    const c1 = M + 150, c2 = M + 450, c3 = M + 620;
+    ctx.beginPath();
+    ctx.moveTo(c1, y); ctx.lineTo(c1, y + 42);
+    ctx.moveTo(c2, y); ctx.lineTo(c2, y + 42);
+    ctx.moveTo(c3, y); ctx.lineTo(c3, y + 42);
+    ctx.stroke();
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(tpl.dateLabel, M + 12, y + 27);
+    ctx.font = '16px sans-serif';
+    ctx.fillText(`${dateText} (${soText})`, c1 + 12, y + 27);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('ชื่อผู้รับบริการ', c2 + 12, y + 27);
+    ctx.font = '16px sans-serif';
+    ctx.fillText(custName.slice(0, 28), c3 + 12, y + 27);
+
+    // Table Header
+    y += 62;
+    const qColW = Math.round(TW * 0.65);
+    const ansColX = M + qColW;
+    const ansColW = TW - qColW;
+    ctx.fillStyle = '#F1F5F9';
+    ctx.fillRect(M, y, TW, 38);
+    ctx.strokeRect(M, y, TW, 38);
+    ctx.beginPath(); ctx.moveTo(ansColX, y); ctx.lineTo(ansColX, y + 38); ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('คำถาม', M + qColW / 2, y + 25);
+    ctx.fillText('คำตอบ', ansColX + ansColW / 2, y + 25);
+    ctx.textAlign = 'left';
+    y += 38;
+
+    // 9 Question Rows
+    tpl.qs.forEach(q => {
+      const rowH = 68;
+      ctx.strokeRect(M, y, TW, rowH);
+      ctx.beginPath(); ctx.moveTo(ansColX, y); ctx.lineTo(ansColX, y + rowH); ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '15px sans-serif';
+      const wrapped = wrapCanvasText(ctx, q.text, qColW - 22).slice(0, 2);
+      wrapped.forEach((ln, li) => {
+        ctx.fillText(ln, M + 12, y + (wrapped.length === 1 ? 39 : 27 + li * 23));
+      });
+
+      const opts = q.type === 'yn' ? ['ใช่', 'ไม่ใช่'] : ['พอใจมาก', 'พอใจ', 'ไม่พอใจ'];
+      const subW = ansColW / opts.length;
+      opts.forEach((opt, oi) => {
+        const sx = ansColX + oi * subW;
+        if (oi > 0) {
+          ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx, y + rowH); ctx.stroke();
+        }
+        const picked = answers && answers[q.id] === opt;
+        if (picked) {
+          ctx.fillStyle = '#DCFCE7';
+          ctx.fillRect(sx + 1, y + 1, subW - 2, rowH - 2);
+        }
+        ctx.fillStyle = picked ? '#166534' : '#334155';
+        ctx.font = picked ? 'bold 15px sans-serif' : '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(opt, sx + subW / 2, y + 26);
+        if (picked) {
+          ctx.font = 'bold 22px sans-serif';
+          ctx.fillText('✓', sx + subW / 2, y + 54);
+        }
+        ctx.textAlign = 'left';
+      });
+      y += rowH;
+    });
+
+    // Customer Signature Row
+    const sigRowH = 92;
+    ctx.strokeRect(M, y, TW, sigRowH);
+    ctx.beginPath(); ctx.moveTo(ansColX, y); ctx.lineTo(ansColX, y + sigRowH); ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ลายเซ็นผู้รับบริการ', M + qColW / 2, y + 52);
+    ctx.textAlign = 'left';
+    const sigCanvas = $('sig-survey');
+    if (sigCanvas && state.sigs.survey && !state.sigs.survey.isEmpty()) {
+      ctx.drawImage(sigCanvas, ansColX + 18, y + 8, ansColW - 36, sigRowH - 16);
+    } else if (sigDataUrl) {
+      ctx.fillStyle = '#166534';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('✓ ลงนามดิจิทัลแล้ว', ansColX + 36, y + 52);
+    }
+    y += sigRowH;
+
+    // Hotline Box
+    const hotH = 74;
+    ctx.strokeRect(M, y, TW, hotH);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('หากคุณมีข้อสงสัยหรือพบปัญหาเกี่ยวกับผลิตภัณฑ์ ติดต่อเราได้ที่ : 1800014171', W / 2, y + 30);
+    ctx.font = '15px sans-serif';
+    ctx.fillText('( จันทร์ - เสาร์ เวลา 09:00-20:00 )', W / 2, y + 56);
+    ctx.textAlign = 'left';
+    y += hotH + 34;
+
+    // Bottom Installer / Technician Box
+    const techSplit = M + Math.round(TW * 0.48);
+    const botRows = [
+      [tpl.techRows[0] || 'ชื่อผู้ติดตั้ง / ช่างผู้ให้บริการ', techName],
+      ['ลายเซ็นช่าง / ผู้ให้บริการ', 'ลงนามดิจิทัลผ่านระบบ PCT'],
+      [tpl.techRows[1] || 'ทะเบียนรถ / ทีมช่าง', plateNo ? `${techName} (${plateNo})` : techName],
+      ['วันที่บันทึกเอกสาร', `${dateText} • Order: ${soText}`]
+    ];
+    botRows.forEach(([lbl, val]) => {
+      const rh = 38;
+      ctx.strokeRect(M, y, TW, rh);
+      ctx.beginPath(); ctx.moveTo(techSplit, y); ctx.lineTo(techSplit, y + rh); ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(lbl, M + 12, y + 25);
+      ctx.font = '15px sans-serif';
+      ctx.fillText(String(val || '-'), techSplit + 12, y + 25);
+      y += rh;
+    });
+
+    return c.toDataURL('image/png');
   }
 
   function updateSurveyLockUI() {
@@ -1188,6 +1417,13 @@
     const privateNote = ($('survey-private-note').value || '').trim();
     const surveyAnswers = Object.assign({}, state.survey);
     const sigUrl = state.sigs.survey.toDataURL();
+
+    // Auto-render official Xiaomi Satisfaction Form PNG before clearing visible survey state!
+    try {
+      const formImg = buildSatisfactionFormDataUrl(currentProductKey(), surveyAnswers, sigUrl);
+      state.photos.SURVEY_PHOTO = formImg;
+      saveMediaToPhoneDevice(formImg, 'SATISFACTION_FORM', 'png', true);
+    } catch (_) {}
 
     // Immediately lock & clear private feedback from technician UI!
     $('survey-private-note').value = '';
@@ -1301,15 +1537,21 @@
   function backupAllMediaToPhone() {
     const slots = getActivePhotoSlots();
     let count = 0;
-    slots.forEach((s, idx) => {
-      if (s.kind === 'video') {
+    (state.repairPhotos || []).forEach((rp, idx) => {
+      if (rp && rp.dataUrl) {
+        count++;
+        setTimeout(() => saveMediaToPhoneDevice(rp.dataUrl, `REPAIR_${idx + 1}`, 'jpg', true), count * 220);
+      }
+    });
+    slots.forEach((s) => {
+      if (s.kind === 'video' || s.kind === 'media') {
         if (state.cleaningVideo && state.cleaningVideo.dataUrl) {
           count++;
-          setTimeout(() => saveMediaToPhoneDevice(state.cleaningVideo.dataUrl, s.tag, state.cleaningVideo.ext || 'mp4', true), idx * 250);
+          setTimeout(() => saveMediaToPhoneDevice(state.cleaningVideo.dataUrl, s.tag, state.cleaningVideo.ext || 'mp4', true), count * 220);
         }
       } else if (state.photos[s.tag]) {
         count++;
-        setTimeout(() => saveMediaToPhoneDevice(state.photos[s.tag], s.tag, 'jpg', true), idx * 250);
+        setTimeout(() => saveMediaToPhoneDevice(state.photos[s.tag], s.tag, 'jpg', true), count * 220);
       }
     });
     if (!count) return PCT.toast('ยังไม่มีรูปหรือวิดีโอในเคสนี้', 'warning');
@@ -1317,26 +1559,64 @@
   }
 
   function renderPhotoSlots() {
+    const cat = ($('j-category') && $('j-category').value) || 'air';
     const slots = getActivePhotoSlots();
-    $('photo-slots-grid').innerHTML = slots.map(slot => {
+    let repairHtml = '';
+    if (cat === 'oow') {
+      const rps = state.repairPhotos || [];
+      repairHtml = `
+        <div class="photo-slot ${rps.length ? 'has-img' : ''}" style="grid-column:1 / -1;border:2px dashed var(--primary);background:#F8FAFC;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div style="font-size:13px;font-weight:800;color:var(--primary);">🔧 1–4. รูปงานซ่อม (เพิ่มได้ไม่จำกัด — บันทึกลงคอลัมน์ "รูปอื่นๆ")</div>
+            <span class="badge badge-blue">${rps.length} รูป</span>
+          </div>
+          <div style="font-size:11px;color:var(--muted);">แนบรูปอาการเสีย, อะไหล่ที่เปลี่ยน, จุดซ่อม, SN หรือรูปเพิ่มเติมกี่รูปก็ได้ (หัวข้อ 5–11 ด้านล่างคงไว้ครบ)</div>
+          ${rps.length ? `
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:8px 0;">
+              ${rps.map((rp, i) => `
+                <div style="position:relative;border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;background:#fff;">
+                  <img src="${rp.dataUrl}" style="width:100%;height:84px;object-fit:cover;display:block;" alt="repair-${i + 1}" />
+                  <button type="button" onclick="MobileApp.removeRepairPhoto(${i})" style="position:absolute;top:2px;right:2px;background:rgba(220,38,38,.9);color:#fff;border:none;border-radius:50%;width:22px;height:22px;font-size:12px;cursor:pointer;">✕</button>
+                  <div style="font-size:10px;text-align:center;padding:2px;color:#334155;">รูปที่ ${i + 1}</div>
+                </div>`).join('')}
+            </div>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <label class="btn btn-primary btn-sm" style="cursor:pointer;flex:1;">
+              📷 ถ่ายรูปงานซ่อมเพิ่ม
+              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onRepairPhotosSelected(this)" />
+            </label>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
+              🖼️ เลือกหลายรูปจากคลังภาพ
+              <input type="file" accept="image/*" multiple style="display:none;" onchange="MobileApp.onRepairPhotosSelected(this)" />
+            </label>
+          </div>
+        </div>`;
+    }
+
+    $('photo-slots-grid').innerHTML = repairHtml + slots.map(slot => {
       const label = `${slot.num}. ${L(slot.label)}`;
-      if (slot.kind === 'video') {
+      if (slot.kind === 'video' || slot.kind === 'media') {
         const vid = state.cleaningVideo;
+        const isImg = vid && vid.isImage;
         return `
           <div class="photo-slot ${vid ? 'has-img' : ''}">
-            <div style="font-size:12px;font-weight:700;">🎬 ${PCT.esc(label)}</div>
-            ${vid ? `
-              <video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video>
-              <div style="font-size:11px;color:var(--success);font-weight:600;">✅ ${vid.sizeMB} MB (${PCT.esc(vid.name)}) • เซฟลงเครื่องแล้ว</div>
-            ` : '<div style="font-size:11px;color:var(--muted);">MP4 / MOV ≤ 20 MB (บันทึกเข้าเครื่องอัตโนมัติ)</div>'}
-            <div style="display:flex;gap:6px;">
+            <div style="font-size:12px;font-weight:700;">🧹 ${PCT.esc(label)}</div>
+            ${vid ? (isImg
+              ? `<img src="${vid.dataUrl}" class="photo-thumb" alt="cleaning" /><div style="font-size:11px;color:var(--success);font-weight:600;">✅ รูปทำความสะอาด (${vid.sizeMB} MB) • เซฟลงเครื่องแล้ว</div>`
+              : `<video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video><div style="font-size:11px;color:var(--success);font-weight:600;">✅ วิดีโอ ${vid.sizeMB} MB (${PCT.esc(vid.name)}) • เซฟลงเครื่องแล้ว</div>`)
+              : '<div style="font-size:11px;color:var(--muted);">รองรับทั้งรูปภาพและวิดีโอ (MP4/MOV/JPG ≤ 20 MB)</div>'}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
-                🎥 ${T('s7.btn_camera')}
+                📷 ถ่ายรูป
+                <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+              </label>
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
+                🎥 ถ่ายวิดีโอ
                 <input type="file" accept="video/*" capture="environment" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
               </label>
               <label class="btn btn-ghost btn-sm" style="cursor:pointer;flex:1;">
-                🖼️ ${T('s7.btn_gallery')}
-                <input type="file" accept="video/*" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+                🖼️ คลังภาพ/วิดีโอ
+                <input type="file" accept="image/*,video/*" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
               </label>
             </div>
           </div>`;
@@ -1367,9 +1647,50 @@
     }).join('');
   }
 
-  function onVideoSelected(input) {
+  async function onRepairPhotosSelected(input) {
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+    if (!Array.isArray(state.repairPhotos)) state.repairPhotos = [];
+    for (const file of files) {
+      try {
+        const compressed = await PCT.compressImageFile(file, 1100, 0.72);
+        const idx = state.repairPhotos.length + 1;
+        state.repairPhotos.push({ id: 'RP_' + Date.now() + '_' + idx, dataUrl: compressed, name: file.name || `repair_${idx}.jpg` });
+        saveMediaToPhoneDevice(compressed, `REPAIR_${idx}`, 'jpg', true);
+      } catch (e) {
+        PCT.toast('Image error: ' + e.message, 'error');
+      }
+    }
+    input.value = '';
+    renderPhotoSlots();
+    scheduleAutoSave();
+    PCT.toast(`เพิ่มรูปงานซ่อมแล้ว ${files.length} รูป (รวม ${state.repairPhotos.length} รูป)`, 'success');
+  }
+
+  function removeRepairPhoto(idx) {
+    if (!Array.isArray(state.repairPhotos)) return;
+    state.repairPhotos.splice(idx, 1);
+    renderPhotoSlots();
+    scheduleAutoSave();
+  }
+
+  async function onVideoSelected(input) {
     const file = input.files && input.files[0];
     if (!file) return;
+    const isImage = String(file.type || '').startsWith('image/');
+    if (isImage) {
+      try {
+        const compressed = await PCT.compressImageFile(file, 1100, 0.75);
+        const sizeMB = PCT.round2((compressed.length * 0.75) / (1024 * 1024));
+        state.cleaningVideo = { dataUrl: compressed, ext: 'jpg', sizeMB, name: file.name || 'cleaning.jpg', isImage: true };
+        saveMediaToPhoneDevice(compressed, 'CLEANING_PHOTO', 'jpg', false);
+        renderPhotoSlots();
+        scheduleAutoSave();
+      } catch (e) {
+        PCT.toast('Image error: ' + e.message, 'error');
+      }
+      return;
+    }
     const sizeMB = PCT.round2(file.size / (1024 * 1024));
     if (sizeMB > 20) {
       input.value = '';
@@ -1378,7 +1699,7 @@
     const reader = new FileReader();
     reader.onload = e => {
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
-      state.cleaningVideo = { dataUrl: e.target.result, ext, sizeMB, name: file.name };
+      state.cleaningVideo = { dataUrl: e.target.result, ext, sizeMB, name: file.name, isImage: false };
       saveMediaToPhoneDevice(e.target.result, 'CLEANING_VIDEO', ext, false);
       renderPhotoSlots();
       scheduleAutoSave();
@@ -1481,7 +1802,7 @@
     const soText = override ? override.soNumber : ($('j-so').value.trim() || '-');
     const dateText = override ? PCT.formatDateDMY(override.serviceDate) : PCT.formatDateDMY($('j-date').value);
     const custName = override ? override.customerName : ($('j-cust-name').value.trim() || '-');
-    const custPhone = override ? override.customerPhone : ($('j-cust-phone').value.trim() || '');
+    const custPhone = PCT.fmtPhone(override ? override.customerPhone : ($('j-cust-phone').value.trim() || ''));
     const rawNote = override ? (override.discountNote || '') : ($('j-discount-note') ? $('j-discount-note').value.trim() : '');
     const cleanNote = String(rawNote || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim();
 
@@ -1527,7 +1848,8 @@
 
     ctx.fillStyle = '#0F172A'; ctx.font = '15px sans-serif';
     t.lines.forEach(l => {
-      ctx.fillText(String(l.name).slice(0, 44), 44, y);
+      const nameDisp = l.itemDiscountPct > 0 ? `${String(l.name).slice(0, 34)} (-${l.itemDiscountPct}%)` : String(l.name).slice(0, 44);
+      ctx.fillText(nameDisp, 44, y);
       ctx.textAlign = 'right';
       ctx.fillText(`${l.qty} ${l.unit}`, 680, y);
       ctx.fillText(PCT.fmtMoney(l.unitPrice), 810, y);
@@ -1628,10 +1950,22 @@
     const tot = computeTotals();
     const discNote = (tot.discountPct > 0 ? `[ลด ${tot.discountPct}%] ` : '') + ($('j-discount-note').value.trim() || '');
     const mediaList = [];
+    // Include unlimited repair photos (tagged REPAIR_EXTRA_1..N -> lands in "รูปอื่นๆ")
+    (state.repairPhotos || []).forEach((rp, idx) => {
+      if (rp && rp.dataUrl) {
+        mediaList.push({ tag: `REPAIR_EXTRA_${idx + 1}`, label: `รูปงานซ่อม #${idx + 1}`, type: 'image', dataUrl: rp.dataUrl });
+      }
+    });
     getActivePhotoSlots().forEach(s => {
-      if (s.kind === 'video') {
+      if (s.kind === 'video' || s.kind === 'media') {
         if (state.cleaningVideo) {
-          mediaList.push({ tag: s.tag, label: L(s.label), type: 'video', ext: state.cleaningVideo.ext, dataUrl: state.cleaningVideo.dataUrl });
+          mediaList.push({
+            tag: s.tag,
+            label: L(s.label),
+            type: state.cleaningVideo.isImage ? 'image' : 'video',
+            ext: state.cleaningVideo.ext || (state.cleaningVideo.isImage ? 'jpg' : 'mp4'),
+            dataUrl: state.cleaningVideo.dataUrl
+          });
         }
       } else if (state.photos[s.tag]) {
         mediaList.push({ tag: s.tag, label: L(s.label), type: 'image', dataUrl: state.photos[s.tag] });
@@ -1649,7 +1983,7 @@
       plateNo: plate,
       category: $('j-category').value,
       customerName: custName,
-      customerPhone: $('j-cust-phone').value.trim(),
+      customerPhone: PCT.fmtPhone($('j-cust-phone').value.trim()),
       customerTaxId: $('j-need-tax').checked ? $('j-cust-taxid').value.trim() : '',
       customerBranch: $('j-need-tax').checked ? $('j-cust-branch').value.trim() : '',
       customerAddress: $('j-need-tax').checked ? $('j-cust-addr').value.trim() : '',
@@ -1734,6 +2068,7 @@
     state.surveyLocked = false;
     state.surveyCompleted = false;
     state.photos = {};
+    state.repairPhotos = [];
     state.cleaningVideo = null;
     ['j-so', 'j-cust-name', 'j-cust-phone', 'j-cust-taxid', 'j-cust-addr', 'rw-custom-note', 'rw-cust-name', 'j-discount-note', 'survey-private-note'].forEach(id => {
       if ($(id)) $(id).value = '';
@@ -1763,7 +2098,7 @@
     $('job-plate-badge').textContent = $('j-plate').value;
     if (d.category || d.Category) $('j-category').value = d.category || d.Category;
     $('j-cust-name').value = d.customerName || d.Customer_Name || '';
-    $('j-cust-phone').value = d.customerPhone || d.Customer_Phone || '';
+    $('j-cust-phone').value = PCT.fmtPhone(d.customerPhone || d.Customer_Phone || '');
     $('j-need-tax').checked = Boolean(d.needTax);
     $('j-tax-box').classList.toggle('hidden', !d.needTax);
     $('j-cust-taxid').value = d.customerTaxId || '';
@@ -1782,6 +2117,7 @@
     state.surveyLocked = Boolean(d.surveyLocked);
     state.surveyCompleted = Boolean(d.surveyCompleted);
     state.photos = Object.assign({}, d.photos || {});
+    state.repairPhotos = Array.isArray(d.repairPhotos) ? d.repairPhotos.slice() : [];
     state.cleaningVideo = d.cleaningVideo || null;
     if (d.paymentMethod) $('j-pay-method').value = d.paymentMethod;
     if (d.sigsData) {
@@ -1957,6 +2293,7 @@
               </div>
             </div>
             <div class="btn-row" style="margin-top:8px;justify-content:flex-end;">
+              <button class="btn btn-ghost btn-sm" onclick="MobileApp.viewDraftTextDetail('${PCT.esc(d.draftId)}', '${d._src}')">📄 ดูข้อความ</button>
               ${d._src === 'LOCAL' ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="MobileApp.removeLocalDraft('${PCT.esc(d.draftId)}')">🗑️</button>` : ''}
               <button class="btn btn-primary btn-sm" onclick="MobileApp.resumeDraft('${PCT.esc(d.draftId)}', '${d._src}')">${T('hist.resume')}</button>
             </div>
@@ -2002,6 +2339,7 @@
               <strong style="color:var(--primary);font-size:15px;">฿${PCT.fmtMoney(j.Grand_Total)}</strong>
             </div>
             <div class="btn-row" style="margin-top:8px;justify-content:flex-end;">
+              <button class="btn btn-ghost btn-sm" onclick="MobileApp.viewSubmittedJobTextDetail(${realIdx})">📄 ดูข้อความ</button>
               <button class="btn btn-ghost btn-sm" onclick="MobileApp.previewSubmittedJobSummary(${realIdx})">${T('hist.show_cust')}</button>
               ${canEdit ? `<button class="btn btn-outline btn-sm" onclick="MobileApp.openEditJobModal(${realIdx})">${T('hist.edit_btn')}</button>` : ''}
             </div>
@@ -2027,6 +2365,164 @@
   }
 
   /* ============================================================
+   * TEXT-ONLY STRUCTURED DETAIL VIEW FOR HISTORY & DRAFTS (Req #4)
+   * Zero heavy image rendering -> lightweight & fast inspection
+   * ============================================================ */
+  function openTextDetailModal(title, sections) {
+    const plainLines = [title, '================================'];
+    sections.forEach(sec => {
+      plainLines.push(`\n[${sec.heading}]`);
+      sec.lines.forEach(ln => plainLines.push(ln));
+    });
+    window.__pctLastDetailText = plainLines.join('\n');
+
+    $('modal-content').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <h3 style="margin:0;font-size:15px;">📄 ${PCT.esc(title)}</h3>
+        <span class="badge badge-gray">Text-Only</span>
+      </div>
+      <div style="max-height:65vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        ${sections.map(sec => `
+          <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;">
+            <div style="font-size:12px;font-weight:800;color:var(--primary);margin-bottom:6px;border-bottom:1px solid #E2E8F0;padding-bottom:4px;">${PCT.esc(sec.heading)}</div>
+            <div style="font-size:12.5px;line-height:1.65;color:#1E293B;white-space:pre-wrap;word-break:break-word;">${sec.lines.map(l => PCT.esc(l)).join('<br/>')}</div>
+          </div>`).join('')}
+      </div>
+      <div class="btn-row" style="justify-content:space-between;margin-top:12px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.copyDetailText()">📋 คัดลอกข้อความทั้งหมด</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.closeModal()">${T('common.close')}</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  function copyDetailText() {
+    const txt = window.__pctLastDetailText || '';
+    if (!txt) return;
+    navigator.clipboard.writeText(txt).then(
+      () => PCT.toast('คัดลอกข้อความทั้งหมดแล้ว', 'success'),
+      () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
+    );
+  }
+
+  async function viewDraftTextDetail(draftId, src) {
+    const d = src === 'LOCAL'
+      ? await PCT_DB.getDraft(draftId)
+      : state.cloudDrafts.find(x => x.Job_ID === draftId);
+    if (!d) return PCT.toast('Draft not found', 'error');
+
+    const tot = computeTotals(d.selectedItems || [], d.discountPct || 0);
+    const riskNote = String(d.customRiskNote || '').trim();
+    const checkedRisks = Object.keys(d.riskWaiver || {}).filter(k => d.riskWaiver[k]);
+    const checkedCk = Object.keys(d.checklist || {}).filter(k => d.checklist[k]);
+    const photoKeys = Object.keys(d.photos || {}).filter(k => Boolean(d.photos[k]));
+    const repairCount = Array.isArray(d.repairPhotos) ? d.repairPhotos.length : 0;
+
+    const sections = [
+      {
+        heading: '1. ข้อมูลใบงาน & ลูกค้า',
+        lines: [
+          `แหล่งเก็บ: ${src === 'LOCAL' ? 'บันทึกในเครื่อง (Device Draft)' : 'บันทึกค้างบน Cloud (PRE_INSTALL)'}`,
+          `เลข Order: ${d.soNumber || d.SO_Number || '-'}`,
+          `วันที่ให้บริการ: ${PCT.formatDateDMY(d.serviceDate || d.Service_Date)}`,
+          `หมวดสินค้า: ${d.category || d.Category || '-'} | ทะเบียนรถ: ${d.plateNo || d.Plate_No || '-'}`,
+          `ชื่อลูกค้า: ${d.customerName || d.Customer_Name || '-'}`,
+          `เบอร์โทร: ${PCT.fmtPhone(d.customerPhone || d.Customer_Phone) || '-'}`,
+          `ออกใบกำกับภาษี: ${d.needTax ? 'ต้องการ' : 'ไม่ระบุ'}${d.customerTaxId ? ' | Tax ID: ' + d.customerTaxId : ''}${d.customerAddress ? '\nที่อยู่: ' + d.customerAddress : ''}`
+        ]
+      },
+      {
+        heading: '2. ความเสี่ยง / Problem Description',
+        lines: [
+          `สถานะใบความเสี่ยง: ${d.riskWaiverEnabled ? 'พบความเสี่ยงหน้างาน' : 'ไม่พบความเสี่ยง'}`,
+          `หัวข้อที่ติ๊ก: ${checkedRisks.length ? checkedRisks.join(', ') : '-'}`,
+          `Problem description: ${riskNote || 'No'}`
+        ]
+      },
+      {
+        heading: '3. รายการอุปกรณ์ & ยอดเงิน',
+        lines: tot.lines.length
+          ? [
+              ...tot.lines.map((l, i) => `${i + 1}. ${l.name} — ${l.qty} ${l.unit} × ฿${PCT.fmtMoney(l.unitPrice)}${l.itemDiscountPct > 0 ? ` (ลดเฉพาะชิ้น ${l.itemDiscountPct}%)` : ''} = ฿${PCT.fmtMoney(l.lineTotal)}`),
+              `รวมก่อนลดท้ายบิล: ฿${PCT.fmtMoney(tot.subtotal)}`,
+              `ส่วนลดท้ายบิล: ${tot.discountPct}% (-฿${PCT.fmtMoney(tot.discount)})`,
+              `หมายเหตุราคา/ส่วนลด: ${d.discountNote || '-'}`,
+              `VAT ${tot.vatRate}%: ฿${PCT.fmtMoney(tot.vat)}`,
+              `ยอดชำระสุทธิ: ฿${PCT.fmtMoney(tot.grandTotal)}`
+            ]
+          : ['ไม่มีค่าอุปกรณ์ส่วนเกิน (0.00 บาท)']
+      },
+      {
+        heading: '4. สถานะแบบประเมิน, Checklist & รูปหลักฐาน (ข้อความ)',
+        lines: [
+          `แบบประเมินความพึงพอใจ: ${d.surveyCompleted ? '✅ ทำแล้ว' : '⬜ ยังไม่ทำ'} (${d.surveyMode || 'device'})`,
+          `Checklist ตรวจงาน: ติ๊กแล้ว ${checkedCk.length} ข้อ`,
+          `รูปหลักฐานที่แนบไว้: ${photoKeys.length ? photoKeys.join(', ') : 'ยังไม่มี'}`,
+          `รูปงานซ่อมเพิ่มเติม: ${repairCount} รูป`,
+          `สื่อทำความสะอาด: ${d.cleaningVideo ? (d.cleaningVideo.isImage ? '✅ แนบรูปภาพแล้ว' : '✅ แนบวิดีโอแล้ว') : '⬜ ยังไม่ได้แนบ'}`
+        ]
+      }
+    ];
+    openTextDetailModal(`รายละเอียดเคสค้าง: ${d.soNumber || d.SO_Number || draftId}`, sections);
+  }
+
+  function viewSubmittedJobTextDetail(idx) {
+    const j = state.myJobs[idx];
+    if (!j) return;
+    const items = j.items || [];
+    const fs = j.formSummary || {};
+    const sections = [
+      {
+        heading: '1. ข้อมูลใบงาน & ลูกค้า',
+        lines: [
+          `Job ID: ${j.Job_ID || '-'} | สถานะ: ${j.Review_Status || '-'}`,
+          `เลข Order: ${j.SO_Number || '-'}`,
+          `วันที่ให้บริการ: ${PCT.formatDateDMY(j.Service_Date)}`,
+          `หมวดสินค้า: ${j.Category || '-'} | ทะเบียนรถ: ${j.Plate_No || '-'}`,
+          `ช่างผู้ให้บริการ: ${j.Tech_Name || j.Tech_ID || '-'}`,
+          `ชื่อลูกค้า: ${j.Customer_Name || '-'}`,
+          `เบอร์โทร: ${PCT.fmtPhone(j.Customer_Phone) || '-'}`,
+          `Tax ID: ${String(j.Customer_Tax_ID || '-').replace(/^'/, '')} (${j.Customer_Branch || 'สำนักงานใหญ่'})`,
+          `ที่อยู่: ${j.Customer_Address || '-'}`,
+          `เอกสารบัญชีที่ออกแล้ว: ${j.Linked_Doc_No || '-'}`
+        ]
+      },
+      {
+        heading: '2. ความเสี่ยง / Problem Description',
+        lines: [
+          `Problem description: ${fs.problemDescription || j.Problem_Description || 'No'}`,
+          `ใบความเสี่ยง: ${fs.riskWaiverEnabled || '-'}`
+        ]
+      },
+      {
+        heading: '3. รายการอุปกรณ์ & การคิดเงิน',
+        lines: [
+          ...(items.length
+            ? items.map((it, i) => {
+                const discPct = Number(it.Item_Discount_Pct || 0);
+                return `${i + 1}. ${it.Item_Name || it.Item_ID} — ${it.Qty} ${it.Unit || ''} × ฿${PCT.fmtMoney(it.Locked_Unit_Price)}${discPct > 0 ? ` (ลด ${discPct}%)` : ''} = ฿${PCT.fmtMoney(it.Line_Total)}`;
+              })
+            : ['ไม่มีค่าอุปกรณ์ส่วนเกิน (0.00 บาท)']),
+          `รวมค่าอุปกรณ์/บริการ: ฿${PCT.fmtMoney(j.Subtotal)}`,
+          `ส่วนลดท้ายบิล: -฿${PCT.fmtMoney(j.Discount_Amount)} (${j.Discount_Note || '-'})`,
+          `ก่อน VAT: ฿${PCT.fmtMoney(j.Before_VAT)} | VAT ${j.VAT_Rate || 7}%: ฿${PCT.fmtMoney(j.VAT_Amount)}`,
+          `ยอดชำระสุทธิ: ฿${PCT.fmtMoney(j.Grand_Total)} | วิธีชำระ: ${j.Payment_Method || '-'}`
+        ]
+      },
+      {
+        heading: '4. สถานะหลักฐาน & ลิงก์ (Text-Only)',
+        lines: [
+          `Checklist: ${fs.checklistPassed || '-'}`,
+          `จำนวนไฟล์หลักฐานที่ส่งแล้ว: ${fs.photoCount != null ? fs.photoCount + ' ไฟล์' : '-'}`,
+          `หัวข้อรูปที่บันทึกแล้ว: ${(fs.photoTags && fs.photoTags.length) ? fs.photoTags.join(', ') : '-'}`,
+          `สลิปโอนเงิน: ${j.Slip_Drive_URL ? '✅ อัปโหลดแล้ว' : '⬜ ไม่มี'}`,
+          `โฟลเดอร์ Drive: ${j.Drive_Folder_URL || '-'}`
+        ]
+      }
+    ];
+    openTextDetailModal(`ประวัติงาน: ${j.SO_Number || j.Job_ID}`, sections);
+  }
+
+  /* ============================================================
    * EDIT JOB MODAL + SHOW UPDATED CUSTOMER PRICE SUMMARY (Tech #3)
    * ============================================================ */
   function openEditJobModal(idx) {
@@ -2037,7 +2533,7 @@
       soNumber: j.SO_Number,
       serviceDate: j.Service_Date,
       customerName: j.Customer_Name || '',
-      customerPhone: j.Customer_Phone || '',
+      customerPhone: PCT.fmtPhone(j.Customer_Phone || ''),
       discountPct: Number(j.Subtotal) > 0 ? PCT.round2((Number(j.Discount_Amount || 0) / Number(j.Subtotal)) * 100) : 0,
       discountNote: String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, ''),
       editCode: '',
@@ -2050,6 +2546,7 @@
           customUnit: isCust ? it.Unit : '',
           customUnitPrice: isCust ? Number(it.Locked_Unit_Price || 0) : 0,
           qty: Number(it.Qty || 1),
+          itemDiscountPct: Number(it.Item_Discount_Pct || 0),
           accessoryBasePrice: it.Item_ID === 'air-48' || it.Item_ID === 'washer-44' ? Number(it.Locked_Unit_Price || 0) * 2 : 0
         };
       })
@@ -2068,7 +2565,7 @@
       <h3 style="margin:0 0 6px;">🔑 ${T('hist.edit_btn')}: ${PCT.esc(d.soNumber)}</h3>
       <div class="field">
         <label style="color:var(--danger);">6-Digit Admin Edit Code *</label>
-        <input id="ed-code" type="text" inputmode="numeric" maxlength="6" value="${PCT.esc(d.editCode || '')}" oninput="MobileApp.syncEditMeta()" placeholder="482910" style="font-size:18px;font-weight:700;letter-spacing:4px;text-align:center;" />
+        <input id="ed-code" type="text" inputmode="numeric" maxlength="6" value="${PCT.esc(d.editCode || '')}" oninput="MobileApp.syncEditMeta()" placeholder="กรอกรหัส 6 หลักจากแอดมิน" style="font-size:18px;font-weight:700;letter-spacing:3px;text-align:center;" />
       </div>
       <div class="form-grid">
         <div class="field"><label>${T('s1.cust_name')}</label><input id="ed-cname" value="${PCT.esc(d.customerName)}" oninput="MobileApp.syncEditMeta()" /></div>
@@ -2149,7 +2646,7 @@
       soNumber: j.SO_Number,
       serviceDate: j.Service_Date,
       customerName: j.Customer_Name,
-      customerPhone: j.Customer_Phone,
+      customerPhone: PCT.fmtPhone(j.Customer_Phone),
       discountNote: String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, ''),
       discountPct: Number(j.Subtotal) > 0 ? PCT.round2((Number(j.Discount_Amount || 0) / Number(j.Subtotal)) * 100) : 0,
       items: (j.items || []).map(it => ({
@@ -2159,6 +2656,7 @@
         customUnit: it.Unit,
         customUnitPrice: Number(it.Locked_Unit_Price || 0),
         qty: Number(it.Qty || 1),
+        itemDiscountPct: Number(it.Item_Discount_Pct || 0),
         accessoryBasePrice: it.Item_ID === 'air-48' || it.Item_ID === 'washer-44' ? Number(it.Locked_Unit_Price || 0) * 2 : 0
       }))
     });
@@ -2178,9 +2676,10 @@
     const tot = computeTotals(state.editDraft.items, state.editDraft.discountPct);
     state.editDraft.computedDiscountAmt = tot.discount;
     $('ed-items-list').innerHTML = tot.lines.map(l => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;">
-        <div style="flex:1;"><strong>${PCT.esc(l.name)}</strong><br/><span style="color:var(--muted);">฿${PCT.fmtMoney(l.unitPrice)}/${PCT.esc(l.unit)} = <strong>฿${PCT.fmtMoney(l.lineTotal)}</strong></span></div>
-        <input type="number" min="0.1" step="0.5" value="${l.qty}" onchange="MobileApp.updateEditQty(${l.idx}, this.value)" style="width:66px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" />
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:140px;"><strong>${PCT.esc(l.name)}</strong>${l.itemDiscountPct > 0 ? ` <span class="badge badge-green">-${l.itemDiscountPct}%</span>` : ''}<br/><span style="color:var(--muted);">฿${PCT.fmtMoney(l.unitPrice)}/${PCT.esc(l.unit)} = <strong>฿${PCT.fmtMoney(l.lineTotal)}</strong></span></div>
+        <input type="number" min="0.1" step="0.5" value="${l.qty}" onchange="MobileApp.updateEditQty(${l.idx}, this.value)" style="width:58px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" title="จำนวน" />
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 6px;font-size:11px;${l.itemDiscountPct === 50 ? 'background:#DCFCE7;color:#166534;font-weight:700;' : ''}" onclick="MobileApp.setEditItemDiscount(${l.idx}, ${l.itemDiscountPct === 50 ? 0 : 50})">50%</button>
         <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);padding:4px 8px;" onclick="MobileApp.removeEditItem(${l.idx})">✕</button>
       </div>`).join('') || '<p style="text-align:center;color:var(--muted);font-size:12px;">-</p>';
     $('ed-totals-preview').innerHTML = `${T('s4.subtotal')} ฿${PCT.fmtMoney(tot.subtotal)} | VAT ${tot.vatRate}% ฿${PCT.fmtMoney(tot.vat)}<br/><strong style="font-size:15px;color:var(--primary);">${T('s4.grand_total')}: ฿${PCT.fmtMoney(tot.grandTotal)}</strong>`;
@@ -2520,18 +3019,23 @@
       if (state.selectedItems[idx]) state.selectedItems[idx].qty = Math.max(0.1, Number(val || 1));
       renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
     },
+    setItemDiscount(idx, pct) {
+      if (state.selectedItems[idx]) state.selectedItems[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0)));
+      renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
+    },
     removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); renderTechTotals(); scheduleAutoSave(); },
     toggleRisk(id, checked) { state.riskWaiver[id] = checked; scheduleAutoSave(); },
     toggleCheck(id, checked) { state.checklist[id] = checked; scheduleAutoSave(); },
     pickSurvey(qid, val) { state.survey[qid] = val; renderSurvey(); scheduleAutoSave(); },
     showLineOaPostScreen,
     clearSig(k) { if (state.sigs[k]) state.sigs[k].clear(); },
-    onPhotoSelected, onVideoSelected, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
+    onPhotoSelected, onVideoSelected, onRepairPhotosSelected, removeRepairPhoto, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
     submitTransfer, confirmReceipt,
-    resumeDraft, removeLocalDraft,
+    resumeDraft, removeLocalDraft, viewDraftTextDetail, viewSubmittedJobTextDetail, copyDetailText,
     openEditJobModal, syncEditMeta, renderEditItems, addEditItem, submitEditJob,
     previewEditCustomerSummary, previewSubmittedJobSummary,
     updateEditQty(idx, val) { if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].qty = Math.max(0.1, Number(val || 1)); renderEditItems(); },
+    setEditItemDiscount(idx, pct) { if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0))); renderEditItems(); },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
     saveApiUrl, openQrZoom, openSpecPhotoZoom, closeQrZoom, closeModal
   };

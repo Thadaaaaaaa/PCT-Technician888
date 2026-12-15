@@ -18,6 +18,19 @@
     return Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function fmtPhone(raw) {
+    let s = String(raw == null ? '' : raw).trim().replace(/^'+/, '');
+    if (!s) return '';
+    const digitsOnly = s.replace(/[\s\-()]/g, '');
+    // Restore leading 0 if Google Sheets coerced a 10-digit Thai mobile (06x/08x/09x) into 9 digits
+    if (/^[689]\d{8}$/.test(digitsOnly)) {
+      s = '0' + digitsOnly;
+    } else if (/^[23457]\d{7}$/.test(digitsOnly)) {
+      s = '0' + digitsOnly;
+    }
+    return s;
+  }
+
   function todayStr() {
     const d = new Date();
     const y = d.getFullYear();
@@ -431,7 +444,7 @@
     normalizeRole, isManager, isAdminOrManager,
     getOrderRule, validateOrderNumber,
     isLiveMode: () => Boolean(getApiUrl()),
-    round2, fmtMoney, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
+    round2, fmtMoney, fmtPhone, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
     createSignaturePad, compressImageFile, exportCsv, toast
   };
 })(window);

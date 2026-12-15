@@ -154,6 +154,7 @@ function doPost(e) {
       case 'getDriveHealth':      requireAdmin_(sess); return jsonOut_(handleGetDriveHealth_());
       case 'listDriveMediaDates': requireAdmin_(sess); return jsonOut_(handleListDriveMediaDates_());
       case 'getCostAnalytics':    requireAdmin_(sess); return jsonOut_(handleGetCostAnalytics_(payload));
+      case 'fetchDriveFileBase64': requireAdmin_(sess); return jsonOut_(handleFetchDriveFileBase64_(payload));
     }
 
     // Write endpoints (Short Script Lock for consistency)
@@ -504,7 +505,7 @@ function handleSavePreInstallDraft_(sess, payload) {
     Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayIso_(), Site: 'Bangna 邦纳',
     Category: payload.category || 'air', Tech_ID: sess.userId, Tech_Name: sess.fullName,
     Plate_No: payload.plateNo || sess.defaultPlate || '', Customer_Name: payload.customerName || '',
-    Customer_Phone: payload.customerPhone || '', Drive_Folder_URL: payload.driveFolderUrl || '',
+    Customer_Phone: formatPhoneForSheet_(payload.customerPhone), Drive_Folder_URL: payload.driveFolderUrl || '',
     Review_Status: 'PRE_INSTALL', Created_At: nowIso
   };
   if (existingRow > 0) writeRowByHeader_(shH, existingRow, hdrH, rowObj);
@@ -583,6 +584,10 @@ function handleSubmitJob_(sess, payload) {
     const c = isCustom ? null : catMap[String(sel.itemId)];
     const qty = Number(sel.qty || 0);
     const unitPrice = isCustom ? Number(sel.customUnitPrice || 0) : (c && String(c['วิธีคิด']) === 'accessory50' ? round2_(Number(sel.accessoryBasePrice || 0) * 0.5) : Number((c && c['ราคา THB']) || 0));
+    const itemDiscountPct = Math.min(100, Math.max(0, Number(sel.itemDiscountPct || 0)));
+    const grossTotal = round2_(qty * unitPrice);
+    const itemDiscountAmt = round2_(grossTotal * (itemDiscountPct / 100));
+    const lineTotal = round2_(Math.max(0, grossTotal - itemDiscountAmt));
     const sku = isCustom ? '' : String((c && c['รหัสสต็อก (Consum)']) || '').trim();
     const unitCost = sku ? (whCostMap[sku] || 0) : 0;
     return {
@@ -590,7 +595,7 @@ function handleSubmitJob_(sess, payload) {
       stockSku: sku,
       name: isCustom ? String(sel.customName || 'Custom') : String((c && c['ชื่อไทย']) || sel.itemId),
       qty, unit: isCustom ? String(sel.customUnit || 'ชิ้น') : String((c && c['หน่วย']) || 'ชิ้น'),
-      unitPrice, lineTotal: round2_(qty * unitPrice),
+      unitPrice, itemDiscountPct, itemDiscountAmt, lineTotal,
       unitCostSnapshot: unitCost, lineCost: round2_(qty * unitCost)
     };
   }).filter(x => x.qty > 0);
@@ -619,7 +624,7 @@ function handleSubmitJob_(sess, payload) {
     Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayIso_(), Site: 'Bangna 邦纳',
     Category: payload.category || 'air', Tech_ID: sess.userId, Tech_Name: sess.fullName,
     Plate_No: payload.plateNo || sess.defaultPlate || '', Customer_Name: payload.customerName || '',
-    Customer_Phone: payload.customerPhone || '', Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
+    Customer_Phone: formatPhoneForSheet_(payload.customerPhone), Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
     Customer_Branch: payload.customerBranch || '', Customer_Address: payload.customerAddress || '',
     Subtotal: subtotal, Discount_Amount: discount, Discount_Note: payload.discountNote || '',
     Before_VAT: beforeVat, VAT_Rate: vatRate, VAT_Amount: vatAmt, Grand_Total: grandTotal,
@@ -631,7 +636,7 @@ function handleSubmitJob_(sess, payload) {
   else appendByHeader_(shH, hdrH, headObj);
 
   const shI = wb3.getSheetByName('Job_Items');
-  ensureHeaders_(shI, ['Unit_Cost_Snapshot', 'Line_Cost']);
+  ensureHeaders_(shI, ['Unit_Cost_Snapshot', 'Line_Cost', 'Item_Discount_Pct', 'Item_Discount_Amt']);
   const hdrI = shI.getRange(1, 1, 1, shI.getLastColumn()).getValues()[0];
   items.forEach(it => {
     const deducted = Boolean(it.stockSku);
@@ -639,7 +644,8 @@ function handleSubmitJob_(sess, payload) {
       Line_ID: jobId + '-' + String(it.lineNo).padStart(2, '0'),
       Job_ID: jobId, SO_Number: so, Plate_No: headObj.Plate_No, Category: headObj.Category,
       Item_ID: it.itemId, Stock_SKU: it.stockSku, Item_Name: it.name, Qty: it.qty, Unit: it.unit,
-      Locked_Unit_Price: it.unitPrice, Line_Discount: 0, Line_Total: it.lineTotal,
+      Locked_Unit_Price: it.unitPrice, Line_Discount: it.itemDiscountAmt || 0, Line_Total: it.lineTotal,
+      Item_Discount_Pct: it.itemDiscountPct || 0, Item_Discount_Amt: it.itemDiscountAmt || 0,
       Track_Stock: deducted ? 'ใช่' : 'ไม่', Stock_Deducted: deducted ? 'TRUE' : 'FALSE',
       Created_At: nowIso, Unit_Cost_Snapshot: it.unitCostSnapshot, Line_Cost: it.lineCost
     });
@@ -668,6 +674,9 @@ function handleSubmitJob_(sess, payload) {
     Custom_Risk_Note: payload.customRiskNote || '',
     Survey_Photo_URL: payload.surveyPhotoUrl || ''
   });
+
+  // Sync 9-column Feishu QA Export row
+  try { syncFeishuQaExportRow_(wb3, headObj, payload, nowIso); } catch (e) {}
 
   return { ok: true, jobId, soNumber: so, grandTotal };
 }
@@ -702,9 +711,21 @@ function handleGetMyJobs_(sess, payload) {
   return {
     ok: true,
     jobs: jobs.slice(0, 250).map(j => {
+      const f = formByJob[j.Job_ID] || {};
+      let parsedPhotos = [];
+      try { parsedPhotos = JSON.parse(f.Photos_JSON || '[]'); } catch (_) {}
+      const probDesc = String(f.Custom_Risk_Note || '').trim() || 'No';
       const out = Object.assign({}, j, {
+        Customer_Phone: normalizePhoneDisplay_(j.Customer_Phone),
         items: itemsByJob[j.Job_ID] || [],
-        forms: formByJob[j.Job_ID] || {}
+        forms: f,
+        formSummary: {
+          problemDescription: probDesc,
+          riskWaiverEnabled: f.Risk_Waiver_Enabled || 'ไม่',
+          checklistPassed: f.Checklist_Passed || '-',
+          photoCount: parsedPhotos.length,
+          photoTags: parsedPhotos.map(p => p.tag || p.label).filter(Boolean)
+        }
       });
       if (isAdm) out.privateFeedback = fbBySo[String(j.SO_Number).trim()] || '';
       else delete out.Edit_Code; // Keep edit code hidden from technician
@@ -768,9 +789,13 @@ function handleIssueDocument_(sess, payload) {
   const isRe = payload.docType === 'RECEIPT';
   const docNo = nextSeq_(isRe ? 'SEQ_RE' : 'SEQ_INV', isRe ? 'RE' : 'INV');
   const items = payload.items || [];
-  const sub = round2_(items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0));
+  const sub = round2_(items.reduce((s, it) => {
+    const gross = Number(it.qty || 0) * Number(it.unitPrice || 0);
+    const lineDisc = it.discountAmount != null ? Number(it.discountAmount) : Number(it.discount || 0);
+    return s + Math.max(0, gross - lineDisc);
+  }, 0));
   const disc = round2_(Number(payload.discountAmount || 0));
-  const beforeVat = round2_(sub - disc);
+  const beforeVat = round2_(Math.max(0, sub - disc));
   const vatRate = Number(payload.vatRate || 7);
   const vatAmt = round2_(beforeVat * (vatRate / 100));
   const grand = round2_(beforeVat + vatAmt);
@@ -781,7 +806,7 @@ function handleIssueDocument_(sess, payload) {
     Source_Job_ID: payload.sourceJobId || '', SO_Number: payload.soNumber || '',
     Customer_Name: payload.customerName || '', Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
     Branch_Code: payload.branchCode || 'สำนักงานใหญ่', Customer_Address: payload.customerAddress || '',
-    Customer_Phone: payload.customerPhone || '', Items_JSON: JSON.stringify(items),
+    Customer_Phone: formatPhoneForSheet_(payload.customerPhone), Items_JSON: JSON.stringify(items),
     Subtotal: sub, Discount_Amount: disc, Before_VAT: beforeVat, VAT_Rate: vatRate, VAT_Amount: vatAmt, Grand_Total: grand,
     Payment_Status: 'ACTIVE', Payment_Method: payload.paymentMethod || 'TRANSFER', Issued_By: sess.userId, Issued_At: nowIso
   };
@@ -1200,7 +1225,7 @@ function handleReviewJob_(sess, payload) {
       shH.getRange(r + 1, hdr.indexOf('Reviewed_By') + 1).setValue(sess.userId);
       shH.getRange(r + 1, hdr.indexOf('Reviewed_At') + 1).setValue(new Date().toISOString());
       if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
-      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(payload.customerPhone);
+      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
       if (payload.customerTaxId != null) shH.getRange(r + 1, hdr.indexOf('Customer_Tax_ID') + 1).setValue(payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '');
       if (payload.customerBranch != null) shH.getRange(r + 1, hdr.indexOf('Customer_Branch') + 1).setValue(payload.customerBranch);
       if (payload.customerAddress != null) shH.getRange(r + 1, hdr.indexOf('Customer_Address') + 1).setValue(payload.customerAddress);
@@ -1242,7 +1267,7 @@ function handleVerifyAndEditJob_(sess, payload) {
       }
       shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
       if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
-      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(payload.customerPhone);
+      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
       if (payload.discountNote != null) shH.getRange(r + 1, hdr.indexOf('Discount_Note') + 1).setValue(payload.discountNote);
       appendAudit_(sess, 'EDIT_JOB', 'JOB', payload.jobId, { itemsCount: (payload.items || []).length });
       return { ok: true };
@@ -1480,3 +1505,134 @@ function normalizeDateStr_(v) {
 function todayIso_() { return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd'); }
 function round2_(n) { return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100; }
 function jsonOut_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ============================================================
+ * V3 HELPERS: PHONE TEXT PRESERVATION, FEISHU 9-COLUMN EXPORT & DRIVE PROXY
+ * ============================================================ */
+function normalizePhoneDisplay_(raw) {
+  var s = String(raw == null ? '' : raw).trim().replace(/^'+/, '');
+  if (!s) return '';
+  var d = s.replace(/[\s\-()]/g, '');
+  if (/^[689]\d{8}$/.test(d)) return '0' + d;
+  if (/^[23457]\d{7}$/.test(d)) return '0' + d;
+  return s;
+}
+
+function formatPhoneForSheet_(raw) {
+  var clean = normalizePhoneDisplay_(raw);
+  return clean ? "'" + clean : '';
+}
+
+var FEISHU_QA_HEADERS = [
+  'SO_Number', 'Service_Date', 'Job_ID', 'Category', 'Tech_Name', 'Plate_No', 'Customer_Name',
+  'Connected to Mi Home App？',
+  'SatisfactionForm',
+  'Service Order Signature',
+  'Problem description',
+  'Phone number on the User Manual',
+  'Video of cleaning the room',
+  'Service Charge Form',
+  'Invoice No',
+  'รูปอื่นๆ',
+  'Drive_Folder_URL',
+  'Submitted_At'
+];
+
+function getOrCreateFeishuQaSheet_(wb3) {
+  var sh = wb3.getSheetByName('Feishu_QA_Export');
+  if (!sh) {
+    sh = wb3.insertSheet('Feishu_QA_Export');
+    sh.appendRow(FEISHU_QA_HEADERS);
+    sh.setFrozenRows(1);
+  } else {
+    ensureHeaders_(sh, FEISHU_QA_HEADERS);
+  }
+  return sh;
+}
+
+function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
+  var sh = getOrCreateFeishuQaSheet_(wb3);
+  var hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var photos = payload.uploadedPhotos || [];
+  var byTag = {};
+  photos.forEach(function (p) { if (p && p.tag && p.url) byTag[p.tag] = p.url; });
+  var mainTags = {
+    MI_HOME_APP: 1, SURVEY_PHOTO: 1, RISK_WAIVER_IMG: 1,
+    LINE_OA_PHOTO: 1, CLEANING_VIDEO: 1, SERVICE_CHARGE_IMG: 1, SLIP: 1
+  };
+  var otherUrls = photos.filter(function (p) { return p && p.url && !mainTags[p.tag]; }).map(function (p) { return p.url; });
+  var probDesc = String(payload.customRiskNote || '').trim() || 'No';
+
+  var rowObj = {
+    'SO_Number': headObj.SO_Number || '',
+    'Service_Date': headObj.Service_Date || '',
+    'Job_ID': headObj.Job_ID || '',
+    'Category': headObj.Category || '',
+    'Tech_Name': headObj.Tech_Name || '',
+    'Plate_No': headObj.Plate_No || '',
+    'Customer_Name': headObj.Customer_Name || '',
+    'Connected to Mi Home App？': byTag.MI_HOME_APP || '',
+    'SatisfactionForm': byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || '',
+    'Service Order Signature': byTag.RISK_WAIVER_IMG || '',
+    'Problem description': probDesc,
+    'Phone number on the User Manual': byTag.LINE_OA_PHOTO || '',
+    'Video of cleaning the room': byTag.CLEANING_VIDEO || '',
+    'Service Charge Form': byTag.SERVICE_CHARGE_IMG || '',
+    'Invoice No': byTag.SLIP || headObj.Slip_Drive_URL || '',
+    'รูปอื่นๆ': otherUrls.join('\n'),
+    'Drive_Folder_URL': headObj.Drive_Folder_URL || '',
+    'Submitted_At': nowIso || ''
+  };
+  appendByHeader_(sh, hdr, rowObj);
+}
+
+function handleFetchDriveFileBase64_(payload) {
+  var fileId = String(payload.fileId || '').trim();
+  if (!fileId) return { ok: false, error: 'Missing fileId' };
+  try {
+    var file = DriveApp.getFileById(fileId);
+    var blob = file.getBlob();
+    var bytes = blob.getBytes();
+    if (bytes.length > 18 * 1024 * 1024) {
+      return { ok: false, error: 'File larger than 18MB (open Drive link directly)' };
+    }
+    return {
+      ok: true,
+      name: file.getName(),
+      mimeType: blob.getContentType() || 'application/octet-stream',
+      base64: Utilities.base64Encode(bytes)
+    };
+  } catch (e) {
+    return { ok: false, error: 'Drive read error: ' + String(e) };
+  }
+}
+
+function setupV3Schema() {
+  var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  getOrCreateFeishuQaSheet_(wb3);
+  var shI = wb3.getSheetByName('Job_Items');
+  if (shI) ensureHeaders_(shI, ['Item_Discount_Pct', 'Item_Discount_Amt']);
+
+  // Repair existing Jobs_Header Customer_Phone missing leading 0 & force Plain Text format
+  var shH = wb3.getSheetByName('Jobs_Header');
+  if (shH && shH.getLastRow() > 1) {
+    var data = shH.getDataRange().getValues();
+    var hdr = data[0];
+    var phoneCol = hdr.indexOf('Customer_Phone') + 1;
+    var taxCol = hdr.indexOf('Customer_Tax_ID') + 1;
+    if (phoneCol > 0) {
+      shH.getRange(2, phoneCol, shH.getLastRow() - 1, 1).setNumberFormat('@');
+      for (var r = 1; r < data.length; r++) {
+        var cur = String(data[r][phoneCol - 1] || '').trim();
+        var fixed = normalizePhoneDisplay_(cur);
+        if (fixed && fixed !== cur) {
+          shH.getRange(r + 1, phoneCol).setValue("'" + fixed);
+        }
+      }
+    }
+    if (taxCol > 0) {
+      shH.getRange(2, taxCol, shH.getLastRow() - 1, 1).setNumberFormat('@');
+    }
+  }
+  Logger.log('PCT v3.0 Schema & Phone Leading-Zero Repair Complete!');
+}

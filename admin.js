@@ -453,7 +453,7 @@
                 <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Job_ID)}</div></td>
                 <td>${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</td>
                 <td>${PCT.esc(j.Tech_Name)}<div style="font-size:11px;color:var(--primary);font-weight:600;">${PCT.esc(j.Plate_No)}</div></td>
-                <td>${PCT.esc(j.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Phone || '')}</div></td>
+                <td>${PCT.esc(j.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(PCT.fmtPhone(j.Customer_Phone) || '')}</div></td>
                 <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
                 <td>${jobStatusBadge(j.Review_Status)} ${j.Linked_Doc_No ? `<div style="font-size:11px;font-weight:700;color:var(--success);">${PCT.esc(j.Linked_Doc_No)}</div>` : ''}</td>
                 <td style="white-space:nowrap;">
@@ -520,7 +520,7 @@
         <div style="font-weight:700;font-size:13px;margin-bottom:8px;">ข้อมูลลูกค้าสำหรับออกใบกำกับภาษี (WB5)</div>
         <div class="form-grid">
           <div class="field"><label>ชื่อลูกค้า / นิติบุคคล</label><input id="rev-cname" class="input" value="${PCT.esc(j.Customer_Name || '')}" /></div>
-          <div class="field"><label>เบอร์โทร</label><input id="rev-cphone" class="input" value="${PCT.esc(j.Customer_Phone || '')}" /></div>
+          <div class="field"><label>เบอร์โทร</label><input id="rev-cphone" class="input" value="${PCT.esc(PCT.fmtPhone(j.Customer_Phone) || '')}" /></div>
           <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="rev-ctax" class="input" value="${PCT.esc(j.Customer_Tax_ID || '')}" /></div>
           <div class="field"><label>สาขา</label><input id="rev-cbranch" class="input" value="${PCT.esc(j.Customer_Branch || 'สำนักงานใหญ่')}" /></div>
         </div>
@@ -533,7 +533,7 @@
           <tbody>
             ${(j.items || []).map(it => `
               <tr>
-                <td>${PCT.esc(it.Item_Name)} <span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU || it.Item_ID)})</span></td>
+                <td>${PCT.esc(it.Item_Name)}${Number(it.Item_Discount_Pct || 0) > 0 ? ` <span class="badge badge-green">ลด ${it.Item_Discount_Pct}%</span>` : ''} <span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.Stock_SKU || it.Item_ID)})</span></td>
                 <td class="num">${it.Qty} ${PCT.esc(it.Unit)}</td>
                 <td class="num">${PCT.fmtMoney(it.Locked_Unit_Price)}</td>
                 <td class="num">${PCT.fmtMoney(it.Line_Total)}</td>
@@ -557,6 +557,8 @@
           </div>
         </div>
       </div>
+
+      ${buildFeishuQaPanelHtml(idx, j, f, photos, customRiskNote)}
 
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -680,7 +682,7 @@
   async function convertJobToDoc(idx, docType) {
     const j = state.jobs[idx];
     const custName = $('rev-cname').value.trim() || 'ลูกค้าทั่วไป';
-    const custPhone = $('rev-cphone').value.trim();
+    const custPhone = PCT.fmtPhone($('rev-cphone').value.trim());
     const custTax = $('rev-ctax').value.trim();
     const custBranch = $('rev-cbranch').value.trim();
     const custAddr = $('rev-caddr').value.trim();
@@ -693,7 +695,10 @@
 
     const items = (j.items || []).map(it => ({
       code: it.Item_ID, name: it.Item_Name, qty: Number(it.Qty), unit: it.Unit,
-      unitPrice: Number(it.Locked_Unit_Price), discount: Number(it.Line_Discount || 0)
+      unitPrice: Number(it.Locked_Unit_Price),
+      discountPct: Number(it.Item_Discount_Pct || 0),
+      discountAmount: Number(it.Item_Discount_Amt || it.Line_Discount || 0),
+      discount: Number(it.Item_Discount_Amt || it.Line_Discount || 0)
     }));
 
     const res = await PCT.api('issueDocument', {
@@ -737,7 +742,8 @@
               <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
               <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
               <td style="white-space:nowrap;">
-                <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4</button>
+                <button class="btn btn-success btn-sm" onclick="AdminApp.downloadDocXlsxByIdx(${idx})">📊 Excel</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4/PDF</button>
                 ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
               </td>
             </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีใบกำกับภาษี/ใบเสร็จใน WB5</td></tr>'}
@@ -810,66 +816,319 @@
   }
 
   function openPrintDoc(doc) {
+    state.currentPrintDoc = doc;
     const comp = state.boot.company || window.PCT_CONFIG.defaultCompany;
     let items = [];
     try { items = typeof doc.Items_JSON === 'string' ? JSON.parse(doc.Items_JSON) : (doc.items || []); } catch (e) {}
-    const renderPage = copyLabel => `
-      <div class="a4-page">
+    const custPhone = PCT.fmtPhone(doc.Customer_Phone || '');
+    const custTax = String(doc.Customer_Tax_ID || '-').replace(/^'/, '');
+    const minRows = Math.max(8, items.length);
+    const rowsHtml = [];
+    for (let i = 0; i < minRows; i++) {
+      const it = items[i];
+      if (it) {
+        const qty = Number(it.qty || 0);
+        const up = Number(it.unitPrice || 0);
+        const discPct = Number(it.discountPct || 0);
+        const discAmt = it.discountAmount != null ? Number(it.discountAmount) : PCT.round2(qty * up * (discPct / 100));
+        const net = PCT.round2(Math.max(0, qty * up - discAmt));
+        rowsHtml.push(`
+          <tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td>${PCT.esc(it.name)}${discPct > 0 ? ` <span style="font-size:10px;color:#059669;">(ส่วนลด ${discPct}%)</span>` : ''}</td>
+            <td class="num">${qty}</td>
+            <td style="text-align:center;">${PCT.esc(it.unit || 'ชิ้น')}</td>
+            <td class="num">${PCT.fmtMoney(up)}</td>
+            <td class="num">${discAmt > 0 ? PCT.fmtMoney(discAmt) : '-'}</td>
+            <td class="num"><strong>${PCT.fmtMoney(net)}</strong></td>
+          </tr>`);
+      } else {
+        rowsHtml.push(`<tr><td style="height:22px;">&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
+      }
+    }
+
+    const pageHtml = `
+      <div class="a4-page" style="position:relative;">
         ${doc.Payment_Status === 'VOID' ? '<div style="position:absolute;top:40%;left:25%;font-size:72px;color:rgba(220,38,38,.22);font-weight:900;transform:rotate(-24deg);">ยกเลิก / VOID</div>' : ''}
-        <div class="inv-top">
-          <div>
+        <div class="inv-top" style="border-bottom:2px solid #0F4C81;padding-bottom:10px;margin-bottom:10px;">
+          <div style="flex:1;">
             <div style="font-size:15px;font-weight:800;color:#0F4C81;">${PCT.esc(comp.nameTh)}</div>
-            <div style="font-size:11px;font-weight:700;">${PCT.esc(comp.nameEn)}</div>
-            <div style="font-size:11px;margin-top:3px;">${PCT.esc(comp.address)}</div>
-            <div style="font-size:11px;">เลขประจำตัวผู้เสียภาษี: <strong>${PCT.esc(String(comp.taxId || '0105568165636'))}</strong> (${PCT.esc(comp.branch)})</div>
+            <div style="font-size:11px;font-weight:700;color:#1E293B;">${PCT.esc(comp.nameEn)}</div>
+            <div style="font-size:10.5px;margin-top:3px;color:#334155;">${PCT.esc(comp.address)}</div>
+            <div style="font-size:10.5px;color:#334155;">เลขประจำตัวผู้เสียภาษี (Tax ID): <strong>${PCT.esc(String(comp.taxId || '0105568165636').replace(/^'/, ''))}</strong> (${PCT.esc(comp.branch || 'สำนักงานใหญ่ / Head Office')})</div>
           </div>
-          <div class="inv-doc-badge">
-            <div class="title-th">${doc.Doc_Type === 'RECEIPT' ? 'ใบเสร็จรับเงินอย่างย่อ' : 'ใบกำกับภาษี / ใบเสร็จรับเงิน'}</div>
-            <div style="font-size:11px;">${doc.Doc_Type === 'RECEIPT' ? 'RECEIPT' : 'TAX INVOICE / RECEIPT'}</div>
-            <div class="copy-tag">${copyLabel}</div>
-          </div>
-        </div>
-        <div class="inv-meta-grid">
-          <div class="inv-box">
-            <strong>ลูกค้า:</strong> ${PCT.esc(doc.Customer_Name)}<br/>
-            <strong>ที่อยู่:</strong> ${PCT.esc(doc.Customer_Address || '-')}<br/>
-            <strong>เลขประจำตัวผู้เสียภาษี:</strong> ${PCT.esc(doc.Customer_Tax_ID || '-')} (${PCT.esc(doc.Branch_Code || 'สำนักงานใหญ่')})
-          </div>
-          <div class="inv-box">
-            <strong>เลขที่เอกสาร:</strong> ${PCT.esc(doc.Doc_No)}<br/>
-            <strong>วันที่:</strong> ${PCT.esc(PCT.formatDateDMY(doc.Doc_Date))}<br/>
-            <strong>อ้างอิง Order:</strong> ${PCT.esc(doc.SO_Number || '-')}
+          <div class="inv-doc-badge" style="min-width:240px;background:#EFF6FF;border:2px solid #0F4C81;border-radius:8px;padding:8px 12px;text-align:center;">
+            <div class="title-th" style="font-size:15px;font-weight:800;color:#0F4C81;">ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า</div>
+            <div style="font-size:10px;font-weight:700;color:#0F4C81;">ORIGINAL TAX INVOICE / DELIVERY ORDER</div>
+            <div style="font-size:10px;color:#334155;">税务发票正本 / 送货单</div>
           </div>
         </div>
-        <table class="inv-table">
-          <thead><tr><th>#</th><th>รายการ</th><th>จำนวน</th><th>ราคา/หน่วย</th><th>จำนวนเงิน (บาท)</th></tr></thead>
-          <tbody>
-            ${items.map((it, i) => `
-              <tr>
-                <td style="text-align:center;">${i + 1}</td>
-                <td>${PCT.esc(it.name)}</td>
-                <td class="num">${it.qty} ${PCT.esc(it.unit || '')}</td>
-                <td class="num">${PCT.fmtMoney(it.unitPrice)}</td>
-                <td class="num">${PCT.fmtMoney(Number(it.qty) * Number(it.unitPrice))}</td>
-              </tr>`).join('')}
-          </tbody>
+
+        <div class="inv-meta-grid" style="margin-bottom:10px;">
+          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
+            <strong>ชื่อลูกค้า / Customer:</strong> ${PCT.esc(doc.Customer_Name || '-')}<br/>
+            <strong>ที่อยู่ / Address:</strong> ${PCT.esc(doc.Customer_Address || '-')}<br/>
+            <strong>เลขประจำตัวผู้เสียภาษี / Tax ID:</strong> ${PCT.esc(custTax)} (${PCT.esc(doc.Branch_Code || 'สำนักงานใหญ่')})
+          </div>
+          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
+            <strong>เลขที่เอกสาร / Doc No.:</strong> ${PCT.esc(doc.Doc_No)}<br/>
+            <strong>วันที่ / Date:</strong> ${PCT.esc(PCT.formatDateDMY(doc.Doc_Date))}<br/>
+            <strong>อ้างอิง Order / SO:</strong> ${PCT.esc(doc.SO_Number || '-')}<br/>
+            <strong>เบอร์โทร / Tel.:</strong> ${PCT.esc(custPhone || '-')}
+          </div>
+        </div>
+
+        <table class="inv-table" style="font-size:11px;">
+          <thead>
+            <tr style="background:#0F4C81;color:#fff;">
+              <th style="width:42px;text-align:center;">ลำดับ<br/>No.</th>
+              <th>รายการสินค้า / บริการ<br/>Description / 项目明细</th>
+              <th style="width:58px;" class="num">จำนวน<br/>Qty</th>
+              <th style="width:58px;text-align:center;">หน่วย<br/>Unit</th>
+              <th style="width:86px;" class="num">ราคา/หน่วย<br/>Unit Price</th>
+              <th style="width:74px;" class="num">ส่วนลด<br/>Disc.</th>
+              <th style="width:94px;" class="num">จำนวนเงิน<br/>Amount</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml.join('')}</tbody>
         </table>
-        <div class="inv-summary">
-          <div class="inv-baht-box">(${PCT.esc(doc.Baht_Text || PCT.thaiBahtText(doc.Grand_Total))})</div>
-          <table class="inv-totals" style="width:100%;border-collapse:collapse;">
-            <tr><td>รวมเป็นเงิน</td><td class="num">${PCT.fmtMoney(doc.Subtotal)}</td></tr>
-            <tr><td>ภาษีมูลค่าเพิ่ม ${doc.VAT_Rate || 7}%</td><td class="num">${PCT.fmtMoney(doc.VAT_Amount)}</td></tr>
-            <tr style="font-weight:800;background:#EFF6FF;"><td>จำนวนเงินรวมทั้งสิ้น</td><td class="num">฿${PCT.fmtMoney(doc.Grand_Total)}</td></tr>
+
+        <div class="inv-summary" style="margin-top:10px;">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="inv-baht-box" style="font-size:12px;font-weight:700;">(${PCT.esc(doc.Baht_Text || PCT.thaiBahtText(doc.Grand_Total))})</div>
+            ${doc.Note ? `<div style="border:1px solid #CBD5E1;border-radius:6px;padding:6px 10px;font-size:10.5px;"><strong>หมายเหตุ / Note:</strong> ${PCT.esc(doc.Note)}</div>` : ''}
+          </div>
+          <table class="inv-totals" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+            <tr><td>รวมเป็นเงิน / Subtotal</td><td class="num">${PCT.fmtMoney(doc.Subtotal)}</td></tr>
+            ${Number(doc.Discount_Amount || 0) > 0 ? `<tr><td>ส่วนลดท้ายบิล / Discount</td><td class="num">-${PCT.fmtMoney(doc.Discount_Amount)}</td></tr>` : ''}
+            <tr><td>มูลค่าก่อนภาษี / Before VAT</td><td class="num">${PCT.fmtMoney(doc.Before_VAT != null ? doc.Before_VAT : (Number(doc.Subtotal || 0) - Number(doc.Discount_Amount || 0)))}</td></tr>
+            <tr><td>ภาษีมูลค่าเพิ่ม ${doc.VAT_Rate || 7}% / VAT ${doc.VAT_Rate || 7}%</td><td class="num">${PCT.fmtMoney(doc.VAT_Amount)}</td></tr>
+            <tr style="font-weight:800;background:#EFF6FF;color:#0F4C81;font-size:13px;"><td>จำนวนเงินรวมทั้งสิ้น / Grand Total</td><td class="num">฿${PCT.fmtMoney(doc.Grand_Total)}</td></tr>
           </table>
         </div>
-        <div class="inv-sigs">
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับบริการ / ลูกค้า</div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับเงิน</div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้มีอำนาจลงนาม</div>
+
+        <div style="margin-top:12px;font-size:9.5px;color:#475569;line-height:1.55;">
+          <div>1. กรุณาตรวจสอบสินค้าและบริการให้เรียบร้อยก่อนลงนามรับสินค้า / Please inspect goods & service before signing. / 签收前请核对商品及服务。</div>
+          <div>2. ใบกำกับภาษี/ใบส่งสินค้านี้จะสมบูรณ์ต่อเมื่อบริษัทฯ ได้รับชำระเงินเรียบร้อยแล้ว / Valid only upon full payment receipt. / 本单据自款项到账后生效。</div>
+          <div>3. หากมีข้อสงสัยหรือต้องการแก้ไขเอกสาร กรุณาติดต่อภายใน 7 วัน / For inquiries or amendments, please contact within 7 days. / 如有疑问请在7日内联系。</div>
+        </div>
+
+        <div class="inv-sigs" style="margin-top:26px;">
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับสินค้า / ลูกค้า<br/><span style="font-size:9.5px;color:#64748B;">Received by / 收货人</span></div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้ส่งสินค้า / ผู้รับเงิน<br/><span style="font-size:9.5px;color:#64748B;">Delivered by / 送货人</span></div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้มีอำนาจลงนาม<br/><span style="font-size:9.5px;color:#64748B;">Authorized Signature / 授权签字</span></div>
         </div>
       </div>`;
-    $('print-pages').innerHTML = renderPage('ต้นฉบับ (ORIGINAL)') + renderPage('สำเนา (COPY)');
+    $('print-pages').innerHTML = pageHtml;
     $('print-overlay').classList.remove('hidden');
+  }
+
+  function downloadDocXlsx(doc) {
+    if (!doc || !window.PCTExport) return PCT.toast('ไม่พบข้อมูลเอกสารหรือตัวสร้าง Excel', 'error');
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    const blob = PCTExport.buildTaxInvoiceXlsx(doc, comp);
+    const safeDoc = String(doc.Doc_No || 'TAXINV').replace(/[^\w-]/g, '');
+    const safeSo = String(doc.SO_Number || '').replace(/[^\w-]/g, '');
+    PCTExport.downloadBlob(blob, `${safeDoc}${safeSo ? '_' + safeSo : ''}_OriginalTaxInvoice.xlsx`);
+    PCT.toast(`ดาวน์โหลด Excel (.xlsx) สำหรับ ${doc.Doc_No} แล้ว`, 'success');
+  }
+
+  function downloadDocXlsxByIdx(idx) {
+    if (state.docs[idx]) downloadDocXlsx(state.docs[idx]);
+  }
+
+  function downloadCurrentPrintXlsx() {
+    if (state.currentPrintDoc) downloadDocXlsx(state.currentPrintDoc);
+  }
+
+  /* ============================================================
+   * FEISHU / LARK 9-COLUMN QA HELPER + 1-CLICK CLIPBOARD & ZIP
+   * ============================================================ */
+  function mapJobToFeishu9Cols(j, f, photos, customRiskNote) {
+    const byTag = {};
+    (photos || []).forEach(p => { if (p && p.tag && p.url) byTag[p.tag] = p; });
+    const knownMainTags = new Set([
+      'MI_HOME_APP', 'SURVEY_PHOTO', 'RISK_WAIVER_IMG',
+      'LINE_OA_PHOTO', 'CLEANING_VIDEO', 'SERVICE_CHARGE_IMG', 'SLIP'
+    ]);
+    const otherPhotos = (photos || []).filter(p => p && p.url && !knownMainTags.has(p.tag));
+    const probDesc = String(customRiskNote || (f && f.Custom_Risk_Note) || '').trim() || 'No';
+
+    return [
+      { key: 'miHome',       col: 'Connected to Mi Home App？',       type: 'file', item: byTag.MI_HOME_APP || null, prefix: '1_MiHome' },
+      { key: 'satisfaction', col: 'SatisfactionForm',                 type: 'file', item: byTag.SURVEY_PHOTO || (f && f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL, label: 'SatisfactionForm' } : null), prefix: '2_SatisfactionForm' },
+      { key: 'riskSig',      col: 'Service Order Signature',          type: 'file', item: byTag.RISK_WAIVER_IMG || null, prefix: '3_ServiceOrderSignature' },
+      { key: 'probDesc',     col: 'Problem description',              type: 'text', text: probDesc },
+      { key: 'lineOa',       col: 'Phone number on the User Manual',  type: 'file', item: byTag.LINE_OA_PHOTO || null, prefix: '5_LineOA_Manual' },
+      { key: 'cleaning',     col: 'Video of cleaning the room',       type: 'file', item: byTag.CLEANING_VIDEO || null, prefix: '6_Cleaning' },
+      { key: 'serviceChg',   col: 'Service Charge Form',              type: 'file', item: byTag.SERVICE_CHARGE_IMG || null, prefix: '7_ServiceChargeForm' },
+      { key: 'invoiceSlip',  col: 'Invoice No',                       type: 'file', item: byTag.SLIP || (j.Slip_Drive_URL ? { tag: 'SLIP', url: j.Slip_Drive_URL, label: 'Payment Slip' } : null), prefix: '8_InvoiceSlip' },
+      { key: 'others',       col: 'รูปอื่นๆ',                          type: 'multi', items: otherPhotos, prefix: '9_Other' }
+    ];
+  }
+
+  function buildFeishuQaPanelHtml(idx, j, f, photos, customRiskNote) {
+    const cols = mapJobToFeishu9Cols(j, f, photos, customRiskNote);
+    state._lastFeishuCols = { idx, job: j, cols };
+    const othersCount = (cols[8] && cols[8].items) ? cols[8].items.length : 0;
+    return `
+      <div style="background:#F0F9FF;border:1.5px solid #38BDF8;border-radius:10px;padding:12px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <div style="font-size:13px;font-weight:800;color:#0369A1;">🚀 ศูนย์ QA & ส่งเข้า Feishu (9 คอลัมน์ตรงหน้า Complete Installation-Repair list)</div>
+            <div style="font-size:11px;color:#0C4A6E;">กด Copy รูปลง Clipboard แล้วกด Ctrl+V วางลงเซลล์ Feishu ได้ทันที หรือกดโหลด ZIP ทีเดียว</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถว 9 คอลัมน์ (วาง Feishu)</button>
+            <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส (1–9)</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;">
+          ${cols.map((c, ci) => {
+            if (c.type === 'text') {
+              return `
+                <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
+                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
+                  <div style="margin:4px 0;color:#1E293B;word-break:break-word;">${PCT.esc(c.text)}</div>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.copyFeishuText(${ci})">📋 Copy ข้อความ</button>
+                </div>`;
+            }
+            if (c.type === 'multi') {
+              return `
+                <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
+                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)} (${c.items.length} รูป)</div>
+                  <div style="margin:4px 0;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(it.url)}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : 'ไม่มีรูปเพิ่มเติม'}</div>
+                  ${c.items.length ? `<button type="button" class="btn btn-success btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.downloadFeishuZip('others')">📦 โหลด ZIP ทั้งหมด</button>` : ''}
+                </div>`;
+            }
+            const has = Boolean(c.item && c.item.url);
+            return `
+              <div style="background:#fff;border:1px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;">
+                <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
+                <div style="margin:4px 0;">${has ? `<a href="${PCT.esc(c.item.url)}" target="_blank" style="color:#059669;font-weight:600;">✅ เปิดดูไฟล์</a>` : '<span style="color:#94A3B8;">⬜ ยังไม่มีไฟล์</span>'}</div>
+                ${has ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป (Ctrl+V)</button>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuLink(${ci})">🔗 ลิงก์</button>
+                </div>` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }
+
+  function extractDriveFileId(url) {
+    const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/) || String(url || '').match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    return m ? m[1] : '';
+  }
+
+  function base64ToUint8Array(b64) {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  function copyFeishuRowTsv() {
+    const ctx = state._lastFeishuCols;
+    if (!ctx) return;
+    const vals = ctx.cols.map(c => {
+      if (c.type === 'text') return String(c.text || 'No').replace(/[\t\r\n]+/g, ' ');
+      if (c.type === 'multi') return c.items.map(x => x.url).join(' | ');
+      return (c.item && c.item.url) ? c.item.url : '';
+    });
+    navigator.clipboard.writeText(vals.join('\t')).then(
+      () => PCT.toast('คัดลอกแถว 9 คอลัมน์แล้ว! ไปคลิกช่อง Connected to Mi Home App？ ใน Feishu แล้วกด Ctrl+V ได้เลย', 'success'),
+      () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
+    );
+  }
+
+  function copyFeishuText(ci) {
+    const ctx = state._lastFeishuCols;
+    if (!ctx || !ctx.cols[ci]) return;
+    navigator.clipboard.writeText(ctx.cols[ci].text || 'No').then(() => PCT.toast('คัดลอกข้อความแล้ว', 'success'));
+  }
+
+  function copyFeishuLink(ci) {
+    const ctx = state._lastFeishuCols;
+    if (!ctx || !ctx.cols[ci] || !ctx.cols[ci].item) return;
+    navigator.clipboard.writeText(ctx.cols[ci].item.url).then(() => PCT.toast('คัดลอกลิงก์ไฟล์แล้ว', 'success'));
+  }
+
+  async function copyFeishuImage(ci) {
+    const ctx = state._lastFeishuCols;
+    if (!ctx || !ctx.cols[ci] || !ctx.cols[ci].item) return;
+    const fileId = extractDriveFileId(ctx.cols[ci].item.url);
+    if (!fileId) return PCT.toast('ไม่พบ Google Drive File ID', 'error');
+    PCT.toast('กำลังดึงรูปเข้า Clipboard...', 'info');
+    const res = await PCT.api('fetchDriveFileBase64', { fileId });
+    if (!res.ok || !res.base64) return PCT.toast(res.error || 'ดึงไฟล์ไม่สำเร็จ (กดเปิดลิงก์แทนได้)', 'error');
+    if (!String(res.mimeType || '').startsWith('image/')) {
+      return PCT.toast('ไฟล์นี้เป็นวิดีโอ (ไม่สามารถ Copy เป็นรูปได้ — กดโหลด ZIP หรือเปิดลิงก์แทน)', 'warning');
+    }
+    try {
+      // Convert image to PNG blob for ClipboardItem compatibility across Chrome/Edge
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = `data:${res.mimeType};base64,${res.base64}`;
+      });
+      const cv = document.createElement('canvas');
+      cv.width = img.naturalWidth || img.width;
+      cv.height = img.naturalHeight || img.height;
+      cv.getContext('2d').drawImage(img, 0, 0);
+      const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      PCT.toast('✅ Copy รูปลง Clipboard แล้ว! กด Ctrl+V วางในเซลล์ Feishu ได้เลย', 'success');
+    } catch (e) {
+      PCT.toast('เบราว์เซอร์ไม่อนุญาต Copy รูปอัตโนมัติ: ' + e.message, 'warning');
+    }
+  }
+
+  async function downloadFeishuZip(scope) {
+    const ctx = state._lastFeishuCols;
+    if (!ctx || !window.PCTExport) return;
+    const targets = [];
+    if (scope === 'others') {
+      const others = (ctx.cols[8] && ctx.cols[8].items) || [];
+      others.forEach((it, i) => {
+        const fid = extractDriveFileId(it.url);
+        if (fid) targets.push({ fid, name: `${String(i + 1).padStart(2, '0')}_${it.tag || 'Other'}.jpg` });
+      });
+    } else {
+      ctx.cols.forEach((c) => {
+        if (c.type === 'file' && c.item && c.item.url) {
+          const fid = extractDriveFileId(c.item.url);
+          if (fid) targets.push({ fid, name: `${c.prefix}_${c.item.tag || 'file'}` });
+        } else if (c.type === 'multi') {
+          c.items.forEach((it, i) => {
+            const fid = extractDriveFileId(it.url);
+            if (fid) targets.push({ fid, name: `9_Other_${String(i + 1).padStart(2, '0')}_${it.tag || 'img'}` });
+          });
+        }
+      });
+    }
+    if (!targets.length) return PCT.toast('ไม่มีไฟล์สำหรับดาวน์โหลด ZIP', 'warning');
+    PCT.toast(`กำลังเตรียมไฟล์ ZIP (${targets.length} ไฟล์)...`, 'info');
+
+    const zipEntries = [];
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const res = await PCT.api('fetchDriveFileBase64', { fileId: t.fid });
+      if (res.ok && res.base64) {
+        const ext = (res.mimeType && res.mimeType.includes('png')) ? '.png'
+          : ((res.mimeType && res.mimeType.includes('mp4')) ? '.mp4'
+            : ((res.mimeType && res.mimeType.includes('video')) ? '.mp4' : '.jpg'));
+        const fname = /\.[a-z0-9]{2,4}$/i.test(t.name) ? t.name : (t.name + ext);
+        zipEntries.push({ name: fname, data: base64ToUint8Array(res.base64) });
+      }
+    }
+    if (!zipEntries.length) return PCT.toast('ไม่สามารถดึงไฟล์จาก Google Drive ได้ (กรุณาอัปเดต Apps Script เป็น v3)', 'error');
+    const zipBlob = PCTExport.buildZip(zipEntries);
+    const soSafe = String((ctx.job && ctx.job.SO_Number) || 'JOB').replace(/[^\w-]/g, '');
+    PCTExport.downloadBlob(zipBlob, `${soSafe}_${scope === 'others' ? 'OtherPhotos' : 'AllFeishuMedia'}.zip`);
+    PCT.toast(`✅ ดาวน์โหลด ZIP เรียบร้อย (${zipEntries.length} ไฟล์)`, 'success');
   }
 
   /* ============================================================
@@ -1456,6 +1715,8 @@
     },
     openManualDocModal, renderManualLines, submitManualDoc, voidDoc,
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
+    downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
+    copyFeishuRowTsv, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
     addManualFromCatalog() {
       const c = (state.boot.catalog || []).find(x => x.id === $('md-pick-cat').value);
       if (!c) return;

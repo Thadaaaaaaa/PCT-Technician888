@@ -362,8 +362,9 @@
   <!-- A4 PRINT OVERLAY -->
   <div id="print-overlay" class="hidden">
     <div class="print-toolbar">
-      <div><strong>ตัวอย่างก่อนพิมพ์ A4 (ต้นฉบับ + สำเนา)</strong></div>
-      <div style="display:flex;gap:8px;">
+      <div><strong>ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า (1 หน้า A4)</strong></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-success" onclick="AdminApp.downloadCurrentPrintXlsx()">📊 ดาวน์โหลด Excel (.xlsx)</button>
         <button class="btn btn-primary" onclick="window.print()">🖨️ สั่งพิมพ์ / บันทึก PDF</button>
         <button class="btn btn-ghost" onclick="AdminApp.closePrint()">✕ ปิด</button>
       </div>
@@ -371,11 +372,12 @@
     <div id="print-pages"></div>
   </div>
 
-  <script src="./config.js?v=210"></script>
-  <script src="./i18n.js?v=210"></script>
-  <script src="./db.js?v=210"></script>
-  <script src="./catalog-seed.js?v=210"></script>
-  <script src="./shared.js?v=210"></script>
-  <script src="./admin.js?v=210"></script>
+  <script src="./vendor/pct-export.js?v=300"></script>
+  <script src="./config.js?v=300"></script>
+  <script src="./i18n.js?v=300"></script>
+  <script src="./db.js?v=300"></script>
+  <script src="./catalog-seed.js?v=300"></script>
+  <script src="./shared.js?v=300"></script>
+  <script src="./admin.js?v=300"></script>
 </body>
 </html>
