@@ -1646,7 +1646,9 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
 }
 
 function shareAllExistingMediaPublic() {
-  var root = DriveApp.getFolderById(DRIVE_ROOT_ID);
+  var cfg = getConfigMap_();
+  var rootId = cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID;
+  var root = DriveApp.getFolderById(rootId);
   try { root.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
   var count = 0;
   function walk(folder) {

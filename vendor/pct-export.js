@@ -85,8 +85,8 @@
         ...u32(size),
         ...u32(size),
         ...u16(nameBytes.length),
-        0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0,       // extraLen(2) + commentLen(2) + diskStart(2)
+        0, 0, 0, 0, 0, 0,       // internalAttr(2) + externalAttr(4)
         ...u32(offset)
       ]);
       centralParts.push(ch, nameBytes);
@@ -466,9 +466,12 @@
       ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>`
       : '';
 
+    const maxRow = sortedRowNums.length ? sortedRowNums[sortedRowNums.length - 1] : 1;
     const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetViews><sheetView workbookViewId="0"><pane activePane="topLeft"/></sheetView></sheetViews>
+  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+  <dimension ref="A1:G${maxRow}"/>
+  <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
   <sheetFormatPr defaultRowHeight="18"/>
   <cols>
     <col min="1" max="1" width="7" customWidth="1"/>
@@ -505,9 +508,9 @@
   <fills count="5">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0F4C81"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0F4C81"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
   </fills>
   <borders count="4">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -516,17 +519,19 @@
       <right style="thin"><color rgb="FF94A3B8"/></right>
       <top style="thin"><color rgb="FF94A3B8"/></top>
       <bottom style="thin"><color rgb="FF94A3B8"/></bottom>
+      <diagonal/>
     </border>
     <border>
       <left style="medium"><color rgb="FF0F4C81"/></left>
       <right style="medium"><color rgb="FF0F4C81"/></right>
       <top style="medium"><color rgb="FF0F4C81"/></top>
       <bottom style="medium"><color rgb="FF0F4C81"/></bottom>
+      <diagonal/>
     </border>
     <border>
       <left/><right/>
       <top style="thin"><color rgb="FF334155"/></top>
-      <bottom/>
+      <bottom/><diagonal/>
     </border>
   </borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
@@ -551,12 +556,13 @@
     <xf numFmtId="0" fontId="3" fillId="0" borderId="3" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
   </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 
     const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="ต้นฉบับใบกำกับภาษี-ใบส่งสินค้า" sheetId="1" r:id="rId1"/>
+    <sheet name="ต้นฉบับใบกำกับภาษี" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>`;
 
