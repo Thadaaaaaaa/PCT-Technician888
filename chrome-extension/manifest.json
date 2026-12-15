@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "PCT → Feishu Auto-Uploader",
+  "version": "1.0.0",
+  "description": "ดึงรูปและข้อมูล 9 คอลัมน์จาก PCT Technician มาแทรกลง Feishu Sheet อัตโนมัติ (ค้นหาเลข Order + แทรกไฟล์ไม่ต้องเลือกเอง + ใส่ No ให้อัตโนมัติ)",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://mi-p.feishu.cn/*",
+    "https://*.feishu.cn/*",
+    "https://*.larksuite.com/*",
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*",
+    "https://lh3.googleusercontent.com/*",
+    "https://drive.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mi-p.feishu.cn/*",
+        "https://*.feishu.cn/*",
+        "https://*.larksuite.com/*"
+      ],
+      "js": ["page-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://mi-p.feishu.cn/*",
+        "https://*.feishu.cn/*",
+        "https://*.larksuite.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

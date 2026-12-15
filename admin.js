@@ -1024,11 +1024,10 @@
             <div style="font-size:11px;color:#0C4A6E;">กด Copy แถว 9 คอลัมน์เพื่อวางเป็น <strong>รูปภาพจริง + "No" สำหรับช่องที่ว่าง</strong> ลง Feishu ได้ทันที (ไฟล์เปิดดูได้ทุกคนไม่ต้องขอสิทธิ์)</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ ส่งเข้าโปรแกรมวาง Feishu (Auto-Paster)</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรมช่วยวาง (Windows)</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถวข้อความ/ลิงก์</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลด Chrome Extension (แทรกรูปเข้า Feishu อัตโนมัติ)</button>
             <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส (1–9)</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy ลิงก์/No</button>
           </div>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;">
@@ -1170,6 +1169,30 @@
       () => PCT.toast('คัดลอกแถว 9 คอลัมน์ (ลิงก์รูปตรง + No) แล้ว! กด Ctrl+V วางใน Feishu ได้เลย', 'success'),
       () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
     );
+  }
+
+  async function downloadChromeExtensionZip() {
+    if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
+    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (PCT -> Feishu Auto-Uploader)...', 'info');
+    try {
+      const files = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
+      const fetched = await Promise.all(files.map(f => fetch(`./chrome-extension/${f}?v=320`).then(r => {
+        if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
+        return r.text().then(text => ({ name: f, text }));
+      })));
+      const te = new TextEncoder();
+      const entries = fetched.map(item => ({
+        name: 'PCT-Feishu-Extension/' + item.name,
+        data: item.name.endsWith('.txt')
+          ? new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(item.text)])
+          : te.encode(item.text)
+      }));
+      const zipBlob = PCTExport.buildZip(entries);
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension.zip');
+      PCT.toast('✅ ดาวน์โหลด PCT-Feishu-Chrome-Extension.zip แล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked)', 'success');
+    } catch (e) {
+      PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+    }
   }
 
   function copyForFeishuAutoPaster() {
@@ -1908,7 +1931,7 @@
     openEditDocCustomerModal, submitEditDocCustomer,
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
-    copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
+    copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, downloadChromeExtensionZip, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
     addManualFromCatalog() {
       const c = (state.boot.catalog || []).find(x => x.id === $('md-pick-cat').value);
       if (!c) return;

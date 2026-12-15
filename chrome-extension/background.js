@@ -1,0 +1,118 @@
+/**
+ * PCT -> Feishu Auto-Uploader (Background Service Worker)
+ * Handles all cross-origin calls to PCT Apps Script API & Google Drive media
+ * so Feishu's strict CSP never blocks API requests or file downloads.
+ */
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec';
+
+async function getConfig() {
+  const data = await chrome.storage.local.get(['pctApiUrl', 'pctSession']);
+  return {
+    apiUrl: data.pctApiUrl || DEFAULT_API_URL,
+    session: data.pctSession || null
+  };
+}
+
+async function pctApi(action, payload = {}) {
+  const cfg = await getConfig();
+  const resp = await fetch(cfg.apiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action,
+      token: cfg.session ? cfg.session.token : '',
+      payload
+    })
+  });
+  const text = await resp.text();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return { ok: false, error: 'Invalid response from PCT API' };
+  }
+}
+
+function extractDriveFileId(url) {
+  const s = String(url || '');
+  const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : '';
+}
+
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+async function fetchMediaFile(url, fallbackName) {
+  const fid = extractDriveFileId(url);
+  // 1. Try PCT Apps Script proxy first (works reliably for both images & videos, preserves real mimeType)
+  if (fid) {
+    const res = await pctApi('fetchDriveFileBase64', { fileId: fid });
+    if (res && res.ok && res.base64) {
+      const mime = res.mimeType || 'image/jpeg';
+      const ext = mime.includes('png') ? 'png' : (mime.includes('mp4') ? 'mp4' : (mime.includes('video') ? 'mp4' : 'jpg'));
+      const baseName = fallbackName || res.name || ('media_' + fid);
+      const name = /\.[a-z0-9]{2,4}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
+      return { ok: true, name, mimeType: mime, base64: res.base64 };
+    }
+  }
+  // 2. Fallback direct public fetch (lh3.googleusercontent.com / direct URL)
+  const targetUrl = fid ? ('https://lh3.googleusercontent.com/d/' + fid) : url;
+  const resp = await fetch(targetUrl);
+  if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
+  const mime = resp.headers.get('content-type') || 'image/jpeg';
+  const buf = await resp.arrayBuffer();
+  const ext = mime.includes('png') ? 'png' : (mime.includes('mp4') ? 'mp4' : 'jpg');
+  const baseName = fallbackName || ('media_' + Date.now());
+  const name = /\.[a-z0-9]{2,4}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
+  return { ok: true, name, mimeType: mime, base64: arrayBufferToBase64(buf) };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  (async () => {
+    try {
+      if (msg.type === 'PCT_GET_STATE') {
+        const cfg = await getConfig();
+        sendResponse({ ok: true, apiUrl: cfg.apiUrl, session: cfg.session });
+        return;
+      }
+      if (msg.type === 'PCT_LOGIN') {
+        const res = await pctApi('login', { userId: msg.userId, pin: msg.pin });
+        if (res.ok && res.session) {
+          await chrome.storage.local.set({ pctSession: res.session });
+        }
+        sendResponse(res);
+        return;
+      }
+      if (msg.type === 'PCT_LOGOUT') {
+        await chrome.storage.local.remove('pctSession');
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === 'PCT_SET_API_URL') {
+        await chrome.storage.local.set({ pctApiUrl: msg.apiUrl || DEFAULT_API_URL });
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === 'PCT_GET_JOBS') {
+        const res = await pctApi('getMyJobs', {});
+        sendResponse(res);
+        return;
+      }
+      if (msg.type === 'PCT_FETCH_MEDIA') {
+        const res = await fetchMediaFile(msg.url, msg.fileName);
+        sendResponse(res);
+        return;
+      }
+      sendResponse({ ok: false, error: 'Unknown message type' });
+    } catch (err) {
+      sendResponse({ ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  })();
+  return true; // keep message channel open for async response
+});
