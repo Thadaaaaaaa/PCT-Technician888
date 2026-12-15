@@ -976,10 +976,10 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <div>
             <div style="font-size:13px;font-weight:800;color:#0369A1;">🚀 ศูนย์ QA & ส่งเข้า Feishu (9 คอลัมน์ตรงหน้า Complete Installation-Repair list)</div>
-            <div style="font-size:11px;color:#0C4A6E;">กด Copy รูปลง Clipboard แล้วกด Ctrl+V วางลงเซลล์ Feishu ได้ทันที หรือกดโหลด ZIP ทีเดียว</div>
+            <div style="font-size:11px;color:#0C4A6E;">กด Copy แถว 9 คอลัมน์เพื่อวางเป็น <strong>รูปภาพจริง + "No" สำหรับช่องที่ว่าง</strong> ลง Feishu ได้ทันที (ไฟล์เปิดดูได้ทุกคนไม่ต้องขอสิทธิ์)</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถว 9 คอลัมน์ (วาง Feishu)</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy แถว 9 คอลัมน์ (รูปภาพ + No)</button>
             <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส (1–9)</button>
           </div>
@@ -990,7 +990,7 @@
               return `
                 <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
                   <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
-                  <div style="margin:4px 0;color:#1E293B;word-break:break-word;">${PCT.esc(c.text)}</div>
+                  <div style="margin:4px 0;color:#1E293B;word-break:break-word;">${PCT.esc(c.text || 'No')}</div>
                   <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.copyFeishuText(${ci})">📋 Copy ข้อความ</button>
                 </div>`;
             }
@@ -998,18 +998,21 @@
               return `
                 <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
                   <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)} (${c.items.length} รูป)</div>
-                  <div style="margin:4px 0;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(it.url)}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : 'ไม่มีรูปเพิ่มเติม'}</div>
+                  <div style="margin:4px 0;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(toDirectPublicImageUrl(it.url))}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : '<span class="badge badge-gray">No</span>'}</div>
                   ${c.items.length ? `<button type="button" class="btn btn-success btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.downloadFeishuZip('others')">📦 โหลด ZIP ทั้งหมด</button>` : ''}
                 </div>`;
             }
             const has = Boolean(c.item && c.item.url);
+            const directUrl = has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '';
             return `
               <div style="background:#fff;border:1px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;">
                 <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
-                <div style="margin:4px 0;">${has ? `<a href="${PCT.esc(c.item.url)}" target="_blank" style="color:#059669;font-weight:600;">✅ เปิดดูไฟล์</a>` : '<span style="color:#94A3B8;">⬜ ยังไม่มีไฟล์</span>'}</div>
+                <div style="margin:4px 0;">
+                  ${has ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:600;">✅ เปิดดูรูปโดยตรง (ไม่ต้องขอสิทธิ์)</a>` : '<span class="badge badge-gray">No</span>'}
+                </div>
                 ${has ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป (Ctrl+V)</button>
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuLink(${ci})">🔗 ลิงก์</button>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuLink(${ci})">🔗 ลิงก์ตรง</button>
                 </div>` : ''}
               </div>`;
           }).join('')}
@@ -1018,8 +1021,18 @@
   }
 
   function extractDriveFileId(url) {
-    const m = String(url || '').match(/\/d\/([a-zA-Z0-9_-]+)/) || String(url || '').match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    const s = String(url || '');
+    const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
     return m ? m[1] : '';
+  }
+
+  function toDirectPublicImageUrl(url, mayBeVideo) {
+    const fid = extractDriveFileId(url);
+    if (!fid) return String(url || '');
+    if (mayBeVideo && String(url || '').indexOf('drive.google.com') >= 0) {
+      return `https://drive.google.com/file/d/${fid}/view`;
+    }
+    return `https://lh3.googleusercontent.com/d/${fid}`;
   }
 
   function base64ToUint8Array(b64) {
@@ -1029,16 +1042,85 @@
     return arr;
   }
 
-  function copyFeishuRowTsv() {
+  async function copyFeishuRowTsv() {
     const ctx = state._lastFeishuCols;
     if (!ctx) return;
-    const vals = ctx.cols.map(c => {
-      if (c.type === 'text') return String(c.text || 'No').replace(/[\t\r\n]+/g, ' ');
-      if (c.type === 'multi') return c.items.map(x => x.url).join(' | ');
-      return (c.item && c.item.url) ? c.item.url : '';
-    });
-    navigator.clipboard.writeText(vals.join('\t')).then(
-      () => PCT.toast('คัดลอกแถว 9 คอลัมน์แล้ว! ไปคลิกช่อง Connected to Mi Home App？ ใน Feishu แล้วกด Ctrl+V ได้เลย', 'success'),
+    PCT.toast('กำลังดึงรูปภาพทั้งแถวเพื่อวางลง Feishu (ช่องที่ไม่ได้แนบจะขึ้น No)...', 'info');
+
+    const htmlCells = [];
+    const plainCells = [];
+
+    for (const c of ctx.cols) {
+      if (c.type === 'text') {
+        const val = String(c.text || '').trim() || 'No';
+        htmlCells.push(`<td>${PCT.esc(val)}</td>`);
+        plainCells.push(val.replace(/[\t\r\n]+/g, ' '));
+        continue;
+      }
+      if (c.type === 'multi') {
+        if (!c.items || !c.items.length) {
+          htmlCells.push('<td>No</td>');
+          plainCells.push('No');
+          continue;
+        }
+        const imgsHtml = [];
+        const urlsPlain = [];
+        for (const it of c.items) {
+          const direct = toDirectPublicImageUrl(it.url);
+          urlsPlain.push(direct);
+          const fid = extractDriveFileId(it.url);
+          if (fid) {
+            const res = await PCT.api('fetchDriveFileBase64', { fileId: fid });
+            if (res.ok && res.base64 && String(res.mimeType || '').startsWith('image/')) {
+              imgsHtml.push(`<img src="data:${res.mimeType};base64,${res.base64}" />`);
+              continue;
+            }
+          }
+          imgsHtml.push(`<img src="${PCT.esc(direct)}" />`);
+        }
+        htmlCells.push(`<td>${imgsHtml.join(' ')}</td>`);
+        plainCells.push(urlsPlain.join(' | '));
+        continue;
+      }
+
+      // Single file column
+      if (!c.item || !c.item.url) {
+        htmlCells.push('<td>No</td>');
+        plainCells.push('No');
+        continue;
+      }
+      const fid = extractDriveFileId(c.item.url);
+      const direct = toDirectPublicImageUrl(c.item.url, c.key === 'cleaning');
+      if (fid) {
+        const res = await PCT.api('fetchDriveFileBase64', { fileId: fid });
+        if (res.ok && res.base64 && String(res.mimeType || '').startsWith('image/')) {
+          htmlCells.push(`<td><img src="data:${res.mimeType};base64,${res.base64}" /></td>`);
+          plainCells.push(direct);
+          continue;
+        }
+      }
+      htmlCells.push(`<td><a href="${PCT.esc(direct)}">${PCT.esc(direct)}</a></td>`);
+      plainCells.push(direct);
+    }
+
+    const htmlStr = `<table><tr>${htmlCells.join('')}</tr></table>`;
+    const plainStr = plainCells.join('\t');
+
+    try {
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([htmlStr], { type: 'text/html' }),
+            'text/plain': new Blob([plainStr], { type: 'text/plain' })
+          })
+        ]);
+        PCT.toast('✅ Copy แถว 9 คอลัมน์ (รูปภาพจริง + No) แล้ว! คลิกช่อง Connected to Mi Home App？ ใน Feishu แล้วกด Ctrl+V ได้เลย', 'success');
+        return;
+      }
+    } catch (_) {}
+
+    navigator.clipboard.writeText(plainStr).then(
+      () => PCT.toast('คัดลอกแถว 9 คอลัมน์ (ลิงก์รูปตรง + No) แล้ว! กด Ctrl+V วางใน Feishu ได้เลย', 'success'),
       () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
     );
   }
@@ -1052,7 +1134,8 @@
   function copyFeishuLink(ci) {
     const ctx = state._lastFeishuCols;
     if (!ctx || !ctx.cols[ci] || !ctx.cols[ci].item) return;
-    navigator.clipboard.writeText(ctx.cols[ci].item.url).then(() => PCT.toast('คัดลอกลิงก์ไฟล์แล้ว', 'success'));
+    const direct = toDirectPublicImageUrl(ctx.cols[ci].item.url, ctx.cols[ci].key === 'cleaning');
+    navigator.clipboard.writeText(direct).then(() => PCT.toast('คัดลอกลิงก์รูปตรง (เปิดดูได้ไม่ต้องขอสิทธิ์) แล้ว', 'success'));
   }
 
   async function copyFeishuImage(ci) {

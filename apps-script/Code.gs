@@ -456,13 +456,19 @@ function handleUploadJobMedia_(sess, payload) {
   const mime = m[1];
   const bytes = Utilities.base64Decode(m[2]);
   const folder = getOrCreateJobFolder_(payload.soNumber, payload.serviceDate, payload.folderId);
+  try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
   const fileName = String(payload.fileName || ((payload.tag || 'MEDIA') + '.jpg'));
   const blob = Utilities.newBlob(bytes, mime, fileName);
   const file = folder.createFile(blob);
+  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+  const fid = file.getId();
+  const isImg = String(mime).indexOf('image/') === 0;
+  const publicUrl = isImg ? ('https://lh3.googleusercontent.com/d/' + fid) : ('https://drive.google.com/file/d/' + fid + '/view');
   return {
     ok: true,
-    fileId: file.getId(),
-    url: file.getUrl(),
+    fileId: fid,
+    url: publicUrl,
+    driveUrl: file.getUrl(),
     folderId: folder.getId(),
     folderUrl: folder.getUrl()
   };
@@ -1571,19 +1577,37 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
     'Tech_Name': headObj.Tech_Name || '',
     'Plate_No': headObj.Plate_No || '',
     'Customer_Name': headObj.Customer_Name || '',
-    'Connected to Mi Home App？': byTag.MI_HOME_APP || '',
-    'SatisfactionForm': byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || '',
-    'Service Order Signature': byTag.RISK_WAIVER_IMG || '',
-    'Problem description': probDesc,
-    'Phone number on the User Manual': byTag.LINE_OA_PHOTO || '',
-    'Video of cleaning the room': byTag.CLEANING_VIDEO || '',
-    'Service Charge Form': byTag.SERVICE_CHARGE_IMG || '',
-    'Invoice No': byTag.SLIP || headObj.Slip_Drive_URL || '',
-    'รูปอื่นๆ': otherUrls.join('\n'),
+    'Connected to Mi Home App？': byTag.MI_HOME_APP || 'No',
+    'SatisfactionForm': byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || 'No',
+    'Service Order Signature': byTag.RISK_WAIVER_IMG || 'No',
+    'Problem description': probDesc || 'No',
+    'Phone number on the User Manual': byTag.LINE_OA_PHOTO || 'No',
+    'Video of cleaning the room': byTag.CLEANING_VIDEO || 'No',
+    'Service Charge Form': byTag.SERVICE_CHARGE_IMG || 'No',
+    'Invoice No': byTag.SLIP || headObj.Slip_Drive_URL || 'No',
+    'รูปอื่นๆ': otherUrls.length ? otherUrls.join('\n') : 'No',
     'Drive_Folder_URL': headObj.Drive_Folder_URL || '',
     'Submitted_At': nowIso || ''
   };
   appendByHeader_(sh, hdr, rowObj);
+}
+
+function shareAllExistingMediaPublic() {
+  var root = DriveApp.getFolderById(DRIVE_ROOT_ID);
+  try { root.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+  var count = 0;
+  function walk(folder) {
+    try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      try { files.next().setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); count++; } catch (_) {}
+    }
+    var subs = folder.getFolders();
+    while (subs.hasNext()) walk(subs.next());
+  }
+  walk(root);
+  Logger.log('Shared all existing media publicly (ANYONE_WITH_LINK / VIEW): ' + count + ' files');
+  return count;
 }
 
 function handleFetchDriveFileBase64_(payload) {
@@ -1591,6 +1615,7 @@ function handleFetchDriveFileBase64_(payload) {
   if (!fileId) return { ok: false, error: 'Missing fileId' };
   try {
     var file = DriveApp.getFileById(fileId);
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
     var blob = file.getBlob();
     var bytes = blob.getBytes();
     if (bytes.length > 18 * 1024 * 1024) {
@@ -1634,5 +1659,6 @@ function setupV3Schema() {
       shH.getRange(2, taxCol, shH.getLastRow() - 1, 1).setNumberFormat('@');
     }
   }
+  try { shareAllExistingMediaPublic(); } catch (e) { Logger.log('Share warning: ' + e); }
   Logger.log('PCT v3.0 Schema & Phone Leading-Zero Repair Complete!');
 }
