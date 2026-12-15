@@ -742,6 +742,7 @@
               <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
               <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
               <td style="white-space:nowrap;">
+                ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openEditDocCustomerModal(${idx})">✏️ แก้ลูกค้า/ที่อยู่</button>` : ''}
                 <button class="btn btn-success btn-sm" onclick="AdminApp.downloadDocXlsxByIdx(${idx})">📊 Excel</button>
                 <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4/PDF</button>
                 ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
@@ -813,6 +814,50 @@
     if (!res.ok) return PCT.toast(res.error, 'error');
     PCT.toast('ยกเลิกเอกสารเรียบร้อยแล้ว', 'success');
     loadDocuments();
+  }
+
+  function openEditDocCustomerModal(idx) {
+    const d = state.docs[idx];
+    if (!d) return;
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 10px;">✏️ แก้ไขข้อมูลลูกค้า / เพิ่มที่อยู่ใบกำกับภาษี (${PCT.esc(d.Doc_No)})</h3>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Order: <strong>${PCT.esc(d.SO_Number || '-')}</strong> • วันที่: ${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</div>
+      <div class="form-grid">
+        <div class="field"><label>ชื่อลูกค้า / นิติบุคคล *</label><input id="eddoc-name" class="input" value="${PCT.esc(d.Customer_Name || '')}" /></div>
+        <div class="field"><label>เบอร์โทรลูกค้า</label><input id="eddoc-phone" class="input" value="${PCT.esc(PCT.fmtPhone(d.Customer_Phone) || '')}" placeholder="08x-xxx-xxxx" /></div>
+        <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="eddoc-tax" class="input" maxlength="13" value="${PCT.esc(String(d.Customer_Tax_ID || '').replace(/^'+/, ''))}" /></div>
+        <div class="field"><label>สาขา</label><input id="eddoc-branch" class="input" value="${PCT.esc(d.Branch_Code || 'สำนักงานใหญ่')}" /></div>
+      </div>
+      <div class="field"><label>ที่อยู่สำหรับออกใบกำกับภาษี</label><textarea id="eddoc-addr" class="input" rows="3" placeholder="บ้านเลขที่ หมู่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์">${PCT.esc(d.Customer_Address || '')}</textarea></div>
+      <div class="field"><label>หมายเหตุบนเอกสาร (ถ้ามี)</label><input id="eddoc-note" class="input" value="${PCT.esc(d.Note || '')}" /></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitEditDocCustomer('${PCT.esc(d.Doc_No)}', ${idx})">💾 บันทึกข้อมูลลูกค้า</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function submitEditDocCustomer(docNo, idx) {
+    const customerName = $('eddoc-name').value.trim();
+    if (!customerName) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
+    const payload = {
+      docNo,
+      customerName,
+      customerPhone: PCT.fmtPhone($('eddoc-phone').value.trim()),
+      customerTaxId: $('eddoc-tax').value.trim(),
+      branchCode: $('eddoc-branch').value.trim() || 'สำนักงานใหญ่',
+      customerAddress: $('eddoc-addr').value.trim(),
+      note: $('eddoc-note').value.trim()
+    };
+    const res = await PCT.api('updateDocumentCustomer', payload);
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`อัปเดตข้อมูลลูกค้า/ที่อยู่ของ ${docNo} เรียบร้อยแล้ว!`, 'success');
+    await loadDocuments();
+    if (state.currentPrintDoc && state.currentPrintDoc.Doc_No === docNo) {
+      const updated = state.docs.find(x => x.Doc_No === docNo);
+      if (updated) openPrintDoc(updated);
+    }
   }
 
   function openPrintDoc(doc) {
@@ -1797,6 +1842,7 @@
       loadJobs();
     },
     openManualDocModal, renderManualLines, submitManualDoc, voidDoc,
+    openEditDocCustomerModal, submitEditDocCustomer,
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
     copyFeishuRowTsv, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,

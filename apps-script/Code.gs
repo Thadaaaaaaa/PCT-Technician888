@@ -177,6 +177,7 @@ function doPost(e) {
         case 'adminCreateJob':         requireAdmin_(sess); return jsonOut_(handleAdminCreateJob_(sess, payload));
         case 'regenerateEditCode':     requireAdmin_(sess); return jsonOut_(handleRegenerateEditCode_(sess, payload));
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
+        case 'updateDocumentCustomer': requireAdmin_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
         case 'voidDocument':           requireAdmin_(sess); return jsonOut_(handleVoidDocument_(sess, payload));
         case 'createWarehouseSku':     requireAdmin_(sess); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
         case 'stockInPO':              requireAdmin_(sess); return jsonOut_(handleStockInPO_(sess, payload));
@@ -845,6 +846,58 @@ function handleVoidDocument_(sess, payload) {
       sh.getRange(r + 1, hdr.indexOf('Voided_By') + 1).setValue(sess.userId);
       sh.getRange(r + 1, hdr.indexOf('Voided_At') + 1).setValue(new Date().toISOString());
       return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Document not found' };
+}
+
+function handleUpdateDocumentCustomer_(sess, payload) {
+  const docNo = String(payload.docNo || '').trim();
+  if (!docNo) return { ok: false, error: 'Missing docNo' };
+  const sh = getTaxInvoiceSheet_();
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  const col = name => hdr.indexOf(name) + 1;
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === docNo) {
+      const rowNum = r + 1;
+      const cname = String(payload.customerName || '').trim();
+      const cphone = formatPhoneForSheet_(payload.customerPhone);
+      const ctax = payload.customerTaxId ? "'" + String(payload.customerTaxId).trim().replace(/^'+/, '') : '';
+      const cbranch = String(payload.branchCode || 'สำนักงานใหญ่').trim();
+      const caddr = String(payload.customerAddress || '').trim();
+      const cnote = payload.note != null ? String(payload.note).trim() : null;
+
+      if (col('Customer_Name') > 0 && cname) sh.getRange(rowNum, col('Customer_Name')).setValue(cname);
+      if (col('Customer_Phone') > 0) sh.getRange(rowNum, col('Customer_Phone')).setValue(cphone);
+      if (col('Customer_Tax_ID') > 0) sh.getRange(rowNum, col('Customer_Tax_ID')).setValue(ctax);
+      if (col('Branch_Code') > 0) sh.getRange(rowNum, col('Branch_Code')).setValue(cbranch);
+      if (col('Customer_Address') > 0) sh.getRange(rowNum, col('Customer_Address')).setValue(caddr);
+      if (col('Note') > 0 && cnote !== null) sh.getRange(rowNum, col('Note')).setValue(cnote);
+
+      // Sync back to linked job in Jobs_Header if present
+      const srcJobId = col('Source_Job_ID') > 0 ? String(data[r][col('Source_Job_ID') - 1] || '').trim() : '';
+      if (srcJobId) {
+        try {
+          const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+          const shH = wb3.getSheetByName('Jobs_Header');
+          const hData = shH.getDataRange().getValues();
+          const hHdr = hData[0];
+          for (let j = 1; j < hData.length; j++) {
+            if (String(hData[j][0]) === srcJobId) {
+              if (cname && hHdr.indexOf('Customer_Name') >= 0) shH.getRange(j + 1, hHdr.indexOf('Customer_Name') + 1).setValue(cname);
+              if (hHdr.indexOf('Customer_Phone') >= 0) shH.getRange(j + 1, hHdr.indexOf('Customer_Phone') + 1).setValue(cphone);
+              if (hHdr.indexOf('Customer_Tax_ID') >= 0) shH.getRange(j + 1, hHdr.indexOf('Customer_Tax_ID') + 1).setValue(ctax);
+              if (hHdr.indexOf('Customer_Branch') >= 0) shH.getRange(j + 1, hHdr.indexOf('Customer_Branch') + 1).setValue(cbranch);
+              if (hHdr.indexOf('Customer_Address') >= 0) shH.getRange(j + 1, hHdr.indexOf('Customer_Address') + 1).setValue(caddr);
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+
+      appendAudit_(sess, 'UPDATE_DOC_CUSTOMER', 'DOCUMENT', docNo, { customerName: cname, hasAddress: Boolean(caddr) });
+      return { ok: true, docNo };
     }
   }
   return { ok: false, error: 'Document not found' };
