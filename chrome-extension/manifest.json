@@ -1,14 +1,24 @@
 {
   "manifest_version": 3,
   "name": "PCT → Feishu Auto-Uploader",
-  "version": "1.0.0",
-  "description": "ดึงรูปและข้อมูล 9 คอลัมน์จาก PCT Technician มาแทรกลง Feishu Sheet อัตโนมัติ (ค้นหาเลข Order + แทรกไฟล์ไม่ต้องเลือกเอง + ใส่ No ให้อัตโนมัติ)",
+  "version": "1.1.0",
+  "description": "ดึงรูป 9 คอลัมน์จาก PCT Technician แทรกลง Feishu Sheet อัตโนมัติ พร้อมใส่ No ให้ช่องว่าง",
+  "icons": {
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "เปิด/ปิด PCT → Feishu Auto-Uploader",
+    "default_icon": "icon.png"
+  },
   "permissions": [
-    "storage"
+    "storage",
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
-    "https://mi-p.feishu.cn/*",
     "https://*.feishu.cn/*",
+    "https://*.larkoffice.com/*",
     "https://*.larksuite.com/*",
     "https://script.google.com/*",
     "https://script.googleusercontent.com/*",
@@ -21,18 +31,19 @@
   "content_scripts": [
     {
       "matches": [
-        "https://mi-p.feishu.cn/*",
         "https://*.feishu.cn/*",
+        "https://*.larkoffice.com/*",
         "https://*.larksuite.com/*"
       ],
       "js": ["page-hook.js"],
       "world": "MAIN",
+      "all_frames": true,
       "run_at": "document_start"
     },
     {
       "matches": [
-        "https://mi-p.feishu.cn/*",
         "https://*.feishu.cn/*",
+        "https://*.larkoffice.com/*",
         "https://*.larksuite.com/*"
       ],
       "js": ["content.js"],

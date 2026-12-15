@@ -1,13 +1,16 @@
 /**
- * PCT -> Feishu Auto-Uploader (MAIN World File-Picker Interceptor)
- * Intercepts Feishu's <input type="file">.click() and window.showOpenFilePicker()
- * ONLY when armed by the PCT floating panel, injecting the exact PCT photo/video
- * File objects straight into Feishu WITHOUT popping up the Windows file dialog!
+ * PCT -> Feishu Auto-Uploader v1.1 (MAIN World Interceptor — all_frames: true)
+ * Catches ALL 3 ways Feishu triggers file uploads:
+ *   1. input.click()
+ *   2. Direct user click on <input type="file"> or <label> wrapping it
+ *   3. window.showOpenFilePicker()
  */
 (function () {
   'use strict';
+  if (window.__PCT_PAGE_HOOK_INSTALLED__) return;
+  window.__PCT_PAGE_HOOK_INSTALLED__ = true;
 
-  let armedPayload = null; // { colIndex, colName, files: [{ name, mimeType, base64 }] }
+  let armedPayload = null;
 
   function base64ToFile(item) {
     const bin = atob(item.base64);
@@ -19,49 +22,89 @@
     });
   }
 
+  function notifyTop(msg) {
+    try { window.top.postMessage(msg, '*'); } catch (_) { window.postMessage(msg, '*'); }
+  }
+
+  function injectIntoFileInput(inputEl) {
+    if (!inputEl || inputEl.type !== 'file' || !armedPayload || !armedPayload.files || !armedPayload.files.length) {
+      return false;
+    }
+    const payload = armedPayload;
+    armedPayload = null;
+    try {
+      const dt = new DataTransfer();
+      const maxFiles = inputEl.multiple ? payload.files.length : 1;
+      for (let i = 0; i < maxFiles; i++) {
+        dt.items.add(base64ToFile(payload.files[i]));
+      }
+      inputEl.files = dt.files;
+      inputEl.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      inputEl.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      notifyTop({
+        type: 'PCT_UPLOAD_INJECTED',
+        colIndex: payload.colIndex,
+        colName: payload.colName,
+        count: maxFiles
+      });
+      return true;
+    } catch (err) {
+      notifyTop({ type: 'PCT_UPLOAD_ERROR', error: String(err) });
+      return false;
+    }
+  }
+
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data) return;
+    if (!ev.data) return;
     if (ev.data.type === 'PCT_ARM_UPLOAD') {
       armedPayload = ev.data.payload || null;
-      window.postMessage({ type: 'PCT_ARM_ACK', armed: Boolean(armedPayload), colIndex: armedPayload ? armedPayload.colIndex : -1 }, '*');
+      // Forward to any child iframes too
+      document.querySelectorAll('iframe').forEach(fr => {
+        try { fr.contentWindow && fr.contentWindow.postMessage(ev.data, '*'); } catch (_) {}
+      });
     } else if (ev.data.type === 'PCT_DISARM_UPLOAD') {
       armedPayload = null;
-      window.postMessage({ type: 'PCT_ARM_ACK', armed: false, colIndex: -1 }, '*');
+      document.querySelectorAll('iframe').forEach(fr => {
+        try { fr.contentWindow && fr.contentWindow.postMessage(ev.data, '*'); } catch (_) {}
+      });
     }
   });
 
-  // Hook 1: Standard <input type="file">.click() used by Feishu Sheets
+  // Hook 1: Programmatic input.click()
   const origClick = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function () {
-    if (this && this.type === 'file' && armedPayload && armedPayload.files && armedPayload.files.length > 0) {
-      const payload = armedPayload;
-      armedPayload = null; // consume once
-      try {
-        const dt = new DataTransfer();
-        const maxFiles = this.multiple ? payload.files.length : 1;
-        for (let i = 0; i < maxFiles; i++) {
-          dt.items.add(base64ToFile(payload.files[i]));
-        }
-        this.files = dt.files;
-        this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-        this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-        window.postMessage({
-          type: 'PCT_UPLOAD_INJECTED',
-          colIndex: payload.colIndex,
-          colName: payload.colName,
-          count: maxFiles,
-          totalAvailable: payload.files.length,
-          inputMultiple: Boolean(this.multiple)
-        }, '*');
-        return; // Prevent Windows file picker from opening!
-      } catch (err) {
-        window.postMessage({ type: 'PCT_UPLOAD_ERROR', error: String(err) }, '*');
-      }
+    if (this && this.type === 'file' && armedPayload) {
+      if (injectIntoFileInput(this)) return;
     }
     return origClick.apply(this, arguments);
   };
 
-  // Hook 2: Modern File System Access API (window.showOpenFilePicker) just in case Feishu uses it
+  // Hook 2: Direct click on <input type="file"> or <label> wrapping/targeting it
+  window.addEventListener('click', (e) => {
+    if (!armedPayload) return;
+    const t = e.target;
+    if (!t) return;
+    let fileInput = null;
+    if (t.tagName === 'INPUT' && t.type === 'file') {
+      fileInput = t;
+    } else if (t.closest) {
+      const lbl = t.closest('label');
+      if (lbl) {
+        if (lbl.htmlFor) {
+          const el = document.getElementById(lbl.htmlFor);
+          if (el && el.tagName === 'INPUT' && el.type === 'file') fileInput = el;
+        }
+        if (!fileInput) fileInput = lbl.querySelector('input[type="file"]');
+      }
+    }
+    if (fileInput) {
+      e.preventDefault();
+      e.stopPropagation();
+      injectIntoFileInput(fileInput);
+    }
+  }, true);
+
+  // Hook 3: File System Access API
   if (typeof window.showOpenFilePicker === 'function') {
     const origPicker = window.showOpenFilePicker.bind(window);
     window.showOpenFilePicker = async function (opts) {
@@ -72,22 +115,14 @@
         const list = (allowMulti ? payload.files : payload.files.slice(0, 1)).map(item => {
           const f = base64ToFile(item);
           return {
-            kind: 'file',
-            name: f.name,
+            kind: 'file', name: f.name,
             getFile: async () => f,
             isSameEntry: async () => false,
             queryPermission: async () => 'granted',
             requestPermission: async () => 'granted'
           };
         });
-        window.postMessage({
-          type: 'PCT_UPLOAD_INJECTED',
-          colIndex: payload.colIndex,
-          colName: payload.colName,
-          count: list.length,
-          totalAvailable: payload.files.length,
-          inputMultiple: allowMulti
-        }, '*');
+        notifyTop({ type: 'PCT_UPLOAD_INJECTED', colIndex: payload.colIndex, colName: payload.colName, count: list.length });
         return list;
       }
       return origPicker(opts);

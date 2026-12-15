@@ -1,9 +1,32 @@
 /**
- * PCT -> Feishu Auto-Uploader (Background Service Worker)
- * Handles all cross-origin calls to PCT Apps Script API & Google Drive media
- * so Feishu's strict CSP never blocks API requests or file downloads.
+ * PCT -> Feishu Auto-Uploader v1.1 (Background Service Worker)
+ * - Clicking the extension icon in Chrome toolbar ALWAYS opens/toggles the panel
+ *   (auto-injecting scripts into already-open Feishu tabs without needing refresh!)
+ * - Handles all PCT API & Drive media requests cleanly without Feishu CSP issues.
  */
 const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec';
+
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab || !tab.id) return;
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: 'PCT_TOGGLE_PANEL' });
+  } catch (_) {
+    // Tab was opened before extension install or script not injected yet -> inject now!
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: ['page-hook.js'],
+        world: 'MAIN'
+      });
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ['content.js']
+      });
+    } catch (err) {
+      console.error('PCT inject failed:', err);
+    }
+  }
+});
 
 async function getConfig() {
   const data = await chrome.storage.local.get(['pctApiUrl', 'pctSession']);
@@ -17,6 +40,7 @@ async function pctApi(action, payload = {}) {
   const cfg = await getConfig();
   const resp = await fetch(cfg.apiUrl, {
     method: 'POST',
+    redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       action,
@@ -28,7 +52,7 @@ async function pctApi(action, payload = {}) {
   try {
     return JSON.parse(text);
   } catch (e) {
-    return { ok: false, error: 'Invalid response from PCT API' };
+    return { ok: false, error: 'ไม่สามารถอ่านข้อมูลจากระบบ PCT ได้' };
   }
 }
 
@@ -50,7 +74,6 @@ function arrayBufferToBase64(buf) {
 
 async function fetchMediaFile(url, fallbackName) {
   const fid = extractDriveFileId(url);
-  // 1. Try PCT Apps Script proxy first (works reliably for both images & videos, preserves real mimeType)
   if (fid) {
     const res = await pctApi('fetchDriveFileBase64', { fileId: fid });
     if (res && res.ok && res.base64) {
@@ -61,9 +84,8 @@ async function fetchMediaFile(url, fallbackName) {
       return { ok: true, name, mimeType: mime, base64: res.base64 };
     }
   }
-  // 2. Fallback direct public fetch (lh3.googleusercontent.com / direct URL)
   const targetUrl = fid ? ('https://lh3.googleusercontent.com/d/' + fid) : url;
-  const resp = await fetch(targetUrl);
+  const resp = await fetch(targetUrl, { redirect: 'follow' });
   if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
   const mime = resp.headers.get('content-type') || 'image/jpeg';
   const buf = await resp.arrayBuffer();
@@ -94,11 +116,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
-      if (msg.type === 'PCT_SET_API_URL') {
-        await chrome.storage.local.set({ pctApiUrl: msg.apiUrl || DEFAULT_API_URL });
-        sendResponse({ ok: true });
-        return;
-      }
       if (msg.type === 'PCT_GET_JOBS') {
         const res = await pctApi('getMyJobs', {});
         sendResponse(res);
@@ -109,10 +126,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(res);
         return;
       }
-      sendResponse({ ok: false, error: 'Unknown message type' });
+      sendResponse({ ok: false, error: 'Unknown message' });
     } catch (err) {
       sendResponse({ ok: false, error: String(err && err.message ? err.message : err) });
     }
   })();
-  return true; // keep message channel open for async response
+  return true;
 });

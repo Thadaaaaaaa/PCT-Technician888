@@ -405,8 +405,8 @@
           <button id="btn-save-zip" class="btn btn-suc btn-sm" style="flex:1;" ${state.busy ? 'disabled' : ''}>💾 เซฟไฟล์เคสนี้ลงเครื่อง (ZIP)</button>
           <button id="btn-disarm" class="btn btn-ghost btn-sm">หยุดแทรก</button>
         </div>
-        <div style="font-size:11px;color:#475569;background:#FEF3C7;border:1px solid #FDE68A;border-radius:8px;padding:6px 8px;">
-          💡 <strong>วิธีใช้:</strong> กด <strong>⚡ โหลดรูปพร้อมแทรก</strong> → ช่องสีเขียวคือคิวถัดไป แค่คลิกปุ่ม <strong>แทรกรูป/แนบไฟล์</strong> ในเซลล์ Feishu ไฟล์จะวิ่งเข้าเซลล์ทันทีโดยไม่ต้องเลือกจากคอม! (ช่องไหนขึ้น <strong>No</strong> กดปุ่ม Copy แล้ว Ctrl+V)
+        <div style="font-size:11px;color:#475569;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:6px 8px;">
+          กด <strong>⚡ โหลดรูปพร้อมแทรก</strong> → ช่องสีเขียวคือคิวถัดไป กดแทรกไฟล์ใน Feishu ได้เลย (ช่องไหนขึ้น <strong>No</strong> กดคัดลอก)
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${state.cols.map(c => {
@@ -513,6 +513,15 @@
     state.cols = [];
     renderBody();
   };
+
+  // Allow clicking the Chrome toolbar icon to open/close this panel anytime!
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'PCT_TOGGLE_PANEL') {
+      const hidden = $('pct-panel').classList.contains('hidden');
+      $('pct-panel').classList.toggle('hidden', !hidden);
+      $('pct-fab').classList.toggle('hidden', hidden);
+    }
+  });
 
   (async function init() {
     const st = await sendBg({ type: 'PCT_GET_STATE' });

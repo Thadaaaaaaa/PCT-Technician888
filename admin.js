@@ -1017,35 +1017,32 @@
     state._lastFeishuCols = { idx, job: j, cols };
     const othersCount = (cols[8] && cols[8].items) ? cols[8].items.length : 0;
     return `
-      <div style="background:#F0F9FF;border:1.5px solid #38BDF8;border-radius:10px;padding:12px;margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <div>
-            <div style="font-size:13px;font-weight:800;color:#0369A1;">🚀 ศูนย์ QA & ส่งเข้า Feishu (9 คอลัมน์ตรงหน้า Complete Installation-Repair list)</div>
-            <div style="font-size:11px;color:#0C4A6E;">กด Copy แถว 9 คอลัมน์เพื่อวางเป็น <strong>รูปภาพจริง + "No" สำหรับช่องที่ว่าง</strong> ลง Feishu ได้ทันที (ไฟล์เปิดดูได้ทุกคนไม่ต้องขอสิทธิ์)</div>
-          </div>
+      <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:12px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:800;color:#0F4C81;">📂 หลักฐานปิดงาน 9 คอลัมน์ (Feishu QA)</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลด Chrome Extension (แทรกรูปเข้า Feishu อัตโนมัติ)</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลดส่วนขยาย Chrome</button>
             <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส (1–9)</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.copyFeishuRowTsv()">📋 Copy ลิงก์/No</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส</button>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px;">
           ${cols.map((c, ci) => {
             if (c.type === 'text') {
               return `
-                <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
+                <div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:8px;font-size:11.5px;">
                   <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
-                  <div style="margin:4px 0;color:#1E293B;word-break:break-word;">${PCT.esc(c.text || 'No')}</div>
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.copyFeishuText(${ci})">📋 Copy ข้อความ</button>
+                  <div style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <span style="color:#1E293B;word-break:break-word;">${PCT.esc(c.text || 'No')}</span>
+                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10.5px;" onclick="AdminApp.copyFeishuText(${ci})">📋</button>
+                  </div>
                 </div>`;
             }
             if (c.type === 'multi') {
               return `
-                <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;">
-                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)} (${c.items.length} รูป)</div>
-                  <div style="margin:4px 0;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(toDirectPublicImageUrl(it.url))}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : '<span class="badge badge-gray">No</span>'}</div>
-                  ${c.items.length ? `<button type="button" class="btn btn-success btn-sm" style="padding:2px 8px;font-size:11px;" onclick="AdminApp.downloadFeishuZip('others')">📦 โหลด ZIP ทั้งหมด</button>` : ''}
+                <div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:8px;font-size:11.5px;">
+                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)} (${c.items.length})</div>
+                  <div style="margin-top:4px;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(toDirectPublicImageUrl(it.url))}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : '<span class="badge badge-gray">No</span>'}</div>
                 </div>`;
             }
             const has = Boolean(c.item && c.item.url);
@@ -1053,13 +1050,9 @@
             return `
               <div style="background:#fff;border:1px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;">
                 <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
-                <div style="margin:4px 0;">
-                  ${has ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:600;">✅ เปิดดูรูปโดยตรง (ไม่ต้องขอสิทธิ์)</a>` : '<span class="badge badge-gray">No</span>'}
+                <div style="margin-top:4px;">
+                  ${has ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:700;text-decoration:none;">✅ เปิดดูไฟล์</a>` : '<span class="badge badge-gray">No</span>'}
                 </div>
-                ${has ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป (Ctrl+V)</button>
-                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuLink(${ci})">🔗 ลิงก์ตรง</button>
-                </div>` : ''}
               </div>`;
           }).join('')}
         </div>
@@ -1173,13 +1166,16 @@
 
   async function downloadChromeExtensionZip() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
-    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (PCT -> Feishu Auto-Uploader)...', 'info');
+    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v1.1)...', 'info');
     try {
-      const files = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
-      const fetched = await Promise.all(files.map(f => fetch(`./chrome-extension/${f}?v=320`).then(r => {
-        if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
-        return r.text().then(text => ({ name: f, text }));
-      })));
+      const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
+      const [fetched, iconBuf] = await Promise.all([
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=330`).then(r => {
+          if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
+          return r.text().then(text => ({ name: f, text }));
+        }))),
+        fetch('./chrome-extension/icon.png?v=330').then(r => r.ok ? r.arrayBuffer() : null)
+      ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
         name: 'PCT-Feishu-Extension/' + item.name,
@@ -1187,9 +1183,10 @@
           ? new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(item.text)])
           : te.encode(item.text)
       }));
+      if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
       const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension.zip');
-      PCT.toast('✅ ดาวน์โหลด PCT-Feishu-Chrome-Extension.zip แล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked)', 'success');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v1.1.zip');
+      PCT.toast('✅ ดาวน์โหลดแล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked) จากนั้นคลิกไอคอน PCT มุมขวาบน Chrome', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
     }
