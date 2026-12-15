@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PCT Back-Office v2 — ระบบหลังบ้านคลังสินค้า ต้นทุน และใบกำกับภาษี</title>
+  <title>PCT Back-Office v3 — ระบบหลังบ้านคลังสินค้า ต้นทุน และใบกำกับภาษี</title>
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./admin.css?v=210" />
+  <link rel="stylesheet" href="./admin.css?v=321" />
 </head>
 <body>
   <!-- ADMIN LOGIN -->
@@ -20,7 +20,7 @@
       </div>
       <div style="text-align:center;margin-bottom:18px;">
         <img src="./assets/icon-192.png" alt="PCT" style="width:72px;height:72px;border-radius:16px;box-shadow:0 6px 16px rgba(15,76,129,.25);" />
-        <h2 style="margin:10px 0 4px;color:var(--primary);" data-i18n="adm.title">PCT Back-Office v2</h2>
+        <h2 style="margin:10px 0 4px;color:var(--primary);" data-i18n="adm.title">PCT Back-Office v3</h2>
         <p style="margin:0;color:var(--muted);font-size:13px;" data-i18n="adm.login_desc">เข้าสู่ระบบหลังบ้านด้วยรหัส Manager (ADMIN01) หรือ Admin</p>
       </div>
       <div class="field">
@@ -194,6 +194,7 @@
                 <input id="filter-job-search" class="input" type="search" placeholder="ค้นหา Order / ลูกค้า..." style="width:180px;" />
                 <button class="btn btn-primary btn-sm" onclick="AdminApp.loadJobs()" data-i18n="common.search">ค้นหา</button>
                 <button class="btn btn-success btn-sm" onclick="AdminApp.openAdminCreateJobModal()" data-i18n="adm.btn_new_order">➕ สร้าง Order ใหม่</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลด Chrome Extension (Feishu)</button>
               </div>
             </div>
             <div class="table-wrap" id="jobs-table-wrap"></div>
