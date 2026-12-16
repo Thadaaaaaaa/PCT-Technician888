@@ -59,6 +59,7 @@
       <div class="sb-group" data-i18n="adm.grp_sales">ขายและบัญชี (แยก WB5)</div>
       <button class="sb-item" data-page="jobs" data-i18n="adm.nav_jobs">📥 งานหน้างาน & ตรวจสลิป</button>
       <button class="sb-item" data-page="documents" data-i18n="adm.nav_documents">🧾 ใบกำกับภาษี / ใบเสร็จ (WB5)</button>
+      <button class="sb-item" data-page="catalog">🏷️ ราคาสินค้า (Catalog)</button>
 
       <div class="sb-group" data-i18n="adm.grp_stock">คลังสินค้า & สต็อกรายรถ</div>
       <button class="sb-item" data-page="warehouse" data-i18n="adm.nav_warehouse">🏭 คลังกลาง & สร้าง SKU</button>
@@ -193,8 +194,7 @@
                 <select id="filter-job-plate" class="input"><option value="">รถทุกคัน</option></select>
                 <input id="filter-job-search" class="input" type="search" placeholder="ค้นหา Order / ลูกค้า..." style="width:180px;" />
                 <button class="btn btn-primary btn-sm" onclick="AdminApp.loadJobs()" data-i18n="common.search">ค้นหา</button>
-                <button class="btn btn-success btn-sm" onclick="AdminApp.openAdminCreateJobModal()" data-i18n="adm.btn_new_order">➕ สร้าง Order ใหม่</button>
-                <button class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลด Chrome Extension (Feishu)</button>
+                <button class="btn btn-success btn-sm mgr-only" onclick="AdminApp.openAdminCreateJobModal()" data-i18n="adm.btn_new_order">➕ สร้าง Order ใหม่</button>
               </div>
             </div>
             <div class="table-wrap" id="jobs-table-wrap"></div>
@@ -218,6 +218,32 @@
           </div>
         </section>
 
+        <!-- PAGE 3B: CATALOG PRICING (MANAGER + ADMIN) -->
+        <section id="page-catalog" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">🏷️ จัดการราคาสินค้าและบริการ (Master Catalog WB1)</h3>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">สิทธิ์แก้ไขราคาสินค้า: <strong>Manager และ Admin</strong> (เชื่อมตรงกับชีท ราคาและประวัติ)</div>
+              </div>
+              <div class="toolbar" style="margin:0;">
+                <select id="cat-filter-group" class="input" onchange="AdminApp.renderCatalogTable()">
+                  <option value="">ทุกหมวด</option>
+                  <option value="air">แอร์ (air)</option>
+                  <option value="washer">เครื่องซักผ้า (washer)</option>
+                  <option value="fridge">ตู้เย็น (fridge)</option>
+                  <option value="tv">ทีวี (tv)</option>
+                  <option value="vacuum">หุ่นยนต์ดูดฝุ่น (vacuum)</option>
+                  <option value="oow">งานซ่อม (oow)</option>
+                </select>
+                <input id="cat-search" class="input" type="search" placeholder="ค้นหารหัส / ชื่อสินค้า..." oninput="AdminApp.renderCatalogTable()" />
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.openCatalogEditModal()">➕ เพิ่มรายการราคาใหม่</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="catalog-table-wrap"></div>
+          </div>
+        </section>
+
         <!-- PAGE 4: MAIN WAREHOUSE (+ CREATE NEW SKU!) -->
         <section id="page-warehouse" class="adm-page hidden">
           <div class="card">
@@ -225,8 +251,8 @@
               <h3 class="card-title">🏭 สต็อกคลังสินค้ากลาง (WH-BANGNA)</h3>
               <div class="toolbar" style="margin:0;">
                 <input id="wh-search" class="input" type="search" placeholder="ค้นหา SKU / ชื่อสินค้า (TH/EN/ZH)..." />
-                <button class="btn btn-primary btn-sm" onclick="AdminApp.openCreateSkuModal()" data-i18n="adm.btn_new_sku">➕ สร้าง SKU ใหม่</button>
-                <button class="btn btn-success btn-sm" onclick="AdminApp.openStockInModal()" data-i18n="adm.btn_stock_in">📦 รับสินค้าเข้าคลัง (PO)</button>
+                <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openCreateSkuModal()" data-i18n="adm.btn_new_sku">➕ สร้าง SKU ใหม่</button>
+                <button class="btn btn-success btn-sm mgr-only" onclick="AdminApp.openStockInModal()" data-i18n="adm.btn_stock_in">📦 รับสินค้าเข้าคลัง (PO)</button>
               </div>
             </div>
             <div class="table-wrap" id="wh-table-wrap"></div>
@@ -241,7 +267,7 @@
               <div class="toolbar" style="margin:0;">
                 <select id="van-matrix-plate" class="input"></select>
                 <input id="van-matrix-search" class="input" type="search" placeholder="ค้นหาสินค้า..." />
-                <button class="btn btn-primary btn-sm" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดานรถคันนี้</button>
+                <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดานรถคันนี้</button>
               </div>
             </div>
             <div class="table-wrap" id="vans-table-wrap"></div>
@@ -338,14 +364,14 @@
                   <h3 class="card-title">👥 ผู้ใช้งาน & รหัสผ่าน (3 สิทธิ์: MANAGER / ADMIN / TECHNICIAN)</h3>
                   <div id="user-rbac-hint" style="font-size:11.5px;color:var(--muted);margin-top:2px;"></div>
                 </div>
-                <button id="btn-open-user-modal" class="btn btn-primary btn-sm" onclick="AdminApp.openUserModal()">➕ เพิ่ม ID / แก้รหัสผ่าน</button>
+                <button id="btn-open-user-modal" class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openUserModal()">➕ เพิ่ม ID / แก้รหัสผ่าน</button>
               </div>
               <div class="table-wrap" id="settings-users-wrap"></div>
             </div>
             <div class="card">
               <div class="card-head">
                 <h3 class="card-title">🚚 ทะเบียนรถในระบบ</h3>
-                <button class="btn btn-primary btn-sm" onclick="AdminApp.openAddVehicleModal()">➕ เพิ่มรถใหม่</button>
+                <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openAddVehicleModal()">➕ เพิ่มรถใหม่</button>
               </div>
               <div class="table-wrap" id="settings-vehicles-wrap"></div>
             </div>
@@ -379,6 +405,6 @@
   <script src="./db.js?v=300"></script>
   <script src="./catalog-seed.js?v=300"></script>
   <script src="./shared.js?v=300"></script>
-  <script src="./admin.js?v=330"></script>
+  <script src="./admin.js?v=340"></script>
 </body>
 </html>

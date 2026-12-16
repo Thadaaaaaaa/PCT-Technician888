@@ -155,6 +155,7 @@ function doPost(e) {
       case 'listDriveMediaDates': requireAdmin_(sess); return jsonOut_(handleListDriveMediaDates_());
       case 'getCostAnalytics':    requireAdmin_(sess); return jsonOut_(handleGetCostAnalytics_(payload));
       case 'fetchDriveFileBase64': requireAdmin_(sess); return jsonOut_(handleFetchDriveFileBase64_(payload));
+      case 'getCatalogAdmin':     requireAdmin_(sess); return jsonOut_(handleGetCatalogAdmin_());
     }
 
     // Write endpoints (Short Script Lock for consistency)
@@ -171,24 +172,26 @@ function doPost(e) {
         case 'requestTransfer':        return jsonOut_(handleRequestTransfer_(sess, payload));
         case 'confirmTransferReceipt': return jsonOut_(handleConfirmTransferReceipt_(sess, payload));
 
-        // Admin & Manager Write Actions
+        // Admin + Manager Actions (QA inspection, pre-invoice customer prep, issue doc, catalog pricing)
+        case 'saveJobCustomerDraft':   requireAdmin_(sess); return jsonOut_(handleSaveJobCustomerDraft_(sess, payload));
         case 'reviewJob':              requireAdmin_(sess); return jsonOut_(handleReviewJob_(sess, payload));
-        case 'restoreVoidJob':         requireAdmin_(sess); return jsonOut_(handleRestoreVoidJob_(sess, payload));
-        case 'adminCreateJob':         requireAdmin_(sess); return jsonOut_(handleAdminCreateJob_(sess, payload));
-        case 'regenerateEditCode':     requireAdmin_(sess); return jsonOut_(handleRegenerateEditCode_(sess, payload));
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
-        case 'updateDocumentCustomer': requireAdmin_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
-        case 'voidDocument':           requireAdmin_(sess); return jsonOut_(handleVoidDocument_(sess, payload));
-        case 'createWarehouseSku':     requireAdmin_(sess); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
-        case 'stockInPO':              requireAdmin_(sess); return jsonOut_(handleStockInPO_(sess, payload));
-        case 'updateVehicleCap':       requireAdmin_(sess); return jsonOut_(handleUpdateVehicleCap_(sess, payload));
-        case 'approveTransfer':        requireAdmin_(sess); return jsonOut_(handleApproveTransfer_(sess, payload));
-        case 'submitStockAudit':       requireAdmin_(sess); return jsonOut_(handleSubmitStockAudit_(sess, payload));
-        case 'saveVehicle':            requireAdmin_(sess); return jsonOut_(handleSaveVehicle_(sess, payload));
-        case 'cleanupDailyMedia':      requireAdmin_(sess); return jsonOut_(handleCleanupDailyMedia_(sess, payload));
-        case 'cleanupApprovedDailyMedia': requireAdmin_(sess); return jsonOut_(handleCleanupApprovedDailyMedia_(sess, payload));
+        case 'saveCatalogItem':        requireAdmin_(sess); return jsonOut_(handleSaveCatalogItem_(sess, payload));
 
-        // MANAGER-ONLY ACTIONS (ADMIN01)
+        // MANAGER-ONLY ACTIONS (ADMIN01 / MANAGER — Strict Edit & System Control)
+        case 'restoreVoidJob':         requireManager_(sess); return jsonOut_(handleRestoreVoidJob_(sess, payload));
+        case 'adminCreateJob':         requireManager_(sess); return jsonOut_(handleAdminCreateJob_(sess, payload));
+        case 'regenerateEditCode':     requireManager_(sess); return jsonOut_(handleRegenerateEditCode_(sess, payload));
+        case 'updateDocumentCustomer': requireManager_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
+        case 'voidDocument':           requireManager_(sess); return jsonOut_(handleVoidDocument_(sess, payload));
+        case 'createWarehouseSku':     requireManager_(sess); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
+        case 'stockInPO':              requireManager_(sess); return jsonOut_(handleStockInPO_(sess, payload));
+        case 'updateVehicleCap':       requireManager_(sess); return jsonOut_(handleUpdateVehicleCap_(sess, payload));
+        case 'approveTransfer':        requireManager_(sess); return jsonOut_(handleApproveTransfer_(sess, payload));
+        case 'submitStockAudit':       requireManager_(sess); return jsonOut_(handleSubmitStockAudit_(sess, payload));
+        case 'saveVehicle':            requireManager_(sess); return jsonOut_(handleSaveVehicle_(sess, payload));
+        case 'cleanupDailyMedia':      requireManager_(sess); return jsonOut_(handleCleanupDailyMedia_(sess, payload));
+        case 'cleanupApprovedDailyMedia': requireManager_(sess); return jsonOut_(handleCleanupApprovedDailyMedia_(sess, payload));
         case 'saveUser':               requireManager_(sess); return jsonOut_(handleSaveUser_(sess, payload));
         case 'updateCompanyConfig':    requireManager_(sess); return jsonOut_(handleUpdateCompanyConfig_(sess, payload));
 
@@ -1271,6 +1274,7 @@ function handleGetAdminDashboard_() {
 }
 
 function handleReviewJob_(sess, payload) {
+  if (payload.status === 'VOID') requireManager_(sess);
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
   const shH = wb3.getSheetByName('Jobs_Header');
@@ -1716,4 +1720,121 @@ function setupV3Schema() {
   }
   try { shareAllExistingMediaPublic(); } catch (e) { Logger.log('Share warning: ' + e); }
   Logger.log('PCT v3.0 Schema & Phone Leading-Zero Repair Complete!');
+}
+
+/* ============================================================
+ * V3.4 HELPERS: PRE-INVOICE CUSTOMER DRAFT + CATALOG PRICING (MANAGER & ADMIN)
+ * ============================================================ */
+function handleSaveJobCustomerDraft_(sess, payload) {
+  var jobId = String(payload.jobId || '').trim();
+  if (!jobId) return { ok: false, error: 'Missing jobId' };
+  var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  var shH = wb3.getSheetByName('Jobs_Header');
+  var data = shH.getDataRange().getValues();
+  var hdr = data[0];
+  var isMgr = normalizeUserRole_(sess.userId, sess.role) === 'MANAGER';
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === jobId) {
+      var curStatus = String(data[r][hdr.indexOf('Review_Status')] || '');
+      if (!isMgr && (curStatus === 'INVOICED' || curStatus === 'VOID')) {
+        return { ok: false, error: 'FORBIDDEN: เคสที่ออกบิลหรือยกเลิกแล้ว แก้ไขได้เฉพาะ Manager เท่านั้น' };
+      }
+      if (payload.customerName != null) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(String(payload.customerName).trim());
+      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
+      if (payload.customerTaxId != null) shH.getRange(r + 1, hdr.indexOf('Customer_Tax_ID') + 1).setValue(payload.customerTaxId ? "'" + String(payload.customerTaxId).trim().replace(/^'+/, '') : '');
+      if (payload.customerBranch != null) shH.getRange(r + 1, hdr.indexOf('Customer_Branch') + 1).setValue(String(payload.customerBranch).trim());
+      if (payload.customerAddress != null) shH.getRange(r + 1, hdr.indexOf('Customer_Address') + 1).setValue(String(payload.customerAddress).trim());
+      appendAudit_(sess, 'PREP_JOB_CUSTOMER', 'JOB', jobId, { statusKept: curStatus });
+      return { ok: true, status: curStatus };
+    }
+  }
+  return { ok: false, error: 'Job not found' };
+}
+
+function handleGetCatalogAdmin_() {
+  var wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+  var sh = wb1.getSheetByName('ราคาและประวัติ');
+  var rows = sheetToObjects_(sh).filter(function (r) { return r['รหัสรายการ']; });
+  return {
+    ok: true,
+    items: rows.map(function (r) {
+      return {
+        id: String(r['รหัสรายการ'] || ''),
+        category: String(r['หมวด'] || 'air').toLowerCase(),
+        nameTh: String(r['ชื่อไทย'] || ''),
+        nameEn: String(r['ชื่ออังกฤษ'] || ''),
+        nameZh: String(r['ชื่อจีน'] || ''),
+        price: Number(r['ราคา THB'] || 0),
+        unit: String(r['หน่วย'] || 'ชิ้น'),
+        pricingMode: String(r['วิธีคิด'] || 'fixed'),
+        active: String(r['เปิดใช้'] || 'ใช่'),
+        stockSku: String(r['รหัสสต็อก (Consum)'] || ''),
+        updatedBy: String(r['ผู้บันทึก'] || ''),
+        updatedAt: String(r['วันที่บันทึก'] || ''),
+        reason: String(r['เหตุผลการเปลี่ยน'] || '')
+      };
+    })
+  };
+}
+
+function handleSaveCatalogItem_(sess, payload) {
+  var itemId = String(payload.id || '').trim();
+  var nameTh = String(payload.nameTh || '').trim();
+  if (!nameTh) return { ok: false, error: 'กรุณาระบุชื่อรายการสินค้า (ภาษาไทย)' };
+  var wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+  var sh = wb1.getSheetByName('ราคาและประวัติ');
+  var data = sh.getDataRange().getValues();
+  var hdr = data[0];
+  var col = function (name) { return hdr.indexOf(name) + 1; };
+  var nowDate = todayIso_();
+  var price = round2_(Number(payload.price || 0));
+  var cat = String(payload.category || 'air').trim().toLowerCase();
+  var unit = String(payload.unit || 'ชิ้น').trim();
+  var active = payload.active === 'ไม่' ? 'ไม่' : 'ใช่';
+  var reason = String(payload.reason || 'อัปเดตราคาผ่านระบบหลังบ้าน').trim();
+
+  if (itemId) {
+    for (var r = 1; r < data.length; r++) {
+      if (String(data[r][0]).trim() === itemId) {
+        var rowNum = r + 1;
+        if (col('หมวด') > 0) sh.getRange(rowNum, col('หมวด')).setValue(cat);
+        if (col('ชื่อไทย') > 0) sh.getRange(rowNum, col('ชื่อไทย')).setValue(nameTh);
+        if (col('ชื่ออังกฤษ') > 0 && payload.nameEn != null) sh.getRange(rowNum, col('ชื่ออังกฤษ')).setValue(String(payload.nameEn).trim());
+        if (col('ชื่อจีน') > 0 && payload.nameZh != null) sh.getRange(rowNum, col('ชื่อจีน')).setValue(String(payload.nameZh).trim());
+        if (col('ราคา THB') > 0) sh.getRange(rowNum, col('ราคา THB')).setValue(price);
+        if (col('หน่วย') > 0) sh.getRange(rowNum, col('หน่วย')).setValue(unit);
+        if (col('เปิดใช้') > 0) sh.getRange(rowNum, col('เปิดใช้')).setValue(active);
+        if (col('ผู้บันทึก') > 0) sh.getRange(rowNum, col('ผู้บันทึก')).setValue(sess.userId);
+        if (col('เหตุผลการเปลี่ยน') > 0) sh.getRange(rowNum, col('เหตุผลการเปลี่ยน')).setValue(reason);
+        if (col('วันที่บันทึก') > 0) sh.getRange(rowNum, col('วันที่บันทึก')).setValue(nowDate);
+        appendAudit_(sess, 'UPDATE_CATALOG_PRICE', 'CATALOG', itemId, { nameTh: nameTh, price: price, unit: unit, active: active });
+        return { ok: true, id: itemId, price: price };
+      }
+    }
+  }
+
+  // Create new catalog item
+  var newId = itemId || (cat + '-' + Date.now().toString().slice(-5));
+  var rowObj = {};
+  rowObj['รหัสรายการ'] = newId;
+  rowObj['เวอร์ชัน'] = '3.0';
+  rowObj['วันที่เริ่มใช้ YYYY-MM-DD'] = nowDate;
+  rowObj['สถานะ'] = 'เผยแพร่';
+  rowObj['เปิดใช้'] = active;
+  rowObj['หมวด'] = cat;
+  rowObj['ชื่อไทย'] = nameTh;
+  rowObj['ชื่ออังกฤษ'] = String(payload.nameEn || nameTh).trim();
+  rowObj['ชื่อจีน'] = String(payload.nameZh || nameTh).trim();
+  rowObj['ราคา THB'] = price;
+  rowObj['หน่วย'] = unit;
+  rowObj['วิธีคิด'] = String(payload.pricingMode || 'fixed');
+  rowObj['VAT ต้นทาง'] = 'exclusive';
+  rowObj['ผู้บันทึก'] = sess.userId;
+  rowObj['เหตุผลการเปลี่ยน'] = reason;
+  rowObj['วันที่บันทึก'] = nowDate;
+  rowObj['รหัสสต็อก (Consum)'] = String(payload.stockSku || '').trim();
+  rowObj['นับสต็อก'] = payload.stockSku ? 'ใช่' : 'ไม่';
+  appendByHeader_(sh, hdr, rowObj);
+  appendAudit_(sess, 'CREATE_CATALOG_PRICE', 'CATALOG', newId, { nameTh: nameTh, price: price, unit: unit });
+  return { ok: true, id: newId, price: price };
 }

@@ -143,7 +143,11 @@
     $('admin-login-view').classList.add('hidden');
     $('admin-app').classList.remove('hidden');
     $('sb-user-name').innerHTML = `${PCT.esc(sess.fullName)} <span class="badge ${role === 'MANAGER' ? 'badge-amber' : 'badge-blue'}" style="margin-left:4px;">${role}</span>`;
-    $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • LIVE Sheets v2`;
+    $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • LIVE Sheets v3.4`;
+
+    // Enforce Manager-only UI locks cleanly across all static toolbar buttons
+    const isMgr = role === 'MANAGER';
+    document.querySelectorAll('.mgr-only').forEach(el => el.classList.toggle('hidden', !isMgr));
 
     populatePlateSelects();
     goPage('dashboard');
@@ -166,6 +170,7 @@
       analytics: 'adm.nav_analytics',
       jobs: 'adm.nav_jobs',
       documents: 'adm.nav_documents',
+      catalog: '🏷️ จัดการราคาสินค้า (Catalog)',
       warehouse: 'adm.nav_warehouse',
       vans: 'adm.nav_vans',
       transfers: 'adm.nav_transfers',
@@ -173,7 +178,7 @@
       audit: 'adm.nav_audit',
       settings: 'adm.nav_settings'
     };
-    $('page-heading').textContent = T(map[state.page] || 'adm.nav_dashboard');
+    $('page-heading').textContent = map[state.page] && map[state.page].startsWith('adm.') ? T(map[state.page]) : (map[state.page] || T('adm.nav_dashboard'));
   }
 
   function goPage(page) {
@@ -190,6 +195,7 @@
     else if (state.page === 'analytics') await loadAnalytics();
     else if (state.page === 'jobs') await loadJobs();
     else if (state.page === 'documents') await loadDocuments();
+    else if (state.page === 'catalog') await loadCatalogAdmin();
     else if (state.page === 'warehouse' || state.page === 'vans') await loadMatrix();
     else if (state.page === 'transfers') await loadTransfers();
     else if (state.page === 'ledger') await loadLedger();
@@ -504,10 +510,10 @@
           <div style="font-size:13px;color:#7F1D1D;margin-top:3px;">${PCT.esc(customRiskNote)}</div>
         </div>` : ''}
 
-      ${j.Edit_Code ? `
+      ${j.Edit_Code && PCT.isManager() ? `
       <div style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div>
-          <div style="font-size:11px;font-weight:700;color:#92400E;">🔑 รหัสสุ่มสำหรับปลดล็อกแก้ไขเคสนี้</div>
+          <div style="font-size:11px;font-weight:700;color:#92400E;">🔑 รหัสสุ่มสำหรับปลดล็อกแก้ไขเคสนี้ (เฉพาะ Manager)</div>
           <div style="font-size:20px;font-weight:900;letter-spacing:4px;color:#B45309;" id="adm-edit-code-val">${PCT.esc(j.Edit_Code)}</div>
         </div>
         <div style="display:flex;gap:6px;">
@@ -562,16 +568,23 @@
 
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${j.Review_Status !== 'VOID'
-            ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (Void & คืนสต็อก)</button>`
-            : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน (Restore & ตัดสต็อกคืน)</button>
-               <button class="btn btn-outline btn-sm" onclick="AdminApp.openAdminCreateJobModal(${idx})">📋 คัดลอกสร้าง Order ใหม่</button>`}
+          ${PCT.isManager() ? (j.Review_Status !== 'VOID'
+            ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (Manager)</button>`
+            : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน (Manager)</button>
+               <button class="btn btn-outline btn-sm" onclick="AdminApp.openAdminCreateJobModal(${idx})">📋 คัดลอกสร้าง Order ใหม่</button>`)
+            : '<span class="badge badge-gray" style="align-self:center;">🔒 ยกเลิก/กู้คืนเฉพาะ Manager</span>'}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ปิด</button>
+          ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
+            <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า (ยังไม่ยืนยัน)</button>
+          ` : ''}
+          ${j.Review_Status === 'PENDING_REVIEW' ? `
+            <button class="btn btn-primary" onclick="AdminApp.confirmJobQa(${idx})">✅ ยืนยันเคสถูกต้อง (QA ผ่าน)</button>
+          ` : ''}
           ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
-            <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ใบเสร็จอย่างย่อ (RE)</button>
-            <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">✅ อนุมัติ & ออกใบกำกับภาษี (WB5)</button>
+            <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
+            <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">📄 ออกใบกำกับภาษี (INV)</button>
           ` : ''}
         </div>
       </div>`;
@@ -679,16 +692,54 @@
     loadJobs();
   }
 
+  async function saveJobCustomerDraft(idx) {
+    const j = state.jobs[idx];
+    if (!j) return;
+    const res = await PCT.api('saveJobCustomerDraft', {
+      jobId: j.Job_ID,
+      customerName: $('rev-cname').value.trim(),
+      customerPhone: PCT.fmtPhone($('rev-cphone').value.trim()),
+      customerTaxId: $('rev-ctax').value.trim(),
+      customerBranch: $('rev-cbranch').value.trim(),
+      customerAddress: $('rev-caddr').value.trim()
+    });
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่สำเร็จ', 'error');
+    PCT.toast('💾 บันทึกข้อมูลลูกค้าแล้ว (ยังไม่ยืนยันปิดเคส)', 'success');
+    loadJobs();
+  }
+
+  async function confirmJobQa(idx) {
+    const j = state.jobs[idx];
+    if (!j) return;
+    if (!confirm(`ยืนยันว่าตรวจสอบข้อมูลและรูปหลักฐานของ ${j.SO_Number} ครบถ้วนถูกต้องแล้ว (เปลี่ยนสถานะเป็น APPROVED)?`)) return;
+    const res = await PCT.api('reviewJob', {
+      jobId: j.Job_ID,
+      status: 'APPROVED',
+      customerName: $('rev-cname').value.trim() || j.Customer_Name,
+      customerPhone: PCT.fmtPhone($('rev-cphone').value.trim()),
+      customerTaxId: $('rev-ctax').value.trim(),
+      customerBranch: $('rev-cbranch').value.trim(),
+      customerAddress: $('rev-caddr').value.trim()
+    });
+    if (!res.ok) return PCT.toast(res.error || 'ยืนยันเคสไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`✅ ยืนยันเคส ${j.SO_Number} ถูกต้อง (QA ผ่าน) เรียบร้อยแล้ว!`, 'success');
+    loadJobs();
+  }
+
   async function convertJobToDoc(idx, docType) {
     const j = state.jobs[idx];
+    if (j.Review_Status === 'PENDING_REVIEW') {
+      if (!confirm(`เคส ${j.SO_Number} ยังไม่ได้กด "ยืนยันเคสถูกต้อง (QA ผ่าน)"\nต้องการออกเอกสาร ${docType === 'RECEIPT' ? 'ใบเสร็จ (RE)' : 'ใบกำกับภาษี (INV)'} เลยหรือไม่?`)) return;
+    }
     const custName = $('rev-cname').value.trim() || 'ลูกค้าทั่วไป';
     const custPhone = PCT.fmtPhone($('rev-cphone').value.trim());
     const custTax = $('rev-ctax').value.trim();
     const custBranch = $('rev-cbranch').value.trim();
     const custAddr = $('rev-caddr').value.trim();
 
-    await PCT.api('reviewJob', {
-      jobId: j.Job_ID, status: 'APPROVED',
+    await PCT.api('saveJobCustomerDraft', {
+      jobId: j.Job_ID,
       customerName: custName, customerPhone: custPhone, customerTaxId: custTax,
       customerBranch: custBranch, customerAddress: custAddr
     });
@@ -742,10 +793,10 @@
               <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
               <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
               <td style="white-space:nowrap;">
-                ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openEditDocCustomerModal(${idx})">✏️ แก้ลูกค้า/ที่อยู่</button>` : ''}
+                ${PCT.isManager() && d.Payment_Status !== 'VOID' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openEditDocCustomerModal(${idx})">✏️ แก้ลูกค้า/ที่อยู่</button>` : ''}
                 <button class="btn btn-success btn-sm" onclick="AdminApp.downloadDocXlsxByIdx(${idx})">📊 Excel</button>
                 <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4/PDF</button>
-                ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
+                ${PCT.isManager() && d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
               </td>
             </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีใบกำกับภาษี/ใบเสร็จใน WB5</td></tr>'}
         </tbody>
@@ -1021,7 +1072,6 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           <div style="font-size:13px;font-weight:800;color:#0F4C81;">📂 หลักฐานปิดงาน 9 คอลัมน์ (Feishu QA)</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 โหลดส่วนขยาย Chrome</button>
             <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส</button>
           </div>
@@ -1568,10 +1618,10 @@
               <td><strong>${PCT.esc(t.TF_No)}</strong></td><td>${PCT.esc(t.Date)}</td><td>${PCT.esc(t.Type)}</td><td>${PCT.esc(t.Plate_No)}</td>
               <td><span class="badge ${t.Status === 'RECEIVED' ? 'badge-green' : 'badge-amber'}">${PCT.esc(t.Status)}</span></td>
               <td style="white-space:nowrap;">
-                ${t.Status === 'PENDING' ? `
+                ${t.Status === 'PENDING' ? (PCT.isManager() ? `
                   <button class="btn btn-success btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',true)">✅ อนุมัติ+รับของ</button>
                   <button class="btn btn-danger btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">✕ ปฏิเสธ</button>
-                ` : '-'}
+                ` : '<span class="badge badge-gray">🔒 เฉพาะ Manager</span>') : '-'}
               </td>
             </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ไม่มีใบเบิก/คืน</td></tr>'}
         </tbody>
@@ -1627,7 +1677,9 @@
           </tbody>
         </table>
       </div>
-      <div style="text-align:right;margin-top:10px;"><button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ</button></div>`;
+      <div style="text-align:right;margin-top:10px;">
+        ${PCT.isManager() ? `<button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ</button>` : '<span class="badge badge-gray">🔒 บันทึกผลตรวจนับเฉพาะ Manager</span>'}
+      </div>`;
   }
 
   function recalcAuditRow(inp) {
@@ -1898,6 +1950,98 @@
     if (val === null) return;
     PCT.setApiUrl(val.trim()); PCT.setSession(null); location.reload();
   }
+  /* ============================================================
+   * CATALOG PRICING MANAGER (MANAGER + ADMIN) — WB1 ราคาและประวัติ
+   * ============================================================ */
+  async function loadCatalogAdmin() {
+    const res = await PCT.api('getCatalogAdmin');
+    if (!res.ok) return PCT.toast(res.error || 'โหลดแคตตาล็อกราคาไม่สำเร็จ', 'error');
+    state.catalogAdmin = res.items || [];
+    renderCatalogTable();
+  }
+
+  function renderCatalogTable() {
+    const grp = ($('cat-filter-group') && $('cat-filter-group').value) || '';
+    const q = ($('cat-search') && $('cat-search').value.trim().toLowerCase()) || '';
+    const list = (state.catalogAdmin || []).filter(it => {
+      if (grp && it.category !== grp) return false;
+      if (q && !`${it.id} ${it.nameTh} ${it.nameEn} ${it.nameZh} ${it.stockSku}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    $('catalog-table-wrap').innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>รหัส</th><th>หมวด</th><th>ชื่อรายการสินค้า / บริการ</th><th class="num">ราคา (฿)</th><th>หน่วย</th><th>สถานะ</th><th>อัปเดตล่าสุด</th><th>จัดการ</th></tr></thead>
+        <tbody>
+          ${list.map(it => `
+            <tr>
+              <td><code>${PCT.esc(it.id)}</code>${it.stockSku ? `<div style="font-size:10.5px;color:var(--muted);">SKU: ${PCT.esc(it.stockSku)}</div>` : ''}</td>
+              <td><span class="badge badge-blue">${PCT.esc(it.category)}</span></td>
+              <td><strong>${PCT.esc(it.nameTh)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(it.nameEn || '')}</div></td>
+              <td class="num"><strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(it.price)}</strong></td>
+              <td>${PCT.esc(it.unit)}</td>
+              <td><span class="badge ${it.active === 'ไม่' ? 'badge-red' : 'badge-green'}">${it.active === 'ไม่' ? 'ปิดใช้' : 'เปิดใช้'}</span></td>
+              <td style="font-size:11px;color:var(--muted);">${PCT.esc(it.updatedBy || '-')}<br/>${PCT.esc(it.updatedAt || '')}</td>
+              <td><button class="btn btn-outline btn-sm" onclick="AdminApp.openCatalogEditModal('${PCT.esc(it.id)}')">✏️ แก้ราคา</button></td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบรายการสินค้า</td></tr>'}
+        </tbody>
+      </table>`;
+  }
+
+  function openCatalogEditModal(itemId) {
+    const it = itemId ? (state.catalogAdmin || []).find(x => x.id === itemId) : null;
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 10px;">${it ? `✏️ แก้ไขราคาสินค้า (${PCT.esc(it.id)})` : '➕ เพิ่มรายการราคาสินค้าใหม่ (WB1)'}</h3>
+      <div class="form-grid">
+        <div class="field"><label>รหัสรายการ</label><input id="cat-ed-id" class="input" value="${PCT.esc(it ? it.id : '')}" ${it ? 'readonly' : 'placeholder="ปล่อยว่างให้ระบบสร้างอัตโนมัติ"'} /></div>
+        <div class="field"><label>หมวดสินค้า</label>
+          <select id="cat-ed-cat" class="input">
+            ${['air','washer','fridge','tv','vacuum','oow'].map(c => `<option value="${c}" ${(it ? it.category : 'air') === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>ราคาขาย (บาท ไม่รวม VAT) *</label><input id="cat-ed-price" type="number" step="0.01" min="0" class="input" value="${it ? it.price : 0}" style="font-weight:800;font-size:15px;" /></div>
+        <div class="field"><label>หน่วย *</label><input id="cat-ed-unit" class="input" value="${PCT.esc(it ? it.unit : 'ชิ้น')}" /></div>
+      </div>
+      <div class="field"><label>ชื่อรายการ (ภาษาไทย) *</label><input id="cat-ed-th" class="input" value="${PCT.esc(it ? it.nameTh : '')}" /></div>
+      <div class="form-grid">
+        <div class="field"><label>ชื่อภาษาอังกฤษ</label><input id="cat-ed-en" class="input" value="${PCT.esc(it ? it.nameEn : '')}" /></div>
+        <div class="field"><label>ชื่อภาษาจีน</label><input id="cat-ed-zh" class="input" value="${PCT.esc(it ? it.nameZh : '')}" /></div>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>สถานะเปิดใช้งาน</label>
+          <select id="cat-ed-active" class="input">
+            <option value="ใช่" ${(!it || it.active !== 'ไม่') ? 'selected' : ''}>ใช่ (แสดงหน้าช่าง)</option>
+            <option value="ไม่" ${(it && it.active === 'ไม่') ? 'selected' : ''}>ไม่ (ซ่อนจากหน้าช่าง)</option>
+          </select>
+        </div>
+        <div class="field"><label>เหตุผลการเปลี่ยนราคา</label><input id="cat-ed-reason" class="input" placeholder="เช่น ปรับราคากลางตามประกาศ" /></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitCatalogItem()">💾 บันทึกราคาลง Master Catalog</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function submitCatalogItem() {
+    const payload = {
+      id: $('cat-ed-id').value.trim(),
+      category: $('cat-ed-cat').value,
+      price: Number($('cat-ed-price').value || 0),
+      unit: $('cat-ed-unit').value.trim() || 'ชิ้น',
+      nameTh: $('cat-ed-th').value.trim(),
+      nameEn: $('cat-ed-en').value.trim(),
+      nameZh: $('cat-ed-zh').value.trim(),
+      active: $('cat-ed-active').value,
+      reason: $('cat-ed-reason').value.trim()
+    };
+    if (!payload.nameTh) return PCT.toast('กรุณากรอกชื่อรายการภาษาไทย', 'error');
+    const res = await PCT.api('saveCatalogItem', payload);
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกราคาไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`✅ บันทึกราคา ${res.id} (฿${PCT.fmtMoney(res.price)}) เรียบร้อยแล้ว!`, 'success');
+    loadCatalogAdmin();
+  }
+
   function saveApiUrl() { PCT.setApiUrl($('set-api-url').value.trim()); PCT.setSession(null); location.reload(); }
   function closeModal() { $('adm-modal').classList.add('hidden'); }
   function closePrint() { $('print-overlay').classList.add('hidden'); }
@@ -1905,7 +2049,8 @@
   window.AdminApp = {
     toggleSidebar, closeMobileSidebar, goPage, refreshCurrent,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
-    loadJobs, inspectJob, voidJob, restoreVoidJob, convertJobToDoc,
+    loadJobs, inspectJob, saveJobCustomerDraft, confirmJobQa, voidJob, restoreVoidJob, convertJobToDoc,
+    loadCatalogAdmin, renderCatalogTable, openCatalogEditModal, submitCatalogItem,
     openAdminCreateJobModal, submitAdminCreateJob,
     addAdminOrderItem() {
       const id = $('ao-pick').value;
