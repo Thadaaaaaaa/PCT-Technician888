@@ -1,6 +1,6 @@
 window.PCT_CONFIG = {
   appName: 'PCT v3',
-  version: '3.0.0',
+  version: '3.5.0',
   apiMode: 'gas', // 'gas' (Google Apps Script) | future: 'supabase'
   apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec',
 
@@ -38,9 +38,10 @@ window.PCT_CONFIG = {
     address: 'เลขที่ 465-465/1-2 หมู่ที่ 3 ตำบลเทพารักษ์ อำเภอเมืองสมุทรปราการ จังหวัดสมุทรปราการ 10270',
     phone: '-',
     site: 'Bangna 邦纳',
-    bankName: 'ธนาคารกสิกรไทย (KBank)',
-    bankAccountNo: '216-8-17329-9',
-    bankAccountName: 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี จำกัด',
+    bankName: 'K SHOP (Thai QR Payment / PromptPay)',
+    bankAccountNo: '',
+    bankAccountName: 'บจก. พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี',
+    kshopRefNo: 'KPS004KB000002280471',
     lineOaId: '@703mukgs',
     lineOaUrl: 'https://lin.ee/PiNJCZ6',
     vatRate: 7,

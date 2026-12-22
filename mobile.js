@@ -202,9 +202,10 @@
       { tag: 'REMOTE_SN',   kind: 'image', label: { th: 'ภาพ SN บนรีโมท / ตัวเครื่อง (IDU & ODU)', en: 'Serial Number (SN) IDU / ODU / Remote', zh: '室内外机/遥控器 SN 序列号' } }
     ],
     washer: [
+      { tag: 'WM_WIRE_PLUG', kind: 'image', feishuCol: 'Wire and plug in (WM)', label: { th: 'รูปการเสียบปลั๊กไฟและสายไฟ/สายดิน (Wire and plug in WM)', en: 'Power Cord, Plug & Grounding Photo (Wire and plug in WM)', zh: '电源线与插座连接照 (Wire and plug in WM)' } },
+      { tag: 'WM_PIPING',    kind: 'image', feishuCol: 'Water system (WM)', label: { th: 'รูปการต่อท่อและก๊อก (Water system WM — ท่อน้ำเข้า/ก๊อก/ท่อน้ำทิ้ง)', en: 'Water Pipe & Faucet Connection Photo (Water system WM)', zh: '进排水管与水龙头连接照 (Water system WM)' } },
       { tag: 'WM_FULL_VIEW', kind: 'image', label: { th: 'รูปภาพเต็มของเครื่องซักผ้า (หลังติดตั้งเสร็จ)', en: 'Full View of Installed Washing Machine', zh: '洗衣机安装完成全景照' } },
       { tag: 'WM_OPERATION', kind: 'image', label: { th: 'รูปการทำงานของเครื่องซักผ้า (ทดสอบซัก/ปั่น)', en: 'Machine Operation / Test Run Photo', zh: '洗衣机运行试机照' } },
-      { tag: 'WM_PIPING',    kind: 'image', label: { th: 'รูปการต่อท่อและก๊อก (ท่อน้ำเข้า ก๊อกน้ำ และท่อน้ำทิ้ง)', en: 'Water Pipe & Faucet Connection Photo', zh: '进排水管与水龙头连接照' } },
       { tag: 'WM_BOLTS',     kind: 'image', label: { th: 'รูปการถอดน็อตล็อกถัง (ครบ 4 ตัวด้านหลัง)', en: '4 Rear Transit Bolts Removed Photo', zh: '拆除背部4颗运输螺栓照' } }
     ],
     fridge: [
@@ -253,6 +254,9 @@
     surveyCompleted: false,
     surveyLocked: false,
     selectedItems: [],
+    materialUsage: {},
+    extraMaterialSkus: [],
+    materialUsageConfirmed: false,
     checklist: {},
     riskWaiver: {},
     survey: {},
@@ -271,6 +275,11 @@
   const $ = id => document.getElementById(id);
   const L = obj => (obj && (obj[state.lang] || obj.th || obj.en)) || '';
   const T = (k, p) => PCT_I18N.t(k, p);
+
+  // Preload K SHOP QR image so buildCustomerStatementDataUrl() can draw it onto SERVICE_CHARGE_IMG canvas
+  const kshopQrCanvasImg = new Image();
+  kshopQrCanvasImg.crossOrigin = 'anonymous';
+  kshopQrCanvasImg.src = 'assets/qr-payment.jpg?v=4';
 
   function itemName(item) {
     if (state.lang === 'en') return item.nameEn || item.nameTh;
@@ -352,6 +361,9 @@
       customRiskNote: ($('rw-custom-note') ? $('rw-custom-note').value : ''),
       rwCustName: ($('rw-cust-name') ? $('rw-cust-name').value : ''),
       selectedItems: JSON.parse(JSON.stringify(state.selectedItems || [])),
+      materialUsage: Object.assign({}, state.materialUsage || {}),
+      extraMaterialSkus: (state.extraMaterialSkus || []).slice(),
+      materialUsageConfirmed: Boolean(state.materialUsageConfirmed),
       discountPct: Number(($('j-discount') && $('j-discount').value) || 0),
       discountNote: ($('j-discount-note') ? $('j-discount-note').value : ''),
       checklist: Object.assign({}, state.checklist),
@@ -607,13 +619,17 @@
     });
     $('j-plate').addEventListener('change', e => {
       $('job-plate-badge').textContent = e.target.value;
+      if ($('mat-plate-badge')) $('mat-plate-badge').textContent = e.target.value;
       loadVanStock(e.target.value);
       scheduleAutoSave();
     });
     $('j-category').addEventListener('change', () => {
+      state.materialUsageConfirmed = false;
+      if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = false;
       renderRiskWaiver();
       renderSurvey();
       renderChecklist();
+      renderMaterialConfirmation();
       renderPhotoSlots();
       scheduleAutoSave();
     });
@@ -688,8 +704,15 @@
       scheduleAutoSave();
     });
     $('btn-export-png').addEventListener('click', () => exportCustomerPng());
-    $('btn-copy-bank').addEventListener('click', copyBankNo);
-    $('btn-copy-bank-svc').addEventListener('click', copyBankNo);
+    if ($('btn-copy-bank')) $('btn-copy-bank').addEventListener('click', copyBankNo);
+    if ($('btn-copy-bank-svc')) $('btn-copy-bank-svc').addEventListener('click', copyBankNo);
+    if ($('mat-usage-confirmed')) {
+      $('mat-usage-confirmed').addEventListener('change', e => {
+        state.materialUsageConfirmed = Boolean(e.target.checked);
+        updateSubmitPlateText();
+        scheduleAutoSave();
+      });
+    }
     $('btn-submit-job').addEventListener('click', submitJob);
 
     // Van Stock & History Controls
@@ -731,6 +754,7 @@
     renderCustomerView();
     renderSurvey();
     renderChecklist();
+    renderMaterialConfirmation();
     renderPhotoSlots();
     renderKb();
     renderHistoryCurrentTab();
@@ -796,10 +820,11 @@
     $('job-plate-badge').textContent = $('j-plate').value;
 
     const comp = boot.company || window.PCT_CONFIG.defaultCompany;
+    const ks = PCT.getKShopDisplay(comp);
     $('svc-bank-info').innerHTML = `
-      <div style="font-size:15px;font-weight:800;color:var(--primary);">${PCT.esc(comp.bankName)}</div>
-      <div style="font-size:20px;font-weight:900;letter-spacing:1px;color:#0F172A;margin:4px 0;">${PCT.esc(comp.bankAccountNo)}</div>
-      <div style="font-size:13px;color:#334155;">${PCT.esc(comp.bankAccountName || comp.nameTh)}</div>`;
+      <div style="font-size:14px;font-weight:800;color:#065F46;">${PCT.esc(ks.channel)}</div>
+      <div style="font-size:14px;font-weight:700;color:#0F172A;margin:4px 0;">${PCT.esc(T('s4.kshop_merchant'))}</div>
+      <div style="font-size:12px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>`;
     $('svc-user-info').innerHTML = `
       <strong>${PCT.esc(sess.fullName)}</strong> (${PCT.esc(sess.userId)}) • <span class="badge badge-blue">${PCT.esc(PCT.normalizeRole(sess))}</span><br/>
       Vehicle: <strong>${PCT.esc(sess.defaultPlate || '-')}</strong>`;
@@ -839,6 +864,7 @@
     state.vanMap = {};
     state.vanStock.forEach(s => { state.vanMap[s.Stock_SKU] = s; });
     renderCatalog();
+    renderMaterialConfirmation();
   }
 
   function switchTab(tab) {
@@ -855,6 +881,20 @@
   function updateSubmitPlateText() {
     const el = $('submit-plate-desc');
     if (el) el.textContent = T('s7.confirm_2', { plate: ($('j-plate') && $('j-plate').value) || '-' });
+    const matEl = $('submit-mat-summary');
+    if (matEl) {
+      const used = buildConfirmedMaterialsPayload();
+      if (!state.materialUsageConfirmed) {
+        matEl.style.color = '#DC2626';
+        matEl.textContent = '⚠️ ยังไม่ได้ติ๊กยืนยันรายการใช้อุปกรณ์หลัก/สายไฟใน Step 6';
+      } else if (!used.length) {
+        matEl.style.color = '#065F46';
+        matEl.textContent = '📦 ยืนยันวัสดุใช้จริงแล้ว: ไม่มีการใช้อุปกรณ์สต็อกรถในเคสนี้ (0 รายการ)';
+      } else {
+        matEl.style.color = '#065F46';
+        matEl.textContent = `📦 ยืนยันตัดสต็อกรถจริง ${used.length} รายการ: ` + used.map(u => `${u.itemName} (${u.actualQty} ${u.unit})`).join(', ');
+      }
+    }
   }
 
   function goStep(step) {
@@ -884,7 +924,10 @@
       if (state.surveyMode === 'online') renderOnlineSurveyQr();
       else if (!state.surveyLocked && state.sigs.survey) setTimeout(() => state.sigs.survey.resize(true), 60);
     }
-    if (step === 6) renderChecklist();
+    if (step === 6) {
+      renderChecklist();
+      renderMaterialConfirmation();
+    }
     if (step === 7) {
       const tot = computeTotals();
       $('j-final-total-readonly').value = `฿${PCT.fmtMoney(tot.grandTotal)}`;
@@ -1213,10 +1256,11 @@
       }
     }
 
+    const ks = PCT.getKShopDisplay(comp);
     $('cust-bank-text').innerHTML = `
-      <div style="font-size:15px;font-weight:800;color:var(--primary);">${PCT.esc(comp.bankName)}</div>
-      <div style="font-size:20px;font-weight:900;letter-spacing:1px;color:#0F172A;margin:4px 0;">${PCT.esc(comp.bankAccountNo)}</div>
-      <div style="font-size:13px;color:#334155;">${PCT.esc(comp.bankAccountName || comp.nameTh)}</div>`;
+      <div style="font-size:14px;font-weight:800;color:#065F46;">${PCT.esc(ks.channel)}</div>
+      <div style="font-size:14px;font-weight:700;color:#0F172A;margin:4px 0;">${PCT.esc(T('s4.kshop_merchant'))}</div>
+      <div style="font-size:12px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>`;
   }
 
   /* ============================================================
@@ -1490,7 +1534,7 @@
   }
 
   /* ============================================================
-   * STEP 6: PRODUCT-SPECIFIC CHECKLIST
+   * STEP 6: PRODUCT-SPECIFIC CHECKLIST + ACTUAL MATERIAL CONFIRMATION
    * ============================================================ */
   function renderChecklist() {
     const items = getChecklistItems();
@@ -1499,6 +1543,261 @@
         <input type="checkbox" ${state.checklist[item.id] ? 'checked' : ''} onchange="MobileApp.toggleCheck('${item.id}', this.checked)" />
         <span>${PCT.esc(L(item))}</span>
       </label>`).join('');
+  }
+
+  function getBilledQtyBySku() {
+    const tot = computeTotals();
+    const map = {};
+    (tot.lines || []).forEach(l => {
+      if (l.stockSku && Number(l.qty) > 0) {
+        const sku = String(l.stockSku).trim().toUpperCase();
+        map[sku] = PCT.round2((map[sku] || 0) + Number(l.qty || 0));
+      }
+    });
+    return map;
+  }
+
+  function getConfirmableMaterialItems() {
+    const cat = ($('j-category') && $('j-category').value) || 'air';
+    const rules = PCT.CONFIRMABLE_STOCK_RULES || {};
+    const seedMap = PCT.getSeedConsumMap ? PCT.getSeedConsumMap() : {};
+    const billedBySku = getBilledQtyBySku();
+    const extraSet = new Set((state.extraMaterialSkus || []).map(s => String(s).toUpperCase()));
+    const skuOrder = [];
+    const seen = new Set();
+
+    const addSku = sku => {
+      const k = String(sku || '').trim().toUpperCase();
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      skuOrder.push(k);
+    };
+
+    // 1. Standard confirmable SKUs (>=200 THB & bulk rolls) matching current job category
+    Object.keys(rules).forEach(sku => {
+      const r = rules[sku];
+      if (cat === 'oow' || (r.categories && r.categories.includes(cat))) addSku(sku);
+    });
+    // 2. Any SKU billed in Step 3 or already given a quantity in state.materialUsage or manually added
+    Object.keys(billedBySku).forEach(addSku);
+    Object.keys(state.materialUsage || {}).forEach(sku => {
+      if (Number(state.materialUsage[sku] || 0) > 0) addSku(sku);
+    });
+    extraSet.forEach(addSku);
+    // 3. Dynamic Catalog >= 200 THB items with stockSku for this category
+    ((state.boot && state.boot.catalog) || []).forEach(c => {
+      if (c.stockSku && Number(c.price || 0) >= 200 && (cat === 'oow' || c.category === cat)) {
+        addSku(c.stockSku);
+      }
+    });
+
+    return skuOrder.map(sku => {
+      const r = rules[sku] || null;
+      const seed = seedMap[sku] || null;
+      const van = state.vanMap[sku] || null;
+      const catItem = ((state.boot && state.boot.catalog) || []).find(c => String(c.stockSku || '').toUpperCase() === sku);
+      const convFactor = Number((r && r.convFactor) || (seed && seed.convFactor) || 1);
+      const whUnit = (r && r.whUnit) || (seed && seed.whUnit) || (van && van.Unit) || 'ชิ้น';
+      const vanUnit = (van && van.Unit) || (r && r.vanUnit) || (seed && seed.vanUnit) || (catItem && catItem.unit) || 'ชิ้น';
+      const group = (r && r.group) || (convFactor > 1 || whUnit === 'ม้วน' || whUnit === 'เส้น' ? 'BULK_ROLL' : 'MAIN_200');
+      const freeStd = Number((r && r.freeQuota && r.freeQuota[cat]) || 0);
+      const billedQty = Number(billedBySku[sku] || 0);
+      // Ensure actualQty defaults to at least billedQty if technician hasn't edited this SKU yet
+      let actualQty = state.materialUsage && state.materialUsage[sku] != null
+        ? Number(state.materialUsage[sku])
+        : billedQty;
+      if (actualQty < billedQty) actualQty = billedQty;
+      const freeUsed = PCT.round2(Math.max(0, actualQty - billedQty));
+      const label = state.lang === 'en'
+        ? ((r && r.labelEn) || (catItem && catItem.nameEn) || (van && van.Item_Name) || (seed && seed.nameTh) || sku)
+        : (state.lang === 'zh'
+          ? ((r && r.labelZh) || (catItem && catItem.nameZh) || (seed && seed.nameZh) || (van && van.Item_Name) || sku)
+          : ((r && r.labelTh) || (van && van.Item_Name) || (seed && seed.nameTh) || (catItem && catItem.nameTh) || sku));
+      const step = (r && r.step) || (vanUnit === 'm' || vanUnit === 'kg' ? 0.5 : 1);
+      const onVan = van ? Number(van.Current_On_Van || 0) : null;
+      return {
+        sku, group, label, whUnit, convFactor, vanUnit, step,
+        freeStd, billedQty, actualQty: PCT.round2(actualQty), freeUsed, onVan
+      };
+    });
+  }
+
+  function buildConfirmedMaterialsPayload() {
+    return getConfirmableMaterialItems()
+      .filter(it => it.actualQty > 0 || it.billedQty > 0)
+      .map(it => ({
+        stockSku: it.sku,
+        itemName: it.label,
+        unit: it.vanUnit,
+        group: it.group,
+        freePkgQty: it.freeUsed,
+        billedQty: it.billedQty,
+        actualQty: it.actualQty
+      }));
+  }
+
+  function renderMaterialConfirmation() {
+    const listEl = $('mat-confirm-list');
+    if (!listEl) return;
+    const plate = ($('j-plate') && $('j-plate').value) || '-';
+    if ($('mat-plate-badge')) $('mat-plate-badge').textContent = plate;
+    if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = Boolean(state.materialUsageConfirmed);
+
+    const items = getConfirmableMaterialItems();
+    const mainItems = items.filter(x => x.group === 'MAIN_200');
+    const bulkItems = items.filter(x => x.group !== 'MAIN_200');
+
+    const renderGroup = (title, badgeColor, arr) => {
+      if (!arr.length) return '';
+      return `
+        <div style="margin-bottom:10px;">
+          <div style="font-size:12px;font-weight:800;color:${badgeColor};margin-bottom:6px;padding:5px 8px;background:#F8FAFC;border-radius:7px;border-left:3px solid ${badgeColor};">${PCT.esc(title)}</div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${arr.map(it => {
+              const vanBadge = it.onVan != null
+                ? `<span class="badge ${it.onVan <= 0 ? 'badge-red' : 'badge-gray'}" style="font-size:10.5px;">บนรถ: ${PCT.esc(PCT.formatRollBalance(it.onVan, it.convFactor, it.whUnit, it.vanUnit))}</span>`
+                : '';
+              const freeHint = it.freeStd > 0
+                ? `<span class="badge badge-blue" style="font-size:10.5px;">ในเซ็ตฟรี ≤ ${it.freeStd} ${PCT.esc(it.vanUnit)}</span>`
+                : '';
+              const billedBadge = it.billedQty > 0
+                ? `<span class="badge badge-amber" style="font-size:10.5px;">คิดเงิน Step 3: ${it.billedQty} ${PCT.esc(it.vanUnit)}</span>`
+                : '';
+              const comboPreset = (it.freeStd > 0 && it.billedQty > 0) ? PCT.round2(it.freeStd + it.billedQty) : it.freeStd;
+              return `
+                <div class="line-card" style="padding:9px 11px;border-color:${it.actualQty > 0 ? '#10B981' : '#E2E8F0'};background:${it.actualQty > 0 ? '#F0FDF4' : '#FFFFFF'};">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
+                    <div>
+                      <strong style="font-size:13px;color:#0F172A;">${PCT.esc(it.label)}</strong>
+                      <span style="font-size:11px;color:var(--muted);">(${PCT.esc(it.sku)})</span>
+                      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">${vanBadge}${freeHint}${billedBadge}</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                      <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;" onclick="MobileApp.bumpMaterialUsageQty('${PCT.esc(it.sku)}', -${it.step})">−</button>
+                      <input type="number" min="${it.billedQty}" step="${it.step}" value="${it.actualQty}"
+                        onchange="MobileApp.setMaterialUsageQty('${PCT.esc(it.sku)}', this.value)"
+                        style="width:70px;padding:5px 6px;border:1.5px solid #0F4C81;border-radius:8px;font-weight:800;font-size:14px;text-align:center;background:#fff;" />
+                      <span style="font-size:12px;font-weight:700;color:#334155;min-width:22px;">${PCT.esc(it.vanUnit)}</span>
+                      <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px;" onclick="MobileApp.bumpMaterialUsageQty('${PCT.esc(it.sku)}', ${it.step})">+</button>
+                    </div>
+                  </div>
+                  ${comboPreset > 0 ? `
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+                      <button type="button" class="survey-opt ${it.actualQty === comboPreset ? 'selected' : ''}" style="padding:2px 8px;font-size:11px;" onclick="MobileApp.setMaterialUsageQty('${PCT.esc(it.sku)}', ${comboPreset})">
+                        ⚡ ใช้เต็มระยะฟรี${it.billedQty > 0 ? '+ส่วนเกิน' : ''} (${comboPreset} ${PCT.esc(it.vanUnit)})
+                      </button>
+                      ${it.billedQty === 0 ? `<button type="button" class="survey-opt ${it.actualQty === 0 ? 'selected' : ''}" style="padding:2px 8px;font-size:11px;" onclick="MobileApp.setMaterialUsageQty('${PCT.esc(it.sku)}', 0)">ไม่ได้ใช้ (0)</button>` : ''}
+                    </div>` : ''}
+                  ${it.actualQty > 0 ? `
+                    <div style="margin-top:6px;padding-top:5px;border-top:1px dashed #86EFAC;font-size:11.5px;color:#065F46;font-weight:700;">
+                      ✂️ ตัดสต็อกรถรวม: ${it.actualQty} ${PCT.esc(it.vanUnit)} &nbsp;(ในเซ็ตฟรี: ${it.freeUsed} ${PCT.esc(it.vanUnit)} + คิดเงินเพิ่ม: ${it.billedQty} ${PCT.esc(it.vanUnit)})
+                    </div>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    };
+
+    listEl.innerHTML =
+      renderGroup('1. อุปกรณ์หลักงานติดตั้ง (มูลค่า ≥ 200 บาท)', '#0F4C81', mainItems) +
+      renderGroup('2. สายไฟ / ท่อทองแดง / วัสดุเบิกจำนวนมาก (กรอกหน่วยที่ใช้จริง)', '#059669', bulkItems) ||
+      '<div style="padding:10px;text-align:center;color:var(--muted);font-size:12.5px;">ไม่มีรายการบังคับในหมวดนี้ — กด "+ เพิ่มวัสดุอื่นบนรถ" หากมีการใช้อะไหล่</div>';
+
+    const used = items.filter(x => x.actualQty > 0);
+    const sumEl = $('mat-confirm-summary');
+    if (sumEl) {
+      if (!used.length) {
+        sumEl.innerHTML = '📊 <strong>สรุปยอดตัดสต็อกรถคันนี้:</strong> 0 รายการ (ไม่ใช้วัสดุจากสต็อกรถ)';
+      } else {
+        sumEl.innerHTML = `📊 <strong>สรุปยอดตัดสต็อกรถ ${PCT.esc(plate)} (${used.length} รายการ):</strong><br/>` +
+          used.map(u => `• <strong>${PCT.esc(u.label)}</strong>: ใช้จริงรวม <strong>${u.actualQty} ${PCT.esc(u.vanUnit)}</strong> (ฟรีในเซ็ต ${u.freeUsed} + คิดเงิน ${u.billedQty})`).join('<br/>');
+      }
+    }
+    updateSubmitPlateText();
+  }
+
+  function setMaterialUsageQty(sku, val) {
+    const k = String(sku || '').trim().toUpperCase();
+    const billed = Number(getBilledQtyBySku()[k] || 0);
+    const num = Math.max(billed, PCT.round2(Math.max(0, Number(val || 0))));
+    if (!state.materialUsage) state.materialUsage = {};
+    state.materialUsage[k] = num;
+    renderMaterialConfirmation();
+    scheduleAutoSave();
+  }
+
+  function bumpMaterialUsageQty(sku, delta) {
+    const items = getConfirmableMaterialItems();
+    const found = items.find(x => x.sku === String(sku || '').toUpperCase());
+    const cur = found ? found.actualQty : 0;
+    setMaterialUsageQty(sku, PCT.round2(cur + Number(delta || 0)));
+  }
+
+  function prefillStandardMaterialUsage() {
+    const items = getConfirmableMaterialItems();
+    if (!state.materialUsage) state.materialUsage = {};
+    items.forEach(it => {
+      if (it.freeStd > 0 || it.billedQty > 0) {
+        state.materialUsage[it.sku] = PCT.round2(it.freeStd + it.billedQty);
+      }
+    });
+    renderMaterialConfirmation();
+    scheduleAutoSave();
+    PCT.toast('ดึงค่าเริ่มต้นในเซ็ตฟรี + ส่วนเกินที่คิดเงินแล้ว (ปรับแก้ตัวเลขตามใช้จริงได้เลย)', 'info');
+  }
+
+  function resetMaterialUsageZero() {
+    const billed = getBilledQtyBySku();
+    state.materialUsage = {};
+    Object.keys(billed).forEach(k => { state.materialUsage[k] = billed[k]; });
+    state.materialUsageConfirmed = false;
+    if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = false;
+    renderMaterialConfirmation();
+    scheduleAutoSave();
+  }
+
+  function openAddExtraStockSkuModal() {
+    const existing = new Set(getConfirmableMaterialItems().map(x => x.sku));
+    const seedList = (window.PCT_CATALOG_SEED && window.PCT_CATALOG_SEED.consumItems) || [];
+    const pool = state.vanStock && state.vanStock.length
+      ? state.vanStock.map(s => ({ sku: s.Stock_SKU, name: s.Item_Name, bal: `${s.Current_On_Van} ${s.Unit}` }))
+      : seedList.map(c => ({ sku: c.sku, name: c.nameTh, bal: c.vanUnit }));
+    const avail = pool.filter(p => p.sku && !existing.has(String(p.sku).toUpperCase()));
+    $('modal-content').innerHTML = `
+      <h3 style="margin:0 0 8px;">➕ เลือกเพิ่มวัสดุอื่นจากสต็อกรถ</h3>
+      <div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+        ${avail.map(p => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid #E2E8F0;border-radius:8px;">
+            <div style="font-size:12.5px;"><strong>${PCT.esc(p.name)}</strong> <span style="color:var(--muted);">(${PCT.esc(p.sku)} • ${PCT.esc(p.bal)})</span></div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.addExtraStockSku('${PCT.esc(p.sku)}')">เลือก</button>
+          </div>`).join('') || '<p style="text-align:center;color:var(--muted);font-size:12.5px;">แสดงครบทุกรายการบนรถแล้ว</p>'}
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:10px;">
+        <button type="button" class="btn btn-ghost" onclick="MobileApp.closeModal()">${T('common.close')}</button>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  function addExtraStockSku(sku) {
+    const k = String(sku || '').trim().toUpperCase();
+    if (!k) return;
+    if (!state.extraMaterialSkus) state.extraMaterialSkus = [];
+    if (!state.extraMaterialSkus.includes(k)) state.extraMaterialSkus.push(k);
+    if (!state.materialUsage) state.materialUsage = {};
+    if (!state.materialUsage[k]) state.materialUsage[k] = 1;
+    closeModal();
+    renderMaterialConfirmation();
+    scheduleAutoSave();
+  }
+
+  function proceedFromStep6() {
+    if (!state.materialUsageConfirmed) {
+      PCT.toast(T('s6.mat_must_confirm'), 'warning');
+      const wrap = $('mat-confirm-check-wrap');
+      if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    goStep(7);
   }
 
   /* ============================================================
@@ -1814,7 +2113,7 @@
     const noteLines = cleanNote ? wrapCanvasText(tmpCtx, cleanNote, W - 110).slice(0, 6) : [];
     const noteBoxH = noteLines.length ? (44 + noteLines.length * 24) : 0;
 
-    const H = 680 + Math.max(1, t.lines.length) * rowH + (noteBoxH ? noteBoxH + 18 : 0);
+    const H = 810 + Math.max(1, t.lines.length) * rowH + (noteBoxH ? noteBoxH + 18 : 0);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
@@ -1889,11 +2188,32 @@
       y += 20;
     }
 
-    ctx.fillStyle = '#334155'; ctx.font = 'bold 16px sans-serif';
-    ctx.fillText(`${comp.bankName} — ${comp.bankAccountNo} (${comp.bankAccountName || comp.nameTh})`, 36, y);
+    const ks = PCT.getKShopDisplay(comp);
+    ctx.fillStyle = '#F0FDF4';
+    ctx.fillRect(32, y - 8, W - 64, 210);
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(32, y - 8, W - 64, 210);
+
+    const qrDomImg = $('img-qr-payment-step4');
+    const qrSrc = (kshopQrCanvasImg && kshopQrCanvasImg.complete && kshopQrCanvasImg.naturalWidth > 0)
+      ? kshopQrCanvasImg
+      : ((qrDomImg && qrDomImg.complete && qrDomImg.naturalWidth > 0) ? qrDomImg : null);
+    if (qrSrc) {
+      try { ctx.drawImage(qrSrc, W - 216, y + 4, 168, 186); } catch (_) {}
+    }
+
+    ctx.fillStyle = '#065F46'; ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(ks.channel, 48, y + 24);
+    ctx.fillStyle = '#0F172A'; ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(T('s4.kshop_merchant'), 48, y + 50);
+    ctx.fillStyle = '#475569'; ctx.font = '14px sans-serif';
+    ctx.fillText(T('s4.kshop_ref'), 48, y + 74);
 
     if (!override && state.sigs.cust && !state.sigs.cust.isEmpty()) {
-      ctx.drawImage($('sig-cust'), 36, y + 20, 300, 100);
+      ctx.fillStyle = '#334155'; ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('Customer Signature:', 48, y + 100);
+      ctx.drawImage($('sig-cust'), 48, y + 106, 280, 88);
     }
     return c.toDataURL('image/png');
   }
@@ -1943,6 +2263,14 @@
     const plate = $('j-plate').value;
     const custName = $('j-cust-name').value.trim();
     if (!custName) { goStep(1); return PCT.toast('Please enter customer name', 'error'); }
+    if (!state.materialUsageConfirmed) {
+      goStep(6);
+      setTimeout(() => {
+        const wrap = $('mat-confirm-check-wrap');
+        if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+      return PCT.toast(T('s6.mat_must_confirm'), 'warning');
+    }
 
     if (!state.photos.SERVICE_CHARGE_IMG) state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
     if ($('rw-enabled').checked && !state.photos.RISK_WAIVER_IMG) state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
@@ -1988,6 +2316,8 @@
       customerBranch: $('j-need-tax').checked ? $('j-cust-branch').value.trim() : '',
       customerAddress: $('j-need-tax').checked ? $('j-cust-addr').value.trim() : '',
       items: state.selectedItems,
+      materialUsageConfirmed: true,
+      actualMaterials: buildConfirmedMaterialsPayload(),
       extraDiscount: tot.discount,
       discountNote: discNote,
       paymentMethod: $('j-pay-method').value,
@@ -2062,6 +2392,10 @@
     state.draftId = 'DRAFT-' + Date.now();
     state.preSavedJobId = '';
     state.selectedItems = [];
+    state.materialUsage = {};
+    state.extraMaterialSkus = [];
+    state.materialUsageConfirmed = false;
+    if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = false;
     state.checklist = {};
     state.riskWaiver = {};
     state.survey = {};
@@ -2111,6 +2445,10 @@
     $('rw-cust-name').value = d.rwCustName || d.customerName || '';
     state.riskWaiver = Object.assign({}, d.riskWaiver || {});
     state.selectedItems = JSON.parse(JSON.stringify(d.selectedItems || []));
+    state.materialUsage = Object.assign({}, d.materialUsage || {});
+    state.extraMaterialSkus = Array.isArray(d.extraMaterialSkus) ? d.extraMaterialSkus.slice() : [];
+    state.materialUsageConfirmed = Boolean(d.materialUsageConfirmed);
+    if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = state.materialUsageConfirmed;
     $('j-discount').value = Number(d.discountPct || 0);
     $('j-discount-note').value = d.discountNote || '';
     state.checklist = Object.assign({}, d.checklist || {});
@@ -2145,16 +2483,22 @@
 
   function renderVanStockList() {
     const q = ($('van-search').value || '').trim().toLowerCase();
+    const seedMap = PCT.getSeedConsumMap ? PCT.getSeedConsumMap() : {};
+    const rules = PCT.CONFIRMABLE_STOCK_RULES || {};
     const list = state.vanStock.filter(s => !q || `${s.Stock_SKU} ${s.Item_Name}`.toLowerCase().includes(q));
     $('van-stock-list').innerHTML = list.map(s => {
       const cur = Number(s.Current_On_Van || 0);
       const cap = Math.max(1, Number(s.Max_Cap || 1));
       const pct = Math.min(100, Math.round((cur / cap) * 100));
       const cls = cur <= 0 ? 'zero' : (pct < 30 ? 'low' : '');
+      const skuKey = String(s.Stock_SKU || '').toUpperCase();
+      const conv = Number((rules[skuKey] && rules[skuKey].convFactor) || (seedMap[skuKey] && seedMap[skuKey].convFactor) || 1);
+      const whUnit = (rules[skuKey] && rules[skuKey].whUnit) || (seedMap[skuKey] && seedMap[skuKey].whUnit) || s.Unit;
+      const rollTxt = conv > 1 ? `<div style="font-size:11.5px;color:#059669;font-weight:700;margin-top:2px;">📦 ${PCT.esc(PCT.formatRollBalance(cur, conv, whUnit, s.Unit))}</div>` : '';
       return `
         <div class="line-card">
           <div class="line-head">
-            <div><strong>${PCT.esc(s.Item_Name)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(s.Stock_SKU)})</span></div>
+            <div><strong>${PCT.esc(s.Item_Name)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(s.Stock_SKU)})</span>${rollTxt}</div>
             <strong>${cur} / ${cap} ${PCT.esc(s.Unit)}</strong>
           </div>
           <div class="stock-bar-bg"><div class="stock-bar-fill ${cls}" style="width:${pct}%"></div></div>
@@ -2622,9 +2966,11 @@
           <div style="margin-top:8px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:8px 10px;font-size:12px;color:#78350F;">
             <strong>${T('s4.note_label')}:</strong> ${PCT.esc(String(dataObj.discountNote).replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim())}
           </div>` : ''}
-        <div style="text-align:center;margin-top:10px;">
-          <img src="assets/qr-payment.jpg?v=3" style="max-width:190px;border-radius:10px;border:1px solid #E2E8F0;" alt="QR" />
-          <div style="font-size:12px;font-weight:700;color:var(--primary);margin-top:4px;">${PCT.esc(comp.bankName)} • ${PCT.esc(comp.bankAccountNo)}</div>
+        <div style="text-align:center;margin-top:10px;background:#F0FDF4;border:1px solid #10B981;border-radius:10px;padding:10px;">
+          <img src="assets/qr-payment.jpg?v=4" style="max-width:200px;border-radius:10px;border:1.5px solid #10B981;" alt="K SHOP QR" />
+          <div style="font-size:12px;font-weight:800;color:#065F46;margin-top:4px;">${PCT.esc(PCT.getKShopDisplay(comp).channel)}</div>
+          <div style="font-size:11.5px;color:#0F172A;font-weight:700;">${PCT.esc(T('s4.kshop_merchant'))}</div>
+          <div style="font-size:11px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>
         </div>
         <div class="btn-row" style="justify-content:space-between;margin-top:12px;">
           <button class="btn btn-outline btn-sm" onclick="MobileApp.exportCustomerPng(window.__pctLastPreviewObj)">${T('s4.export_png')}</button>
@@ -2988,11 +3334,13 @@
     const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
     let html = '';
     if (kind === 'payment' || kind === 'payment_svc') {
+      const ks = PCT.getKShopDisplay(comp);
       html = `
-        <h3 style="margin:0 0 6px;color:var(--primary);">${T('s4.qr_title')}</h3>
-        <img src="assets/qr-payment.jpg?v=3" class="qr-lightbox-img" alt="QR" />
-        <div style="font-weight:800;color:var(--primary);">${PCT.esc(comp.bankName)}</div>
-        <div style="font-size:20px;font-weight:900;">${PCT.esc(comp.bankAccountNo)}</div>
+        <h3 style="margin:0 0 6px;color:#065F46;">${T('s4.qr_title')}</h3>
+        <img src="assets/qr-payment.jpg?v=4" class="qr-lightbox-img" alt="K SHOP QR" />
+        <div style="font-weight:800;color:#065F46;margin-top:4px;">${PCT.esc(ks.channel)}</div>
+        <div style="font-size:14px;font-weight:700;color:#0F172A;">${PCT.esc(T('s4.kshop_merchant'))}</div>
+        <div style="font-size:12px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>
         <button class="btn btn-primary btn-block" style="margin-top:12px;" onclick="MobileApp.closeQrZoom()">${T('common.close')}</button>`;
     } else if (kind === 'line') {
       html = `
@@ -3014,16 +3362,17 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
+    goStep, proceedFromStep6, startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
+    setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {
       if (state.selectedItems[idx]) state.selectedItems[idx].qty = Math.max(0.1, Number(val || 1));
-      renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
+      renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave();
     },
     setItemDiscount(idx, pct) {
       if (state.selectedItems[idx]) state.selectedItems[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0)));
       renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
     },
-    removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); renderTechTotals(); scheduleAutoSave(); },
+    removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave(); },
     toggleRisk(id, checked) { state.riskWaiver[id] = checked; scheduleAutoSave(); },
     toggleCheck(id, checked) { state.checklist[id] = checked; scheduleAutoSave(); },
     pickSurvey(qid, val) { state.survey[qid] = val; renderSurvey(); scheduleAutoSave(); },

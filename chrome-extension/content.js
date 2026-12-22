@@ -1,69 +1,35 @@
 /**
- * PCT -> Feishu Auto-Uploader (Content Script with Shadow DOM Floating Panel)
- * - Fetches live jobs directly from PCT Technician (Google Apps Script)
- * - Auto-finds Order Number (ASTH...) inside Feishu Sheet
- * - Arms Feishu's file upload button so clicking Insert Image / Attachment uploads
- *   the exact PCT photo(s) automatically without opening Windows File Explorer
- * - Automatically outputs "No" for unattached columns
- * - 1-Click Save All Case Photos locally as a neat ZIP archive
+ * PCT -> Feishu Row Auto-Uploader v2.0 (Shadow DOM Floating Panel for sheet=WHY0De)
+ * - Exact 18-Column Xiaomi Feishu Schema (Wire and plug in WM .. Tax No. 税号) + Dynamic Header Calibration
+ * - 1-Click In-Cell Image Copy (`image/png` ClipboardItem -> Ctrl+V embeds image directly inside Feishu cell!)
+ * - File-Picker Interceptor for .mp4 Cleaning Video / Multi-File Attachments (cross-iframe fixed!)
  */
 (function () {
   'use strict';
-  if (window.__PCT_FEISHU_EXT_LOADED__) return;
+  if (window !== window.top || window.__PCT_FEISHU_EXT_LOADED__) return;
   window.__PCT_FEISHU_EXT_LOADED__ = true;
 
-  /* ============================================================
-   * MINI PURE-JS ZIP BUILDER (for 1-Click Local Archive Save)
-   * ============================================================ */
-  const CRC_TABLE = (() => {
-    const t = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      t[i] = c >>> 0;
-    }
-    return t;
-  })();
-  function crc32(b) {
-    let c = 0xFFFFFFFF;
-    for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
-    return (c ^ 0xFFFFFFFF) >>> 0;
-  }
-  const u16 = v => [v & 255, (v >>> 8) & 255];
-  const u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
-  function buildZipBlob(entries) {
-    const te = new TextEncoder();
-    const d = new Date();
-    const dosDate = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
-    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
-    const local = [], central = [];
-    let offset = 0;
-    for (const ent of entries) {
-      const nb = te.encode(ent.name);
-      const db = ent.data;
-      const crc = crc32(db), sz = db.length;
-      const lh = new Uint8Array([0x50,0x4B,0x03,0x04,20,0,0,8,0,0,...u16(dosTime),...u16(dosDate),...u32(crc),...u32(sz),...u32(sz),...u16(nb.length),0,0]);
-      const ch = new Uint8Array([0x50,0x4B,0x01,0x02,20,0,20,0,0,8,0,0,...u16(dosTime),...u16(dosDate),...u32(crc),...u32(sz),...u32(sz),...u16(nb.length),0,0,0,0,0,0,0,0,0,0,0,0,...u32(offset)]);
-      local.push(lh, nb, db);
-      central.push(ch, nb);
-      offset += lh.length + nb.length + sz;
-    }
-    let cdSz = 0; central.forEach(p => cdSz += p.length);
-    const eocd = new Uint8Array([0x50,0x4B,0x05,0x06,0,0,0,0,...u16(entries.length),...u16(entries.length),...u32(cdSz),...u32(offset),0,0]);
-    const out = new Uint8Array(offset + cdSz + eocd.length);
-    let pos = 0;
-    local.forEach(p => { out.set(p, pos); pos += p.length; });
-    central.forEach(p => { out.set(p, pos); pos += p.length; });
-    out.set(eocd, pos);
-    return new Blob([out], { type: 'application/zip' });
-  }
-
-  function b64ToBytes(b64) {
-    const bin = atob(b64);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    return arr;
-  }
+  const STORAGE_HDR_KEY = 'pct.ext.feishuHeaders.v2';
+  const DEFAULT_18_HEADERS = [
+    'Wire and plug in (WM)',
+    'Water system (WM)',
+    'Service charge (Have / No have)',
+    'Total Price 总价',
+    'Time Consuming/hours 耗时/小时',
+    'Reason for Overtime 超时原因',
+    'Old Unit from Cx',
+    'QA Result',
+    'QA Not Pass Reason',
+    'Connected to Mi Home App？ 是否连接米家',
+    'Satisfaction Form 服务满意表',
+    'Service Order Signature',
+    'Problem description 问题描述',
+    'Phone number on the User Manual 用户号码注册',
+    'Video of cleaning the room 清洁视频',
+    'Service Charge Form 服务收费表',
+    'Invoice No 发票单号',
+    'Tax No. 税号'
+  ];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -73,74 +39,121 @@
     return new Promise(resolve => chrome.runtime.sendMessage(msg, resp => resolve(resp || { ok: false, error: 'No response' })));
   }
 
-  /* ============================================================
-   * STATE & 9-COLUMN MAPPER (Exact match to Feishu sheet)
-   * ============================================================ */
-  const state = {
-    open: true,
-    session: null,
-    jobs: [],
-    selectedJob: null,
-    cols: [],          // 9 mapped columns with cached media
-    armedColIdx: -1,   // currently armed column index for auto-injection
-    autoAdvance: true,
-    busy: false,
-    statusMsg: 'พร้อมใช้งาน'
-  };
+  function parseHeaderTsv(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return [];
+    const cells = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inQ) {
+        if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
+        else cur += (ch === '\r' || ch === '\n') ? ' ' : ch;
+      } else {
+        if (ch === '"' && !cur.trim()) inQ = true;
+        else if (ch === '\t') { cells.push(cur.replace(/\s+/g, ' ').trim()); cur = ''; }
+        else if (ch === '\r' || ch === '\n') break;
+        else cur += ch;
+      }
+    }
+    if (cur.trim() || cells.length) cells.push(cur.replace(/\s+/g, ' ').trim());
+    return cells.filter(Boolean);
+  }
 
-  function mapJobTo9Cols(j) {
+  function getHeaders() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORAGE_HDR_KEY) || 'null');
+      if (Array.isArray(s) && s.length >= 3) return s;
+    } catch (_) {}
+    return DEFAULT_18_HEADERS.slice();
+  }
+
+  function resolveCol(headerRaw, idx, j, f, byTag, probDesc) {
+    const h = String(headerRaw || '').replace(/\s+/g, ' ').trim();
+    const hl = h.toLowerCase();
+    const cat = String((j && j.Category) || 'air').toLowerCase();
+    const grand = Number((j && j.Grand_Total) || 0);
+    const linkedDoc = String((j && j.Linked_Doc_No) || '').trim();
+    const custTax = String((j && j.Customer_Tax_ID) || '').replace(/^'+/, '').trim();
+
+    const fileC = (key, it, prefix) => ({ idx, code: `#${idx + 1}`, key, col: h, type: 'file', items: it ? [it] : [], prefix, done: false, cache: null });
+    const textC = (key, txt) => ({ idx, code: `#${idx + 1}`, key, col: h, type: 'text', text: String(txt == null || txt === '' ? 'No' : txt), items: [], done: false, cache: null });
+    const skipC = (key) => ({ idx, code: `#${idx + 1}`, key, col: h, type: 'skip', text: '(กด Tab ข้าม)', items: [], done: true, cache: null });
+
+    if (/service\s*charge\s*form|服务收费表/.test(hl)) return fileC('serviceChg', byTag.SERVICE_CHARGE_IMG, 'ServiceCharge');
+    if (/service\s*charge|\bhave\s*\/\s*no\s*have\b/.test(hl)) return textC('hasServiceChg', grand > 0 ? 'Have' : 'No have');
+    if (/total\s*price|总价/.test(hl)) return textC('totalPrice', grand > 0 ? String(grand) : '0');
+    if (/time\s*consuming|耗时|overtime|超时|old\s*unit|qa\s*result|qa\s*not\s*pass/.test(hl)) return skipC('skipQa_' + idx);
+    if (/mi\s*home|是否连接米家/.test(hl)) return fileC('miHome', byTag.MI_HOME_APP, 'MiHome');
+    if (/satisfaction|服务满意表/.test(hl)) return fileC('satisfaction', byTag.SURVEY_PHOTO || (f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL } : null), 'Satisfaction');
+    if (/service\s*order\s*signature/.test(hl)) return fileC('riskSig', byTag.RISK_WAIVER_IMG, 'RiskWaiver');
+    if (/problem\s*description|问题描述/.test(hl)) return textC('probDesc', probDesc || 'No');
+    if (/user\s*manual|phone\s*number\s*on|用户号码注册/.test(hl)) return fileC('lineOa', byTag.LINE_OA_PHOTO, 'LineOA');
+    if (/cleaning\s*the\s*room|video\s*of\s*cleaning|清洁视频/.test(hl)) return fileC('cleaning', byTag.CLEANING_VIDEO, 'Cleaning');
+    if (/invoice\s*no|发票单号/.test(hl)) {
+      const slip = byTag.SLIP || (j.Slip_Drive_URL ? { tag: 'SLIP', url: j.Slip_Drive_URL } : null);
+      return (slip && slip.url) ? fileC('invoiceSlip', slip, 'InvoiceSlip') : textC('invoiceNo', linkedDoc || 'No');
+    }
+    if (/tax\s*no|税号/.test(hl)) return textC('taxNo', linkedDoc || custTax || 'No');
+    if (/wire\s*and\s*plug/.test(hl)) return fileC('wmWire', cat === 'washer' ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION) : null, 'WM_WirePlug');
+    if (/water\s*system/.test(hl)) return fileC('wmWater', cat === 'washer' ? byTag.WM_PIPING : null, 'WM_Water');
+    if (/indoor|\bidu\b|室内机/.test(hl)) return fileC('acIdu', cat === 'air' ? byTag.IDU_16C : null, 'AC_IDU');
+    if (/outdoor|\bodu\b|室外机/.test(hl)) return fileC('acOdu', cat === 'air' ? byTag.ODU_WIDE : null, 'AC_ODU');
+    if (/vacuum|抽真空/.test(hl) && !/robot|扫地/.test(hl)) return fileC('acVac', cat === 'air' ? byTag.VACUUM_APP : null, 'AC_Vacuum');
+    if (/\bsn\b|serial|序列号/.test(hl)) return fileC('sn', byTag.REMOTE_SN || byTag.PRODUCT_SN, 'Product_SN');
+    if (/fridge|refrigerator|冰箱/.test(hl)) return fileC('fridge', cat === 'fridge' ? (hl.includes('level') ? byTag.FR_LEVEL : byTag.FR_FULL_VIEW) : null, 'Fridge');
+    if (/\btv\b|电视|vesa/.test(hl)) return fileC('tv', cat === 'tv' ? (hl.includes('mount') || hl.includes('vesa') ? byTag.TV_MOUNT : byTag.TV_SCREEN_TEST) : null, 'TV');
+    return skipC('skip_' + idx);
+  }
+
+  function mapJobToFeishuCols(j) {
     const f = j.forms || {};
     let photos = [];
     try { photos = JSON.parse(f.Photos_JSON || '[]'); } catch (_) {}
     const byTag = {};
     photos.forEach(p => { if (p && p.tag && p.url) byTag[p.tag] = p; });
-    const mainTags = new Set(['MI_HOME_APP','SURVEY_PHOTO','RISK_WAIVER_IMG','LINE_OA_PHOTO','CLEANING_VIDEO','SERVICE_CHARGE_IMG','SLIP']);
-    const otherPhotos = photos.filter(p => p && p.url && !mainTags.has(p.tag));
     const probDesc = String(f.Custom_Risk_Note || (j.formSummary && j.formSummary.problemDescription) || '').trim() || 'No';
-
-    return [
-      { idx: 0, code: '7.1', key: 'miHome',       col: 'Connected to Mi Home App？',      type: 'file',  items: byTag.MI_HOME_APP ? [byTag.MI_HOME_APP] : [], prefix: '1_MiHome', done: false, cache: null },
-      { idx: 1, code: '7.2', key: 'satisfaction', col: 'SatisfactionForm',                type: 'file',  items: (byTag.SURVEY_PHOTO ? [byTag.SURVEY_PHOTO] : (f.Survey_Photo_URL ? [{ tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL }] : [])), prefix: '2_SatisfactionForm', done: false, cache: null },
-      { idx: 2, code: '7.3', key: 'riskSig',      col: 'Service Order Signature',         type: 'file',  items: byTag.RISK_WAIVER_IMG ? [byTag.RISK_WAIVER_IMG] : [], prefix: '3_RiskWaiver', done: false, cache: null },
-      { idx: 3, code: '7.4', key: 'probDesc',     col: 'Problem description',             type: 'text',  text: probDesc, items: [], prefix: '4_ProblemDesc', done: false, cache: null },
-      { idx: 4, code: '7.5', key: 'lineOa',       col: 'Phone number on the User Manual', type: 'file',  items: byTag.LINE_OA_PHOTO ? [byTag.LINE_OA_PHOTO] : [], prefix: '5_LineOA', done: false, cache: null },
-      { idx: 5, code: '7.6', key: 'cleaning',     col: 'Video of cleaning the room',      type: 'file',  items: byTag.CLEANING_VIDEO ? [byTag.CLEANING_VIDEO] : [], prefix: '6_Cleaning', done: false, cache: null },
-      { idx: 6, code: '7.7', key: 'serviceChg',   col: 'Service Charge Form',             type: 'file',  items: byTag.SERVICE_CHARGE_IMG ? [byTag.SERVICE_CHARGE_IMG] : [], prefix: '7_ServiceCharge', done: false, cache: null },
-      { idx: 7, code: '7.8', key: 'invoiceSlip',  col: 'Invoice No',                      type: 'file',  items: (byTag.SLIP ? [byTag.SLIP] : (j.Slip_Drive_URL ? [{ tag: 'SLIP', url: j.Slip_Drive_URL }] : [])), prefix: '8_InvoiceSlip', done: false, cache: null },
-      { idx: 8, code: '7.9', key: 'others',       col: 'รูปอื่นๆ',                         type: 'multi', items: otherPhotos, prefix: '9_Other', done: false, cache: null }
-    ];
+    return getHeaders().map((hdr, idx) => resolveCol(hdr, idx, j, f, byTag, probDesc));
   }
 
-  /* ============================================================
-   * CREATE SHADOW DOM FLOATING PANEL
-   * ============================================================ */
+  const state = {
+    open: true,
+    calibrating: false,
+    session: null,
+    jobs: [],
+    selectedJob: null,
+    cols: [],
+    armedColIdx: -1,
+    busy: false,
+    statusMsg: 'พร้อมใช้งาน'
+  };
+
   const host = document.createElement('div');
   host.id = 'pct-feishu-ext-host';
-  host.style.cssText = 'position:fixed;top:64px;right:14px;z-index:2147483647;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;';
+  host.style.cssText = 'position:fixed;top:60px;right:12px;z-index:2147483647;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;';
   document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: 'open' });
 
   shadow.innerHTML = `
     <style>
       * { box-sizing: border-box; }
-      .fab { background:#0F4C81; color:#fff; border:none; border-radius:999px; padding:10px 16px; font-weight:800; font-size:13px; cursor:pointer; box-shadow:0 6px 20px rgba(15,76,129,.4); display:flex; align-items:center; gap:6px; }
-      .panel { width:360px; max-height:calc(100vh - 90px); background:#fff; border:2px solid #0F4C81; border-radius:14px; box-shadow:0 14px 40px rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; color:#0F172A; font-size:12.5px; }
-      .head { background:linear-gradient(135deg,#0D2B4E,#0F4C81); color:#fff; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+      .fab { background:#065F46; color:#fff; border:none; border-radius:999px; padding:10px 16px; font-weight:800; font-size:13px; cursor:pointer; box-shadow:0 6px 20px rgba(6,95,70,.4); display:flex; align-items:center; gap:6px; }
+      .panel { width:375px; max-height:calc(100vh - 82px); background:#fff; border:2px solid #065F46; border-radius:14px; box-shadow:0 14px 40px rgba(15,23,42,.28); display:flex; flex-direction:column; overflow:hidden; color:#0F172A; font-size:12.5px; }
+      .head { background:linear-gradient(135deg,#064E3B,#059669); color:#fff; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
       .head-title { font-weight:800; font-size:13.5px; }
       .body { padding:10px 12px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; }
-      .btn { border:none; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+      .btn { border:none; border-radius:8px; padding:6px 10px; font-size:11.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px; }
       .btn:disabled { opacity:.5; cursor:not-allowed; }
       .btn-pri { background:#0F4C81; color:#fff; }
       .btn-suc { background:#059669; color:#fff; }
-      .btn-warn { background:#D97706; color:#fff; }
       .btn-out { background:#fff; color:#0F4C81; border:1px solid #93C5FD; }
       .btn-ghost { background:#F1F5F9; color:#334155; }
-      .btn-sm { padding:4px 8px; font-size:11px; }
-      .inp { width:100%; padding:7px 9px; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; }
-      .status-bar { background:#EFF6FF; color:#0369A1; font-size:11.5px; font-weight:700; padding:6px 10px; border-top:1px solid #BAE6FD; }
-      .col-card { border:1.5px solid #E2E8F0; border-radius:9px; padding:7px 9px; background:#F8FAFC; transition:all .15s; }
+      .btn-sm { padding:4px 7px; font-size:11px; }
+      .inp { width:100%; padding:7px 9px; border:1px solid #CBD5E1; border-radius:8px; font-size:12px; }
+      .status-bar { background:#ECFDF5; color:#065F46; font-size:11.5px; font-weight:700; padding:6px 10px; border-top:1px solid #A7F3D0; }
+      .col-card { border:1.5px solid #E2E8F0; border-radius:9px; padding:7px 9px; background:#F8FAFC; }
       .col-card.armed { border-color:#059669; background:#ECFDF5; box-shadow:0 0 0 2px rgba(5,150,105,.25); }
-      .col-card.done { border-color:#93C5FD; background:#EFF6FF; opacity:.85; }
+      .col-card.done { border-color:#93C5FD; background:#EFF6FF; opacity:.82; }
       .col-top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
       .col-name { font-weight:800; font-size:11.5px; color:#0F4C81; }
       .badge { display:inline-block; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700; }
@@ -148,18 +161,19 @@
       .b-gray { background:#E2E8F0; color:#475569; }
       .b-amber { background:#FEF3C7; color:#92400E; }
       .hidden { display:none !important; }
-      .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+      .row { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
     </style>
-    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu</button>
+    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2</button>
     <div id="pct-panel" class="panel">
       <div class="head">
         <div>
-          <div class="head-title">🚀 PCT → Feishu Auto-Uploader</div>
-          <div style="font-size:10.5px;color:#BAE6FD;" id="pct-user-lbl">เชื่อมตรงกับระบบ PCT</div>
+          <div class="head-title">🚀 PCT → Feishu v2 (18+ คอลัมน์)</div>
+          <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">รูปฝังในเซลล์ + แนบวิดีโอ</div>
         </div>
         <div class="row">
-          <button id="btn-logout" class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;" title="ออกจากระบบ">ออก</button>
-          <button id="btn-min" class="btn btn-sm" style="background:rgba(255,255,255,.2);color:#fff;">—</button>
+          <button id="btn-hdr-cfg" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;" title="ตั้งค่าหัวคอลัมน์">⚙️</button>
+          <button id="btn-logout" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;">ออก</button>
+          <button id="btn-min" class="btn btn-sm" style="background:rgba(255,255,255,.22);color:#fff;">—</button>
         </div>
       </div>
       <div class="body" id="pct-body"></div>
@@ -168,269 +182,193 @@
   `;
 
   const $ = id => shadow.getElementById(id);
-
   function setStatus(msg) {
     state.statusMsg = msg;
-    const el = $('pct-status');
-    if (el) el.textContent = 'สถานะ: ' + msg;
+    if ($('pct-status')) $('pct-status').textContent = 'สถานะ: ' + msg;
   }
 
-  /* ============================================================
-   * PAGE HOOK EVENTS (Auto-Advance after Feishu File Upload!)
-   * ============================================================ */
+  // Fixed cross-iframe listener: checks pctSource === 'PCT_HOOK' instead of ev.source === window!
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data) return;
+    if (!ev.data || ev.data.pctSource !== 'PCT_HOOK') return;
     if (ev.data.type === 'PCT_UPLOAD_INJECTED') {
       const idx = ev.data.colIndex;
-      if (state.cols[idx]) {
-        state.cols[idx].done = true;
-      }
+      if (state.cols[idx]) state.cols[idx].done = true;
       state.armedColIdx = -1;
-      setStatus(`✅ แทรกไฟล์ "${ev.data.colName}" (${ev.data.count} ไฟล์) ลง Feishu สำเร็จ!`);
-      if (state.autoAdvance) {
-        advanceToNextCol(idx + 1);
-      } else {
-        renderBody();
-      }
+      setStatus(`✅ แนบไฟล์ "${ev.data.colName}" ลง Feishu สำเร็จ!`);
+      renderBody();
     } else if (ev.data.type === 'PCT_UPLOAD_ERROR') {
-      setStatus('❌ แทรกไฟล์ผิดพลาด: ' + ev.data.error);
+      setStatus('❌ ' + ev.data.error);
     }
   });
 
-  function armColumn(colIdx) {
+  async function ensureColumnCached(colIdx) {
     const col = state.cols[colIdx];
-    if (!col) return;
-    if (col.type === 'text' || !col.items.length) {
-      const txt = col.type === 'text' ? (col.text || 'No') : 'No';
-      navigator.clipboard.writeText(txt).catch(() => {});
-      col.done = true;
-      state.armedColIdx = -1;
-      window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
-      setStatus(`📋 คัดลอก "${txt}" ให้ช่อง ${col.code} ${col.col} แล้ว! กด Ctrl+V วางได้เลย`);
-      renderBody();
-      return;
-    }
-    if (!col.cache || !col.cache.length) {
-      loadColumnMediaAndArm(colIdx);
-      return;
-    }
-    state.armedColIdx = colIdx;
-    window.postMessage({
-      type: 'PCT_ARM_UPLOAD',
-      payload: { colIndex: colIdx, colName: col.col, files: col.cache }
-    }, '*');
-    setStatus(`🎯 พร้อมแทรก "${col.code} ${col.col}" (${col.cache.length} ไฟล์) — กดปุ่มแทรกรูป/แนบไฟล์ใน Feishu ได้เลย!`);
-    renderBody();
-  }
-
-  async function loadColumnMediaAndArm(colIdx) {
-    const col = state.cols[colIdx];
-    if (!col || !col.items.length) return armColumn(colIdx);
-    setStatus(`⏳ กำลังโหลดไฟล์สำหรับ ${col.code} ${col.col}...`);
+    if (!col || !col.items.length) return [];
+    if (col.cache && col.cache.length) return col.cache;
+    setStatus(`⏳ กำลังโหลดไฟล์ ${col.code} ${col.col}...`);
     const files = [];
     for (let i = 0; i < col.items.length; i++) {
       const it = col.items[i];
-      const fname = col.type === 'multi'
-        ? `${col.prefix}_${String(i + 1).padStart(2, '0')}_${it.tag || 'img'}`
-        : `${col.prefix}_${it.tag || 'file'}`;
-      const r = await sendBg({ type: 'PCT_FETCH_MEDIA', url: it.url, fileName: fname });
+      const r = await sendBg({ type: 'PCT_FETCH_MEDIA', url: it.url, fileName: `${col.prefix}_${it.tag || 'file'}` });
       if (r.ok && r.base64) files.push({ name: r.name, mimeType: r.mimeType, base64: r.base64 });
     }
     col.cache = files;
-    if (!files.length) {
-      setStatus(`⚠️ โหลดไฟล์ไม่สำเร็จสำหรับ ${col.code}`);
+    return files;
+  }
+
+  async function copyInCellImage(colIdx) {
+    const col = state.cols[colIdx];
+    if (!col) return;
+    const files = await ensureColumnCached(colIdx);
+    if (!files.length) return setStatus(`⚠️ โหลดรูปไม่สำเร็จสำหรับ ${col.code}`);
+    const f = files[0];
+    if (String(f.mimeType || '').startsWith('video/')) {
+      return armAttachment(colIdx);
+    }
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:${f.mimeType};base64,${f.base64}`; });
+      const cv = document.createElement('canvas');
+      cv.width = img.naturalWidth || img.width;
+      cv.height = img.naturalHeight || img.height;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0);
+      const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      col.done = true;
+      setStatus(`🖼️ คัดลอกรูป "${col.col}" แล้ว! คลิกเซลล์ใน Feishu แล้วกด Ctrl+V เพื่อฝังรูปในช่องได้เลย`);
       renderBody();
-      return;
+    } catch (e) {
+      setStatus('❌ คัดลอกรูปไม่สำเร็จ: ' + e.message);
     }
-    armColumn(colIdx);
   }
 
-  function advanceToNextCol(startIdx) {
-    for (let i = startIdx; i < state.cols.length; i++) {
-      const c = state.cols[i];
-      if (c.done) continue;
-      if (c.items && c.items.length > 0) {
-        armColumn(i);
-        return;
-      } else {
-        // Copy "No" or Problem description ready for quick Ctrl+V
-        const txt = c.type === 'text' ? (c.text || 'No') : 'No';
-        navigator.clipboard.writeText(txt).catch(() => {});
-        setStatus(`📋 ช่องถัดไป ${c.code} ${c.col} = "${txt}" (คัดลอกไว้แล้ว กด Ctrl+V แล้วกดปุ่มช่องไฟล์ถัดไป)`);
-        renderBody();
-        return;
-      }
-    }
-    setStatus('🎉 ครบทั้ง 9 คอลัมน์แล้ว! สามารถเลือกเคสถัดไปได้เลย');
+  async function armAttachment(colIdx) {
+    const col = state.cols[colIdx];
+    if (!col) return;
+    const files = await ensureColumnCached(colIdx);
+    if (!files.length) return setStatus(`⚠️ โหลดไฟล์ไม่สำเร็จสำหรับ ${col.code}`);
+    state.armedColIdx = colIdx;
+    window.postMessage({ type: 'PCT_ARM_UPLOAD', payload: { colIndex: colIdx, colName: col.col, files } }, '*');
+    setStatus(`🎯 พร้อมแนบไฟล์ "${col.col}" — กดเมนูแนบไฟล์ (Attachment) ในเซลล์ Feishu ได้เลย!`);
     renderBody();
   }
 
-  async function preloadAllCaseMedia() {
+  function copyColText(colIdx) {
+    const col = state.cols[colIdx];
+    if (!col) return;
+    const txt = col.type === 'text' ? (col.text || 'No') : 'No';
+    navigator.clipboard.writeText(txt).catch(() => {});
+    col.done = true;
+    setStatus(`📋 คัดลอก "${txt}" แล้ว! คลิกเซลล์ ${col.col} แล้วกด Ctrl+V ได้เลย`);
+    renderBody();
+  }
+
+  async function preloadAll() {
     if (!state.selectedJob || state.busy) return;
-    state.busy = true;
-    renderBody();
-    let loadedCount = 0;
+    state.busy = true; renderBody();
+    let count = 0;
     for (let i = 0; i < state.cols.length; i++) {
-      const col = state.cols[i];
-      if (!col.items.length) continue;
-      setStatus(`⏳ กำลังโหลดไฟล์เคสนี้ (${col.code} ${col.col})...`);
-      const files = [];
-      for (let k = 0; k < col.items.length; k++) {
-        const it = col.items[k];
-        const fname = col.type === 'multi'
-          ? `${col.prefix}_${String(k + 1).padStart(2, '0')}_${it.tag || 'img'}`
-          : `${col.prefix}_${it.tag || 'file'}`;
-        const r = await sendBg({ type: 'PCT_FETCH_MEDIA', url: it.url, fileName: fname });
-        if (r.ok && r.base64) {
-          files.push({ name: r.name, mimeType: r.mimeType, base64: r.base64 });
-          loadedCount++;
-        }
+      if (state.cols[i].items.length) {
+        const f = await ensureColumnCached(i);
+        count += f.length;
       }
-      col.cache = files;
     }
     state.busy = false;
-    setStatus(`✅ โหลดไฟล์ครบแล้ว (${loadedCount} ไฟล์) — พร้อมแทรกลง Feishu ทันที!`);
-    // Auto-arm first file column!
-    const firstFileIdx = state.cols.findIndex(c => c.items.length > 0 && c.cache && c.cache.length > 0);
-    if (firstFileIdx >= 0) armColumn(firstFileIdx);
-    else renderBody();
+    setStatus(`✅ โหลดครบ ${count} ไฟล์แล้ว! กด "🖼️ Copy รูป" แล้ว Ctrl+V วางฝังในเซลล์ได้เลย`);
+    renderBody();
   }
 
-  async function saveCaseLocallyZip() {
-    if (!state.selectedJob) return;
-    if (state.cols.some(c => c.items.length > 0 && !c.cache)) {
-      await preloadAllCaseMedia();
-    }
-    const entries = [];
-    const summaryLines = [
-      `Order: ${state.selectedJob.SO_Number}`,
-      `Date: ${state.selectedJob.Service_Date}`,
-      `Customer: ${state.selectedJob.Customer_Name}`,
-      ''
-    ];
-    state.cols.forEach(c => {
-      if (c.type === 'text') {
-        summaryLines.push(`${c.code} ${c.col}: ${c.text || 'No'}`);
-      } else if (!c.cache || !c.cache.length) {
-        summaryLines.push(`${c.code} ${c.col}: No`);
-      } else {
-        summaryLines.push(`${c.code} ${c.col}: ${c.cache.map(f => f.name).join(', ')}`);
-        c.cache.forEach(f => {
-          const folder = c.type === 'multi' ? '9_Other/' : '';
-          entries.push({ name: folder + f.name, data: b64ToBytes(f.base64) });
-        });
-      }
-    });
-    const te = new TextEncoder();
-    entries.push({ name: '0_Summary_9Cols.txt', data: new Uint8Array([0xEF,0xBB,0xBF,...te.encode(summaryLines.join('\r\n'))]) });
-    const blob = buildZipBlob(entries);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${String(state.selectedJob.SO_Number || 'PCT').replace(/[^\w-]/g,'')}_Feishu9Cols.zip`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
-    setStatus(`💾 เซฟไฟล์เคสนี้ลงเครื่องแล้ว (${entries.length - 1} ไฟล์)`);
-  }
-
-  function findOrderInFeishu() {
-    if (!state.selectedJob || !state.selectedJob.SO_Number) return;
-    const so = state.selectedJob.SO_Number;
-    navigator.clipboard.writeText(so).catch(() => {});
-    // Trigger Feishu's Ctrl+F Find bar
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', keyCode: 70, ctrlKey: true, bubbles: true, cancelable: true }));
-    setTimeout(() => {
-      // Try filling Feishu's search input if opened
-      const inputs = Array.from(document.querySelectorAll('input[type="text"], input[type="search"], input[placeholder*="ค้นหา"], input[placeholder*="Find"], input[placeholder*="查找"], input[placeholder*="搜索"]'));
-      const active = document.activeElement && document.activeElement.tagName === 'INPUT' ? document.activeElement : inputs.find(el => el.offsetParent !== null);
-      if (active) {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(active, so);
-        active.dispatchEvent(new Event('input', { bubbles: true }));
-        active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-        setStatus(`🔍 ค้นหา "${so}" ใน Feishu แล้ว! (คัดลอกไว้ในคลิปบอร์ดด้วย)`);
-      } else {
-        setStatus(`📋 คัดลอก "${so}" แล้ว! กด Ctrl+F แล้ว Ctrl+V ในหน้า Feishu เพื่อกระโดดไปแถวนี้ทันที`);
-      }
-    }, 300);
-  }
-
-  /* ============================================================
-   * RENDER UI
-   * ============================================================ */
   function renderBody() {
     const body = $('pct-body');
-    const userLbl = $('pct-user-lbl');
     $('btn-logout').classList.toggle('hidden', !state.session);
 
-    if (!state.session) {
-      userLbl.textContent = 'เข้าสู่ระบบ PCT Admin (รหัสเดียวกับหน้าหลังบ้าน)';
+    if (state.calibrating) {
+      const cur = getHeaders();
       body.innerHTML = `
-        <div style="font-weight:700;margin-bottom:2px;">รหัสพนักงาน (เช่น ADMIN01)</div>
+        <div style="font-weight:800;color:#0F4C81;">⚙️ ตั้งค่าหัวคอลัมน์จากชีท Feishu (WHY0De)</div>
+        <div style="font-size:11.5px;color:#475569;">ลากคลุมหัวตารางใน Feishu กด Ctrl+C แล้วนำมาวางด้านล่าง:</div>
+        <textarea id="hdr-tsv" class="inp" rows="6">${esc(cur.join('\t'))}</textarea>
+        <div class="row" style="justify-content:space-between;">
+          <button id="btn-hdr-reset" class="btn btn-ghost btn-sm">รีเซ็ต 18 คอลัมน์</button>
+          <div class="row">
+            <button id="btn-hdr-cancel" class="btn btn-ghost btn-sm">ยกเลิก</button>
+            <button id="btn-hdr-save" class="btn btn-suc btn-sm">บันทึก</button>
+          </div>
+        </div>`;
+      $('btn-hdr-cancel').onclick = () => { state.calibrating = false; renderBody(); };
+      $('btn-hdr-reset').onclick = () => {
+        localStorage.removeItem(STORAGE_HDR_KEY);
+        state.calibrating = false;
+        if (state.selectedJob) state.cols = mapJobToFeishuCols(state.selectedJob);
+        setStatus('รีเซ็ตเป็น 18 คอลัมน์มาตรฐานแล้ว');
+        renderBody();
+      };
+      $('btn-hdr-save').onclick = () => {
+        const raw = $('hdr-tsv').value;
+        const parsed = raw.includes('\t') ? parseHeaderTsv(raw) : raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        if (parsed.length < 3) return setStatus('กรุณาวางอย่างน้อย 3 คอลัมน์');
+        localStorage.setItem(STORAGE_HDR_KEY, JSON.stringify(parsed));
+        state.calibrating = false;
+        if (state.selectedJob) state.cols = mapJobToFeishuCols(state.selectedJob);
+        setStatus(`✅ บันทึกหัวตาราง ${parsed.length} คอลัมน์แล้ว`);
+        renderBody();
+      };
+      return;
+    }
+
+    if (!state.session) {
+      body.innerHTML = `
+        <div style="font-weight:700;">รหัสพนักงาน (เช่น ADMIN01)</div>
         <input id="ext-uid" class="inp" value="ADMIN01" />
         <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
-        <input id="ext-pin" type="password" class="inp" placeholder="1111" />
-        <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>
-      `;
+        <input id="ext-pin" type="password" class="inp" placeholder="PIN" />
+        <button id="ext-login-btn" class="btn btn-suc" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>`;
       $('ext-login-btn').onclick = async () => {
-        const uid = $('ext-uid').value.trim();
-        const pin = $('ext-pin').value.trim();
-        if (!uid || !pin) return setStatus('กรุณากรอกรหัสพนักงานและ PIN');
-        setStatus('กำลังเข้าสู่ระบบ...');
-        const res = await sendBg({ type: 'PCT_LOGIN', userId: uid, pin });
-        if (!res.ok) return setStatus('❌ ' + (res.error || 'เข้าสู่ระบบไม่สำเร็จ'));
+        const res = await sendBg({ type: 'PCT_LOGIN', userId: $('ext-uid').value.trim(), pin: $('ext-pin').value.trim() });
+        if (!res.ok) return setStatus('❌ ' + (res.error || 'Login failed'));
         state.session = res.session;
-        setStatus('เข้าสู่ระบบสำเร็จ กำลังโหลดรายการเคส...');
         await loadJobs();
       };
       return;
     }
 
-    userLbl.textContent = `${state.session.fullName || state.session.userId} • ${state.jobs.length} เคส`;
-
-    const selSo = state.selectedJob ? state.selectedJob.Job_ID : '';
-    const optionsHtml = state.jobs.map(j =>
-      `<option value="${esc(j.Job_ID)}" ${j.Job_ID === selSo ? 'selected' : ''}>${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')} (${esc(j.Service_Date || '')})</option>`
-    ).join('');
+    $('pct-user-lbl').textContent = `${state.session.fullName || state.session.userId} • ${state.jobs.length} เคส`;
+    const selId = state.selectedJob ? state.selectedJob.Job_ID : '';
+    const opts = state.jobs.map(j => `<option value="${esc(j.Job_ID)}" ${j.Job_ID === selId ? 'selected' : ''}>${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')} (${esc(j.Category || '')})</option>`).join('');
 
     let colsHtml = '';
     if (state.selectedJob) {
       colsHtml = `
-        <div class="row" style="justify-content:space-between;">
-          <button id="btn-find-so" class="btn btn-out btn-sm" style="flex:1;">🔍 หาแถว ${esc(state.selectedJob.SO_Number)}</button>
-          <button id="btn-preload" class="btn btn-pri btn-sm" style="flex:1;" ${state.busy ? 'disabled' : ''}>⚡ โหลดรูปพร้อมแทรก</button>
-        </div>
         <div class="row">
-          <button id="btn-save-zip" class="btn btn-suc btn-sm" style="flex:1;" ${state.busy ? 'disabled' : ''}>💾 เซฟไฟล์เคสนี้ลงเครื่อง (ZIP)</button>
-          <button id="btn-disarm" class="btn btn-ghost btn-sm">หยุดแทรก</button>
-        </div>
-        <div style="font-size:11px;color:#475569;background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:6px 8px;">
-          กด <strong>⚡ โหลดรูปพร้อมแทรก</strong> → ช่องสีเขียวคือคิวถัดไป กดแทรกไฟล์ใน Feishu ได้เลย (ช่องไหนขึ้น <strong>No</strong> กดคัดลอก)
+          <button id="btn-copy-so" class="btn btn-out btn-sm" style="flex:1;">📋 Copy ${esc(state.selectedJob.SO_Number)}</button>
+          <button id="btn-preload" class="btn btn-pri btn-sm" style="flex:1;" ${state.busy ? 'disabled' : ''}>⚡ โหลดรูปทั้งเคส</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${state.cols.map(c => {
-            const isArmed = state.armedColIdx === c.idx;
+            if (c.type === 'skip') {
+              return `<div class="col-card" style="opacity:.6;padding:5px 9px;"><div class="col-top"><span class="col-name">${esc(c.code)} ${esc(c.col)}</span><span class="badge b-gray">⏭️ ข้าม</span></div></div>`;
+            }
             const hasFiles = c.items && c.items.length > 0;
-            const cached = c.cache && c.cache.length > 0;
+            const isArmed = state.armedColIdx === c.idx;
             return `
               <div class="col-card ${isArmed ? 'armed' : (c.done ? 'done' : '')}">
                 <div class="col-top">
                   <div class="col-name">${esc(c.code)} ${esc(c.col)}</div>
-                  <div>
-                    ${isArmed ? '<span class="badge b-green">🎯 พร้อมแทรก</span>'
-                      : (c.done ? '<span class="badge b-green">✅ เสร็จ</span>'
-                        : (c.type === 'text' ? '<span class="badge b-amber">ข้อความ</span>'
-                          : (hasFiles ? `<span class="badge b-amber">${c.items.length} ไฟล์</span>` : '<span class="badge b-gray">No</span>')))}
-                  </div>
+                  ${c.done ? '<span class="badge b-green">✅ เสร็จ</span>' : (c.type === 'text' ? '<span class="badge b-amber">ข้อความ</span>' : (hasFiles ? '<span class="badge b-green">มีไฟล์</span>' : '<span class="badge b-gray">No</span>'))}
                 </div>
                 <div class="row" style="margin-top:5px;justify-content:space-between;">
-                  <div style="font-size:11px;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px;">
-                    ${c.type === 'text' ? esc(c.text || 'No') : (hasFiles ? (cached ? `✅ โหลดแล้ว ${c.cache.length} ไฟล์` : `พร้อมโหลด (${c.items.length} ไฟล์)`) : 'ไม่ได้แนบ -> ใส่ "No"')}
+                  <span style="font-size:11px;color:#334155;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    ${c.type === 'text' ? esc(c.text) : (hasFiles ? (c.cache ? '✅ โหลดแล้ว' : 'พร้อมโหลด') : 'ใส่ "No"')}
+                  </span>
+                  <div class="row">
+                    ${c.type === 'text' || !hasFiles
+                      ? `<button class="btn btn-ghost btn-sm act-txt" data-idx="${c.idx}">📋 Copy "${c.type === 'text' ? esc(c.text.slice(0, 10)) : 'No'}"</button>`
+                      : `<button class="btn btn-suc btn-sm act-img" data-idx="${c.idx}">🖼️ Copy รูป</button>
+                         <button class="btn ${isArmed ? 'btn-pri' : 'btn-out'} btn-sm act-att" data-idx="${c.idx}">📎 แนบ</button>`}
                   </div>
-                  ${c.type === 'text' || !hasFiles
-                    ? `<button class="btn btn-ghost btn-sm col-act" data-idx="${c.idx}">📋 Copy "${c.type === 'text' ? 'ข้อความ' : 'No'}"</button>`
-                    : `<button class="btn ${isArmed ? 'btn-suc' : 'btn-out'} btn-sm col-act" data-idx="${c.idx}">${isArmed ? '🎯 คลิกแทรกใน Feishu!' : '⚡ เตรียมแทรกช่องนี้'}</button>`}
                 </div>
               </div>`;
           }).join('')}
@@ -439,57 +377,43 @@
 
     body.innerHTML = `
       <div class="row">
-        <input id="ext-search" class="inp" style="flex:1;" placeholder="🔍 พิมพ์ค้นหาเลข ASTH หรือชื่อลูกค้า..." />
+        <input id="ext-search" class="inp" style="flex:1;" placeholder="🔍 ค้นหาเลข ASTH หรือชื่อลูกค้า..." />
         <button id="btn-refresh" class="btn btn-ghost btn-sm">🔄</button>
       </div>
-      <select id="ext-job-sel" class="inp">
-        <option value="">-- เลือกใบงาน (${state.jobs.length} เคส) --</option>
-        ${optionsHtml}
-      </select>
-      ${colsHtml}
-    `;
+      <select id="ext-job-sel" class="inp"><option value="">-- เลือกใบงาน (${state.jobs.length} เคส) --</option>${opts}</select>
+      ${colsHtml}`;
 
     $('btn-refresh').onclick = loadJobs;
-    $('ext-search').oninput = (e) => {
+    $('ext-search').oninput = e => {
       const q = e.target.value.trim().toLowerCase();
-      const sel = $('ext-job-sel');
       const filtered = state.jobs.filter(j => !q || `${j.SO_Number} ${j.Customer_Name} ${j.Service_Date}`.toLowerCase().includes(q));
-      sel.innerHTML = `<option value="">-- พบ ${filtered.length} เคส --</option>` + filtered.map(j =>
-        `<option value="${esc(j.Job_ID)}">${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')} (${esc(j.Service_Date || '')})</option>`
-      ).join('');
+      $('ext-job-sel').innerHTML = `<option value="">-- พบ ${filtered.length} เคส --</option>` + filtered.map(j => `<option value="${esc(j.Job_ID)}">${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')}</option>`).join('');
     };
-    $('ext-job-sel').onchange = (e) => {
-      const j = state.jobs.find(x => x.Job_ID === e.target.value);
-      state.selectedJob = j || null;
-      state.cols = j ? mapJobTo9Cols(j) : [];
+    $('ext-job-sel').onchange = e => {
+      const j = state.jobs.find(x => x.Job_ID === e.target.value) || null;
+      state.selectedJob = j;
+      state.cols = j ? mapJobToFeishuCols(j) : [];
       state.armedColIdx = -1;
       window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
-      setStatus(j ? `เลือกเคส ${j.SO_Number} แล้ว — กด "⚡ โหลดรูปพร้อมแทรก"` : 'พร้อมใช้งาน');
+      setStatus(j ? `เลือกเคส ${j.SO_Number} (${state.cols.length} คอลัมน์)` : 'พร้อมใช้งาน');
       renderBody();
     };
-    if ($('btn-find-so')) $('btn-find-so').onclick = findOrderInFeishu;
-    if ($('btn-preload')) $('btn-preload').onclick = preloadAllCaseMedia;
-    if ($('btn-save-zip')) $('btn-save-zip').onclick = saveCaseLocallyZip;
-    if ($('btn-disarm')) $('btn-disarm').onclick = () => {
-      state.armedColIdx = -1;
-      window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
-      setStatus('หยุดโหมดแทรกอัตโนมัติชั่วคราว (เลือกไฟล์ปกติได้)');
-      renderBody();
+    if ($('btn-copy-so')) $('btn-copy-so').onclick = () => {
+      navigator.clipboard.writeText(state.selectedJob.SO_Number).catch(() => {});
+      setStatus(`คัดลอก ${state.selectedJob.SO_Number} แล้ว! กด Ctrl+F ใน Feishu เพื่อหาแถวได้เลย`);
     };
-    shadow.querySelectorAll('.col-act').forEach(btn => {
-      btn.onclick = () => armColumn(Number(btn.dataset.idx));
-    });
+    if ($('btn-preload')) $('btn-preload').onclick = preloadAll;
+    shadow.querySelectorAll('.act-txt').forEach(b => { b.onclick = () => copyColText(Number(b.dataset.idx)); });
+    shadow.querySelectorAll('.act-img').forEach(b => { b.onclick = () => copyInCellImage(Number(b.dataset.idx)); });
+    shadow.querySelectorAll('.act-att').forEach(b => { b.onclick = () => armAttachment(Number(b.dataset.idx)); });
   }
 
   async function loadJobs() {
-    setStatus('กำลังโหลดใบงานล่าสุดจาก PCT...');
+    setStatus('กำลังโหลดใบงานล่าสุด...');
     const res = await sendBg({ type: 'PCT_GET_JOBS' });
     if (!res.ok) {
-      if (String(res.error || '').startsWith('UNAUTHORIZED')) {
-        state.session = null;
-        await sendBg({ type: 'PCT_LOGOUT' });
-      }
-      setStatus('❌ ' + (res.error || 'โหลดเคสไม่สำเร็จ'));
+      if (String(res.error || '').startsWith('UNAUTHORIZED')) { state.session = null; await sendBg({ type: 'PCT_LOGOUT' }); }
+      setStatus('❌ ' + (res.error || 'Failed'));
       renderBody();
       return;
     }
@@ -498,28 +422,16 @@
     renderBody();
   }
 
-  $('btn-min').onclick = () => {
-    $('pct-panel').classList.add('hidden');
-    $('pct-fab').classList.remove('hidden');
-  };
-  $('pct-fab').onclick = () => {
-    $('pct-fab').classList.add('hidden');
-    $('pct-panel').classList.remove('hidden');
-  };
-  $('btn-logout').onclick = async () => {
-    await sendBg({ type: 'PCT_LOGOUT' });
-    state.session = null;
-    state.selectedJob = null;
-    state.cols = [];
-    renderBody();
-  };
+  $('btn-hdr-cfg').onclick = () => { state.calibrating = !state.calibrating; renderBody(); };
+  $('btn-min').onclick = () => { $('pct-panel').classList.add('hidden'); $('pct-fab').classList.remove('hidden'); };
+  $('pct-fab').onclick = () => { $('pct-fab').classList.add('hidden'); $('pct-panel').classList.remove('hidden'); };
+  $('btn-logout').onclick = async () => { await sendBg({ type: 'PCT_LOGOUT' }); state.session = null; state.selectedJob = null; state.cols = []; renderBody(); };
 
-  // Allow clicking the Chrome toolbar icon to open/close this panel anytime!
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'PCT_TOGGLE_PANEL') {
-      const hidden = $('pct-panel').classList.contains('hidden');
-      $('pct-panel').classList.toggle('hidden', !hidden);
-      $('pct-fab').classList.toggle('hidden', hidden);
+      const h = $('pct-panel').classList.contains('hidden');
+      $('pct-panel').classList.toggle('hidden', !h);
+      $('pct-fab').classList.toggle('hidden', h);
     }
   });
 

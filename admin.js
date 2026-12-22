@@ -319,7 +319,16 @@
         if (!veh[plate]) veh[plate] = { plate, jobs: 0, qty: 0, totalCost: 0, revenue: 0 };
         veh[plate].jobs++;
         veh[plate].revenue += Number(j.Grand_Total || 0);
-        (j.items || []).forEach(it => {
+        const usageList = (j.materialUsage && j.materialUsage.length)
+          ? j.materialUsage.map(u => ({
+              Stock_SKU: u.Stock_SKU,
+              Item_Name: u.Item_Name,
+              Unit: u.Unit,
+              Qty: Number(u.Actual_Used_Qty || 0),
+              Unit_Cost_Snapshot: Number(u.Unit_Cost_Snapshot || 0)
+            }))
+          : (j.items || []);
+        usageList.forEach(it => {
           const sku = it.Stock_SKU;
           if (!sku) return;
           const q = Number(it.Qty || 0);
@@ -534,6 +543,7 @@
       </div>
 
       <div class="table-wrap" style="margin-bottom:12px;">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;color:#0F4C81;">🧾 รายการที่คิดเงินลูกค้า (Customer Billing — Step 3)</div>
         <table class="data-table">
           <thead><tr><th>รายการ</th><th class="num">จำนวน</th><th class="num">ราคา/หน่วย</th><th class="num">รวม (฿)</th><th>สต็อก</th></tr></thead>
           <tbody>
@@ -543,11 +553,30 @@
                 <td class="num">${it.Qty} ${PCT.esc(it.Unit)}</td>
                 <td class="num">${PCT.fmtMoney(it.Locked_Unit_Price)}</td>
                 <td class="num">${PCT.fmtMoney(it.Line_Total)}</td>
-                <td>${it.Stock_Deducted === 'TRUE' ? '<span class="badge badge-green">ตัดแล้ว</span>' : '<span class="badge badge-gray">บริการ</span>'}</td>
-              </tr>`).join('')}
+                <td>${it.Stock_Deducted === 'VIA_ACTUAL_USAGE' ? '<span class="badge badge-blue">ตัดตามยอดยืนยันใช้จริง</span>' : (it.Stock_Deducted === 'TRUE' ? '<span class="badge badge-green">ตัดแล้ว</span>' : '<span class="badge badge-gray">บริการ</span>')}</td>
+              </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ไม่มีค่าใช้จ่ายส่วนเกิน (0.00 บาท)</td></tr>'}
           </tbody>
         </table>
       </div>
+
+      ${(j.materialUsage && j.materialUsage.length) ? `
+      <div class="table-wrap" style="margin-bottom:12px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:10px;padding:10px;">
+        <div style="font-weight:800;font-size:12.5px;margin-bottom:6px;color:#065F46;">📦 รายการอุปกรณ์หลัก (≥200฿) และวัสดุเบิกยกม้วนที่ช่างยืนยันใช้จริงหลังจบงาน (ตัดสต็อกรถ ${PCT.esc(j.Plate_No)})</div>
+        <table class="data-table">
+          <thead><tr><th>SKU</th><th>อุปกรณ์ / วัสดุ</th><th class="num">ในเซ็ตฟรี</th><th class="num">คิดเงินเพิ่ม</th><th class="num">ใช้จริงรวม (ตัดสต็อก)</th><th class="num">ต้นทุนจริง (฿)</th></tr></thead>
+          <tbody>
+            ${j.materialUsage.map(u => `
+              <tr>
+                <td><code>${PCT.esc(u.Stock_SKU)}</code></td>
+                <td><strong>${PCT.esc(u.Item_Name)}</strong></td>
+                <td class="num">${u.Free_Package_Qty || 0} ${PCT.esc(u.Unit || '')}</td>
+                <td class="num">${u.Billed_Extra_Qty || 0} ${PCT.esc(u.Unit || '')}</td>
+                <td class="num"><strong style="color:#065F46;">${u.Actual_Used_Qty || 0} ${PCT.esc(u.Unit || '')}</strong></td>
+                <td class="num">฿${PCT.fmtMoney(u.Total_Cost || 0)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : ''}
 
       <div class="grid-equal" style="margin-bottom:14px;">
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
@@ -1038,8 +1067,188 @@
   }
 
   /* ============================================================
-   * FEISHU / LARK 9-COLUMN QA HELPER + 1-CLICK CLIPBOARD & ZIP
+   * FEISHU / LARK FULL-ROW (18+ COLUMNS) DYNAMIC MAPPER + IN-CELL IMAGE AUTO-PASTER
+   * Target Sheet: https://mi-p.feishu.cn/sheets/ByETsEvWuhIPVRtSu7McB3TWnTg?sheet=WHY0De
    * ============================================================ */
+  const FEISHU_SHEET_URL_DEFAULT = 'https://mi-p.feishu.cn/sheets/ByETsEvWuhIPVRtSu7McB3TWnTg?sheet=WHY0De';
+  const STORAGE_FEISHU_HEADERS = 'pct.v35.feishuHeaders';
+  const STORAGE_FEISHU_START_IDX = 'pct.v35.feishuStartIdx';
+
+  const DEFAULT_FEISHU_18_HEADERS = [
+    'Wire and plug in (WM)',
+    'Water system (WM)',
+    'Service charge (Have / No have)',
+    'Total Price 总价',
+    'Time Consuming/hours 耗时/小时',
+    'Reason for Overtime 超时原因',
+    'Old Unit from Cx',
+    'QA Result',
+    'QA Not Pass Reason',
+    'Connected to Mi Home App？ 是否连接米家',
+    'Satisfaction Form 服务满意表',
+    'Service Order Signature',
+    'Problem description 问题描述',
+    'Phone number on the User Manual 用户号码注册',
+    'Video of cleaning the room 清洁视频',
+    'Service Charge Form 服务收费表',
+    'Invoice No 发票单号',
+    'Tax No. 税号'
+  ];
+
+  // Parse TSV header row copied directly from Feishu Sheets (handles quoted multiline cells cleanly!)
+  function parseFeishuHeaderTsv(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return [];
+    const cells = [];
+    let cur = '', inQuotes = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          cur += (ch === '\r' || ch === '\n') ? ' ' : ch;
+        }
+      } else {
+        if (ch === '"' && !cur.trim()) {
+          inQuotes = true;
+        } else if (ch === '\t') {
+          cells.push(cur.replace(/\s+/g, ' ').trim());
+          cur = '';
+        } else if (ch === '\r' || ch === '\n') {
+          break; // Stop at end of first copied header row
+        } else {
+          cur += ch;
+        }
+      }
+    }
+    if (cur.trim() || cells.length) cells.push(cur.replace(/\s+/g, ' ').trim());
+    return cells.filter(Boolean);
+  }
+
+  function getActiveFeishuHeaders() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_FEISHU_HEADERS) || 'null');
+      if (Array.isArray(saved) && saved.length >= 3) return saved;
+    } catch (_) {}
+    return DEFAULT_FEISHU_18_HEADERS.slice();
+  }
+
+  function resolveFeishuColumnSpec(headerRaw, colIdx, j, f, byTag, otherPhotos, probDesc) {
+    const h = String(headerRaw || '').replace(/\s+/g, ' ').trim();
+    const hl = h.toLowerCase();
+    const cat = String((j && j.Category) || 'air').toLowerCase();
+    const grand = Number((j && j.Grand_Total) || 0);
+    const linkedDoc = String((j && j.Linked_Doc_No) || '').trim();
+    const custTax = String((j && j.Customer_Tax_ID) || '').replace(/^'+/, '').trim();
+
+    const fileCol = (key, item, prefix) => ({
+      idx: colIdx, key, col: h, type: 'file', item: item || null, prefix
+    });
+    const textCol = (key, text) => ({
+      idx: colIdx, key, col: h, type: 'text', text: String(text == null || text === '' ? 'No' : text)
+    });
+    const skipCol = (key) => ({
+      idx: colIdx, key, col: h, type: 'skip', text: '(ข้าม — ไม่เขียนทับ)'
+    });
+
+    // 1. Common Closing Columns (check specific form titles BEFORE generic 'service charge'!)
+    if (/service\s*charge\s*form|服务收费表/.test(hl)) {
+      const stmt = byTag.SERVICE_CHARGE_IMG || null;
+      return fileCol('serviceChg', grand > 0 ? stmt : stmt, 'ServiceChargeForm');
+    }
+    if (/service\s*charge|\bhave\s*\/\s*no\s*have\b/.test(hl)) {
+      return textCol('hasServiceCharge', grand > 0 ? 'Have' : 'No have');
+    }
+    if (/total\s*price|总价/.test(hl)) {
+      return textCol('totalPrice', grand > 0 ? String(grand) : '0');
+    }
+    if (/time\s*consuming|耗时/.test(hl)) return skipCol('timeConsuming');
+    if (/reason\s*for\s*overtime|超时原因/.test(hl)) return skipCol('overtimeReason');
+    if (/old\s*unit\s*from\s*cx/.test(hl)) return skipCol('oldUnitCx');
+    if (/qa\s*not\s*pass|不通过原因/.test(hl)) return skipCol('qaNotPassReason');
+    if (/qa\s*result|质检结果/.test(hl)) return skipCol('qaResult');
+
+    if (/mi\s*home|是否连接米家/.test(hl)) {
+      return fileCol('miHome', byTag.MI_HOME_APP, 'MiHome');
+    }
+    if (/satisfaction|服务满意表/.test(hl)) {
+      const sv = byTag.SURVEY_PHOTO || (f && f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL, label: 'SatisfactionForm' } : null);
+      return fileCol('satisfaction', sv, 'SatisfactionForm');
+    }
+    if (/service\s*order\s*signature|风险确认/.test(hl)) {
+      return fileCol('riskSig', byTag.RISK_WAIVER_IMG, 'ServiceOrderSignature');
+    }
+    if (/problem\s*description|问题描述/.test(hl)) {
+      return textCol('probDesc', probDesc || 'No');
+    }
+    if (/user\s*manual|phone\s*number\s*on|用户号码注册/.test(hl)) {
+      return fileCol('lineOa', byTag.LINE_OA_PHOTO, 'LineOA_Manual');
+    }
+    if (/cleaning\s*the\s*room|video\s*of\s*cleaning|清洁视频/.test(hl)) {
+      return fileCol('cleaning', byTag.CLEANING_VIDEO, 'Cleaning');
+    }
+    if (/invoice\s*no|发票单号/.test(hl)) {
+      const slip = byTag.SLIP || (j && j.Slip_Drive_URL ? { tag: 'SLIP', url: j.Slip_Drive_URL, label: 'Payment Slip' } : null);
+      if (slip && slip.url) return fileCol('invoiceSlip', slip, 'InvoiceSlip');
+      return textCol('invoiceNo', linkedDoc || 'No');
+    }
+    if (/tax\s*no|税号/.test(hl)) {
+      return textCol('taxNo', linkedDoc || custTax || 'No');
+    }
+    if (/รูปอื่นๆ|other\s*photo/.test(hl)) {
+      return { idx: colIdx, key: 'others', col: h, type: 'multi', items: otherPhotos, prefix: 'Other' };
+    }
+
+    // 2. Washing Machine (WM) Specific Photo Columns
+    if (/wire\s*and\s*plug|电源线.*wm/.test(hl)) {
+      const wmWire = cat === 'washer' ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION || null) : null;
+      return fileCol('wmWirePlug', wmWire, 'WM_WirePlug');
+    }
+    if (/water\s*system|进排水.*wm/.test(hl)) {
+      const wmWater = cat === 'washer' ? (byTag.WM_PIPING || null) : null;
+      return fileCol('wmWater', wmWater, 'WM_WaterSystem');
+    }
+    if (/\(wm\)|washing\s*machine|洗衣机/.test(hl)) {
+      if (/bolt|螺栓/.test(hl)) return fileCol('wmBolts', cat === 'washer' ? byTag.WM_BOLTS : null, 'WM_Bolts');
+      if (/run|operation|test|试机/.test(hl)) return fileCol('wmOp', cat === 'washer' ? byTag.WM_OPERATION : null, 'WM_Operation');
+      return fileCol('wmFull', cat === 'washer' ? byTag.WM_FULL_VIEW : null, 'WM_Full');
+    }
+
+    // 3. Air Conditioner (AC) Specific Photo Columns (when admin calibrates from left-side AC columns!)
+    if (/indoor|\bidu\b|室内机/.test(hl)) {
+      return fileCol('acIdu', cat === 'air' ? byTag.IDU_16C : null, 'AC_IDU');
+    }
+    if (/outdoor|\bodu\b|室外机/.test(hl)) {
+      return fileCol('acOdu', cat === 'air' ? byTag.ODU_WIDE : null, 'AC_ODU');
+    }
+    if (/vacuum|抽真空/.test(hl) && !/robot|扫地/.test(hl)) {
+      return fileCol('acVacuum', cat === 'air' ? byTag.VACUUM_APP : null, 'AC_Vacuum');
+    }
+    if (/\bsn\b|serial|序列号/.test(hl)) {
+      if (/\(ac\)/.test(hl)) return fileCol('acSn', cat === 'air' ? byTag.REMOTE_SN : null, 'AC_SN');
+      return fileCol('prodSn', byTag.REMOTE_SN || byTag.PRODUCT_SN || null, 'Product_SN');
+    }
+
+    // 4. Fridge / TV / Robot Vacuum Columns (if present on left side of sheet=WHY0De)
+    if (/fridge|refrigerator|冰箱/.test(hl)) {
+      if (/level|clearance|调平/.test(hl)) return fileCol('frLevel', cat === 'fridge' ? byTag.FR_LEVEL : null, 'FR_Level');
+      return fileCol('frFull', cat === 'fridge' ? byTag.FR_FULL_VIEW : null, 'FR_Full');
+    }
+    if (/\btv\b|television|电视|vesa/.test(hl)) {
+      if (/mount|vesa|bracket|壁挂/.test(hl)) return fileCol('tvMount', cat === 'tv' ? byTag.TV_MOUNT : null, 'TV_Mount');
+      return fileCol('tvScreen', cat === 'tv' ? byTag.TV_SCREEN_TEST : null, 'TV_Screen');
+    }
+    if (/robot|omni|扫地/.test(hl)) {
+      if (/test|return|回充/.test(hl)) return fileCol('vcTest', cat === 'vacuum' ? byTag.VC_TEST_DOCK : null, 'VC_Test');
+      return fileCol('vcDock', cat === 'vacuum' ? byTag.VC_DOCK_POS : null, 'VC_Dock');
+    }
+
+    // 5. Left-side metadata columns -> default to SKIP so existing Xiaomi order info is never overwritten
+    return skipCol('skip_' + colIdx);
+  }
+
   function mapJobToFeishu9Cols(j, f, photos, customRiskNote) {
     const byTag = {};
     (photos || []).forEach(p => { if (p && p.tag && p.url) byTag[p.tag] = p; });
@@ -1049,64 +1258,160 @@
     ]);
     const otherPhotos = (photos || []).filter(p => p && p.url && !knownMainTags.has(p.tag));
     const probDesc = String(customRiskNote || (f && f.Custom_Risk_Note) || '').trim() || 'No';
+    const headers = getActiveFeishuHeaders();
+    return headers.map((hdr, idx) => resolveFeishuColumnSpec(hdr, idx, j, f, byTag, otherPhotos, probDesc));
+  }
 
-    return [
-      { key: 'miHome',       col: 'Connected to Mi Home App？',       type: 'file', item: byTag.MI_HOME_APP || null, prefix: '1_MiHome' },
-      { key: 'satisfaction', col: 'SatisfactionForm',                 type: 'file', item: byTag.SURVEY_PHOTO || (f && f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL, label: 'SatisfactionForm' } : null), prefix: '2_SatisfactionForm' },
-      { key: 'riskSig',      col: 'Service Order Signature',          type: 'file', item: byTag.RISK_WAIVER_IMG || null, prefix: '3_ServiceOrderSignature' },
-      { key: 'probDesc',     col: 'Problem description',              type: 'text', text: probDesc },
-      { key: 'lineOa',       col: 'Phone number on the User Manual',  type: 'file', item: byTag.LINE_OA_PHOTO || null, prefix: '5_LineOA_Manual' },
-      { key: 'cleaning',     col: 'Video of cleaning the room',       type: 'file', item: byTag.CLEANING_VIDEO || null, prefix: '6_Cleaning' },
-      { key: 'serviceChg',   col: 'Service Charge Form',              type: 'file', item: byTag.SERVICE_CHARGE_IMG || null, prefix: '7_ServiceChargeForm' },
-      { key: 'invoiceSlip',  col: 'Invoice No',                       type: 'file', item: byTag.SLIP || (j.Slip_Drive_URL ? { tag: 'SLIP', url: j.Slip_Drive_URL, label: 'Payment Slip' } : null), prefix: '8_InvoiceSlip' },
-      { key: 'others',       col: 'รูปอื่นๆ',                          type: 'multi', items: otherPhotos, prefix: '9_Other' }
-    ];
+  function getFeishuStartColIndex(cols) {
+    const saved = Number(localStorage.getItem(STORAGE_FEISHU_START_IDX) || 0);
+    if (!isNaN(saved) && saved >= 0 && saved < cols.length) return saved;
+    return 0;
+  }
+
+  function buildGuaranteedFeishuMediaUrl(rawUrl, mayBeVideo) {
+    const fid = extractDriveFileId(rawUrl);
+    if (!fid) return String(rawUrl || '');
+    const apiBase = PCT.getApiUrl();
+    if (apiBase && apiBase.startsWith('http')) {
+      const sep = apiBase.includes('?') ? '&' : '?';
+      return `${apiBase}${sep}action=feishuMedia&fileId=${encodeURIComponent(fid)}`;
+    }
+    return toDirectPublicImageUrl(rawUrl, mayBeVideo);
   }
 
   function buildFeishuQaPanelHtml(idx, j, f, photos, customRiskNote) {
     const cols = mapJobToFeishu9Cols(j, f, photos, customRiskNote);
-    state._lastFeishuCols = { idx, job: j, cols };
-    const othersCount = (cols[8] && cols[8].items) ? cols[8].items.length : 0;
+    const otherPhotos = (photos || []).filter(p => p && p.url && !['MI_HOME_APP','SURVEY_PHOTO','RISK_WAIVER_IMG','LINE_OA_PHOTO','CLEANING_VIDEO','SERVICE_CHARGE_IMG','SLIP'].includes(p.tag));
+    state._lastFeishuCols = { idx, job: j, cols, otherPhotos };
+    const startIdx = getFeishuStartColIndex(cols);
+    const activeCount = cols.length - startIdx;
+    const startColName = (cols[startIdx] && cols[startIdx].col) || cols[0].col;
+
     return `
-      <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:12px;margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <div style="font-size:13px;font-weight:800;color:#0F4C81;">📂 หลักฐานปิดงาน 9 คอลัมน์ (Feishu QA)</div>
+      <div style="background:#F0FDF4;border:1.5px solid #10B981;border-radius:12px;padding:12px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <div style="font-size:13.5px;font-weight:800;color:#065F46;">🚀 ส่งรูป+ข้อมูลเข้าแถว Feishu อัตโนมัติ (${cols.length} คอลัมน์ — รูปฝังในเซลล์)</div>
+            <div style="font-size:11.5px;color:#047857;">รองรับชีท Xiaomi <code>WHY0De</code> • กด Tab ข้ามช่อง Time Consuming..QA Result อัตโนมัติไม่ทับข้อมูลเดิม</div>
+          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.downloadFeishuZip('others')" ${othersCount ? '' : 'disabled'}>📦 โหลด ZIP รูปอื่นๆ (${othersCount})</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 โหลด ZIP ทั้งเคส</button>
+            <a href="${FEISHU_SHEET_URL_DEFAULT}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;background:#fff;">🔗 เปิดชีท Feishu (WHY0De)</a>
+            <button type="button" class="btn btn-ghost btn-sm" style="background:#fff;" onclick="AdminApp.openFeishuHeaderCalibrateModal()">⚙️ ตั้งค่าหัวคอลัมน์ Feishu</button>
           </div>
         </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #A7F3D0;border-radius:9px;padding:8px 10px;margin-bottom:10px;">
+          <label style="font-size:12px;font-weight:700;color:#0F4C81;margin:0;">จุดเริ่มต้นคลิกวางใน Feishu:</label>
+          <select id="feishu-start-col" class="input" style="padding:5px 8px;font-size:12px;max-width:290px;" onchange="AdminApp.onFeishuStartColChange(this.value)">
+            ${cols.map((c, ci) => `<option value="${ci}" ${ci === startIdx ? 'selected' : ''}>คอลัมน์ที่ ${ci + 1}: ${PCT.esc(c.col)} (วาง ${cols.length - ci} ช่อง)</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ 1. ส่งแถวนี้เข้า Auto-Paster (${activeCount} ช่อง)</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรม Auto-Paster v4 (Windows)</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension v2</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 ZIP ทั้งเคส (${(photos || []).length})</button>
+        </div>
+
+        <div style="font-size:11.5px;color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:6px 10px;margin-bottom:10px;">
+          💡 <strong>วิธีวางรูปลงแถวเดียวกันบน Feishu (เร็วที่สุด):</strong> เปิดโปรแกรม <code>Start-PCT-Feishu-AutoPaster.bat</code> ทิ้งไว้ → กดปุ่มเขียว <strong>"⚡ 1. ส่งแถวนี้เข้า Auto-Paster"</strong> → คลิกช่อง <strong>"${PCT.esc(startColName)}"</strong> ในแถวเคส <strong>${PCT.esc(j.SO_Number)}</strong> บน Feishu → กดเริ่มวาง โปรแกรมจะวางรูปจริงฝังในเซลล์ + ข้อความ + กด Tab เลื่อนจนจบแถวให้อัตโนมัติ!
+        </div>
+
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px;">
           ${cols.map((c, ci) => {
+            const dimStyle = ci < startIdx ? 'opacity:0.48;' : '';
+            if (c.type === 'skip') {
+              return `
+                <div style="background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px;padding:8px;font-size:11.5px;${dimStyle}">
+                  <div style="font-weight:700;color:#64748B;">#${ci + 1} ${PCT.esc(c.col)}</div>
+                  <div style="margin-top:4px;"><span class="badge badge-gray">⏭️ กด Tab ข้าม (ไม่เขียนทับ)</span></div>
+                </div>`;
+            }
             if (c.type === 'text') {
               return `
-                <div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:8px;font-size:11.5px;">
-                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
+                <div style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:8px;font-size:11.5px;${dimStyle}">
+                  <div style="font-weight:700;color:#0F4C81;">#${ci + 1} ${PCT.esc(c.col)}</div>
                   <div style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                    <span style="color:#1E293B;word-break:break-word;">${PCT.esc(c.text || 'No')}</span>
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10.5px;" onclick="AdminApp.copyFeishuText(${ci})">📋</button>
+                    <strong style="color:#0F172A;word-break:break-word;">${PCT.esc(c.text || 'No')}</strong>
+                    <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuText(${ci})">📋 Copy</button>
                   </div>
                 </div>`;
             }
             if (c.type === 'multi') {
               return `
-                <div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:8px;font-size:11.5px;">
-                  <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)} (${c.items.length})</div>
+                <div style="background:#fff;border:1px solid #E2E8F0;border-radius:8px;padding:8px;font-size:11.5px;${dimStyle}">
+                  <div style="font-weight:700;color:#0F4C81;">#${ci + 1} ${PCT.esc(c.col)} (${c.items.length})</div>
                   <div style="margin-top:4px;color:#475569;">${c.items.length ? c.items.map(it => `<a href="${PCT.esc(toDirectPublicImageUrl(it.url))}" target="_blank">${PCT.esc(it.tag)}</a>`).join(', ') : '<span class="badge badge-gray">No</span>'}</div>
                 </div>`;
             }
             const has = Boolean(c.item && c.item.url);
             const directUrl = has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '';
+            const isVid = has && (c.item.type === 'video' || /\.mp4$/i.test(c.item.url || ''));
             return `
-              <div style="background:#fff;border:1px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;">
-                <div style="font-weight:700;color:#0F4C81;">7.${ci + 1} ${PCT.esc(c.col)}</div>
-                <div style="margin-top:4px;">
-                  ${has ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:700;text-decoration:none;">✅ เปิดดูไฟล์</a>` : '<span class="badge badge-gray">No</span>'}
+              <div style="background:#fff;border:1.5px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;${dimStyle}">
+                <div style="font-weight:700;color:#0F4C81;">#${ci + 1} ${PCT.esc(c.col)}</div>
+                <div style="margin-top:5px;display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;">
+                  ${has
+                    ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:700;text-decoration:none;">✅ ${isVid ? 'วิดีโอ' : 'เปิดรูป'}</a>
+                       ${!isVid ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป</button>` : ''}`
+                    : `<span class="badge badge-gray">No</span>
+                       <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10px;" onclick="AdminApp.copyLiteralNo()">📋 No</button>`}
                 </div>
               </div>`;
           }).join('')}
         </div>
       </div>`;
+  }
+
+  function onFeishuStartColChange(val) {
+    localStorage.setItem(STORAGE_FEISHU_START_IDX, String(Number(val || 0)));
+    if (state._lastFeishuCols && state._lastFeishuCols.idx != null) {
+      inspectJob(state._lastFeishuCols.idx);
+    }
+  }
+
+  function copyLiteralNo() {
+    navigator.clipboard.writeText('No').then(() => PCT.toast('คัดลอก "No" แล้ว', 'success'));
+  }
+
+  function openFeishuHeaderCalibrateModal() {
+    const cur = getActiveFeishuHeaders();
+    const curIdx = state._lastFeishuCols ? state._lastFeishuCols.idx : null;
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 8px;">⚙️ ตั้งค่าลำดับหัวคอลัมน์จากชีท Feishu (WHY0De)</h3>
+      <p style="font-size:12.5px;color:#334155;line-height:1.6;margin:0 0 10px;">
+        หากด้านซ้ายก่อนหน้า <code>Wire and plug in (WM)</code> มีคอลัมน์รูปแอร์ (AC) / ตู้เย็น / ทีวี ให้คุณลากคลุม<strong>แถวหัวตารางใน Feishu</strong> ตั้งแต่คอลัมน์แรกที่ต้องการเริ่มวางไปจนถึง <code>Tax No. 税号</code> กด <strong>Ctrl+C</strong> แล้วนำมาวาง (Ctrl+V) ในกล่องด้านล่าง ระบบจะจับคู่ทุกคอลัมน์อัตโนมัติ!
+      </p>
+      <div class="field">
+        <label>วางหัวตารางที่ Copy มาจาก Feishu (คั่นด้วย Tab หรือบรรทัดละ 1 คอลัมน์):</label>
+        <textarea id="feishu-hdr-tsv" class="input" rows="5" placeholder="ลากคลุมหัวคอลัมน์ใน Feishu กด Ctrl+C แล้วกด Ctrl+V วางที่นี่...">${PCT.esc(cur.join('\t'))}</textarea>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">ปัจจุบันตั้งไว้ ${cur.length} คอลัมน์: ${PCT.esc(cur.map((h, i) => `${i + 1}.${h}`).join(' | '))}</div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.resetFeishuHeadersDefault(${curIdx})">🔄 รีเซ็ตเป็นค่าเริ่มต้น 18 คอลัมน์ (WM → Tax No.)</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="${curIdx != null ? `AdminApp.inspectJob(${curIdx})` : 'AdminApp.closeModal()'}">ยกเลิก</button>
+          <button type="button" class="btn btn-success" onclick="AdminApp.saveFeishuHeaderCalibration(${curIdx})">💾 บันทึกลำดับคอลัมน์</button>
+        </div>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  function saveFeishuHeaderCalibration(returnJobIdx) {
+    const raw = ($('feishu-hdr-tsv') && $('feishu-hdr-tsv').value) || '';
+    let parsed = raw.includes('\t') ? parseFeishuHeaderTsv(raw) : raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (parsed.length < 3) return PCT.toast('กรุณาวางหัวคอลัมน์อย่างน้อย 3 คอลัมน์ขึ้นไป', 'error');
+    localStorage.setItem(STORAGE_FEISHU_HEADERS, JSON.stringify(parsed));
+    localStorage.setItem(STORAGE_FEISHU_START_IDX, '0');
+    PCT.toast(`✅ บันทึกลำดับหัวตาราง Feishu แล้ว (${parsed.length} คอลัมน์)!`, 'success');
+    if (returnJobIdx != null) inspectJob(returnJobIdx);
+    else closeModal();
+  }
+
+  function resetFeishuHeadersDefault(returnJobIdx) {
+    localStorage.removeItem(STORAGE_FEISHU_HEADERS);
+    localStorage.setItem(STORAGE_FEISHU_START_IDX, '0');
+    PCT.toast('รีเซ็ตเป็น 18 คอลัมน์มาตรฐาน (Wire and plug in WM → Tax No.) แล้ว', 'info');
+    if (returnJobIdx != null) inspectJob(returnJobIdx);
+    else closeModal();
   }
 
   function extractDriveFileId(url) {
@@ -1220,11 +1525,11 @@
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=330`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=350`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=330').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=350').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -1235,7 +1540,7 @@
       }));
       if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
       const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v1.1.zip');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.0.zip');
       PCT.toast('✅ ดาวน์โหลดแล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked) จากนั้นคลิกไอคอน PCT มุมขวาบน Chrome', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
@@ -1246,47 +1551,68 @@
     const ctx = state._lastFeishuCols;
     if (!ctx) return;
     const j = ctx.job || {};
+    const startIdx = getFeishuStartColIndex(ctx.cols);
+    const activeCols = ctx.cols.slice(startIdx);
+    const startColName = (activeCols[0] && activeCols[0].col) || 'ช่องแรก';
     const packet = {
+      version: '4.0',
+      feishuUrl: FEISHU_SHEET_URL_DEFAULT,
       soNumber: j.SO_Number || j.Job_ID || '',
+      category: j.Category || 'air',
       customerName: j.Customer_Name || '',
-      cols: ctx.cols.map(c => {
+      startColumn: startColName,
+      cols: activeCols.map(c => {
+        if (c.type === 'skip') return { key: c.key, col: c.col, type: 'skip', text: '' };
         if (c.type === 'text') return { key: c.key, col: c.col, type: 'text', text: String(c.text || '').trim() || 'No' };
-        if (c.type === 'multi') return { key: c.key, col: c.col, type: 'multi', urls: (c.items || []).map(it => toDirectPublicImageUrl(it.url)) };
+        if (c.type === 'multi') {
+          return {
+            key: c.key, col: c.col, type: 'multi',
+            urls: (c.items || []).map(it => toDirectPublicImageUrl(it.url)),
+            proxyUrls: (c.items || []).map(it => buildGuaranteedFeishuMediaUrl(it.url, false))
+          };
+        }
         const has = Boolean(c.item && c.item.url);
-        return { key: c.key, col: c.col, type: 'file', url: has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '' };
+        return {
+          key: c.key,
+          col: c.col,
+          type: 'file',
+          url: has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '',
+          proxyUrl: has ? buildGuaranteedFeishuMediaUrl(c.item.url, c.key === 'cleaning') : ''
+        };
       })
     };
     const payloadStr = 'PCT_FEISHU_JOB:' + JSON.stringify(packet);
     navigator.clipboard.writeText(payloadStr).then(
-      () => PCT.toast('⚡ คัดลอกแพ็กเกจแล้ว! สลับไปที่โปรแกรม PCT-Feishu-AutoPaster แล้วกดปุ่ม "1. โหลดข้อมูลเคสจากคลิปบอร์ด" ได้เลย', 'success'),
+      () => PCT.toast(`⚡ ส่งข้อมูล ${activeCols.length} คอลัมน์เข้าคลิปบอร์ดแล้ว! เปิด Auto-Paster กด "1. โหลดข้อมูล" แล้วคลิกช่อง "${startColName}" ในแถว ${j.SO_Number} บน Feishu ได้เลย`, 'success'),
       () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
     );
   }
 
   async function downloadAutoPasterTool() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
-    PCT.toast('กำลังเตรียมไฟล์โปรแกรมช่วยวาง Feishu (Windows)...', 'info');
+    PCT.toast('กำลังเตรียมไฟล์โปรแกรมช่วยวาง Feishu v4.0 (Windows)...', 'info');
     try {
       const [psResp, batResp] = await Promise.all([
-        fetch('./tools/PCT-Feishu-AutoPaster.ps1?v=310'),
-        fetch('./tools/Start-PCT-Feishu-AutoPaster.bat?v=310')
+        fetch('./tools/PCT-Feishu-AutoPaster.ps1?v=350'),
+        fetch('./tools/Start-PCT-Feishu-AutoPaster.bat?v=350')
       ]);
       if (!psResp.ok || !batResp.ok) throw new Error('โหลดไฟล์โปรแกรมไม่สำเร็จ');
       const psText = await psResp.text();
       const batText = await batResp.text();
       const readme = [
         '======================================================',
-        'PCT -> Feishu Auto-Paster v3.1 (สำหรับ Windows)',
+        'PCT -> Feishu Auto-Paster v4.0 (18+ คอลัมน์ • รูปฝังในเซลล์)',
+        'รองรับ: https://mi-p.feishu.cn/sheets/ByETsEvWuhIPVRtSu7McB3TWnTg?sheet=WHY0De',
         '======================================================',
         '',
         'วิธีใช้งาน (ไม่ต้องติดตั้งโปรแกรมเสริมใดๆ):',
         '1. แตกไฟล์ ZIP นี้ลงโฟลเดอร์ใดก็ได้บนเครื่องคอม',
-        '2. ดับเบิลคลิกไฟล์ Start-PCT-Feishu-AutoPaster.bat (หน้าต่างเล็กจะลอยอยู่มุมจอ)',
-        '3. ในหน้า Admin (ตรวจใบงาน) กดปุ่ม "⚡ ส่งเข้าโปรแกรมวาง Feishu (Auto-Paster)"',
-        '4. กดปุ่ม "1. โหลดข้อมูลเคสจากคลิปบอร์ด" ในโปรแกรม (โปรแกรมจะโหลดรูปจริงทั้ง 9 ช่องอัตโนมัติ)',
-        '5. เปิดหน้า Feishu Sheet แล้วคลิกช่อง "Connected to Mi Home App？" ของเคสนั้น',
-        '6. กดปุ่มสีเขียว "2. เริ่มวางอัตโนมัติลง Feishu" -> คลิกกลับไปที่ช่องแรกภายใน 3 วินาที',
-        '   โปรแกรมจะวางรูปจริงทีละช่อง + พิมพ์ "No" ในช่องที่ว่าง + กด Tab เลื่อนช่องให้อัตโนมัติจนครบ 9 คอลัมน์!',
+        '2. ดับเบิลคลิกไฟล์ Start-PCT-Feishu-AutoPaster.bat (หน้าต่างเล็กจะลอยอยู่มุมขวาบนจอ)',
+        '3. ในหน้า Admin (ตรวจใบงาน) เลือกจุดเริ่มต้นคอลัมน์ แล้วกดปุ่มเขียว "⚡ 1. ส่งแถวนี้เข้า Auto-Paster"',
+        '4. กดปุ่ม "1. โหลดข้อมูลเคสจากคลิปบอร์ด" ในโปรแกรม (โหลดรูปจริงแปลงเป็น PNG มาตรฐานครบทุกช่อง)',
+        '5. เปิดหน้า Feishu Sheet (WHY0De) ค้นหาแถวเลข ASTH... แล้วคลิก "ครั้งเดียว" ที่เซลล์เริ่มต้น (ห้ามดับเบิลคลิกเข้าโหมดพิมพ์)',
+        '6. กดปุ่มสีเขียว "2. เริ่มวางอัตโนมัติลง Feishu" -> คลิกกลับไปที่เซลล์เริ่มต้นภายใน 3 วินาที',
+        '   โปรแกรมจะวางรูปฝังในเซลล์ + พิมพ์ Have/No have + ราคา + กด Tab ข้ามช่อง QA ของ Xiaomi ให้อัตโนมัติจนครบทั้งแถว!',
         ''
       ].join('\r\n');
 
@@ -1294,10 +1620,10 @@
       const zipBlob = PCTExport.buildZip([
         { name: 'PCT-Feishu-AutoPaster.ps1', data: new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(psText)]) },
         { name: 'Start-PCT-Feishu-AutoPaster.bat', data: te.encode(batText) },
-        { name: 'วิธีใช้งาน.txt', data: new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(readme)]) }
+        { name: 'วิธีใช้งาน_v4.txt', data: new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(readme)]) }
       ]);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-AutoPaster-Windows.zip');
-      PCT.toast('✅ ดาวน์โหลด PCT-Feishu-AutoPaster-Windows.zip แล้ว! แตกไฟล์และดับเบิลคลิก Start-PCT-Feishu-AutoPaster.bat ได้เลย', 'success');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-AutoPaster-v4-Windows.zip');
+      PCT.toast('✅ ดาวน์โหลด PCT-Feishu-AutoPaster-v4-Windows.zip แล้ว! แตกไฟล์และดับเบิลคลิก Start-PCT-Feishu-AutoPaster.bat ได้เลย', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
     }
@@ -1352,21 +1678,35 @@
     if (!ctx || !window.PCTExport) return;
     const targets = [];
     if (scope === 'others') {
-      const others = (ctx.cols[8] && ctx.cols[8].items) || [];
+      const others = ctx.otherPhotos || [];
       others.forEach((it, i) => {
         const fid = extractDriveFileId(it.url);
         if (fid) targets.push({ fid, name: `${String(i + 1).padStart(2, '0')}_${it.tag || 'Other'}.jpg` });
       });
     } else {
-      ctx.cols.forEach((c) => {
+      const seenFid = new Set();
+      ctx.cols.forEach((c, ci) => {
         if (c.type === 'file' && c.item && c.item.url) {
           const fid = extractDriveFileId(c.item.url);
-          if (fid) targets.push({ fid, name: `${c.prefix}_${c.item.tag || 'file'}` });
-        } else if (c.type === 'multi') {
+          if (fid && !seenFid.has(fid)) {
+            seenFid.add(fid);
+            targets.push({ fid, name: `${String(ci + 1).padStart(2, '0')}_${c.prefix || c.key}_${c.item.tag || 'file'}` });
+          }
+        } else if (c.type === 'multi' && c.items) {
           c.items.forEach((it, i) => {
             const fid = extractDriveFileId(it.url);
-            if (fid) targets.push({ fid, name: `9_Other_${String(i + 1).padStart(2, '0')}_${it.tag || 'img'}` });
+            if (fid && !seenFid.has(fid)) {
+              seenFid.add(fid);
+              targets.push({ fid, name: `Other_${String(i + 1).padStart(2, '0')}_${it.tag || 'img'}` });
+            }
           });
+        }
+      });
+      (ctx.otherPhotos || []).forEach((it, i) => {
+        const fid = extractDriveFileId(it.url);
+        if (fid && !seenFid.has(fid)) {
+          seenFid.add(fid);
+          targets.push({ fid, name: `Product_${String(i + 1).padStart(2, '0')}_${it.tag || 'img'}` });
         }
       });
     }
@@ -1498,28 +1838,73 @@
     loadMatrix();
   }
 
+  function getWhMetaForSku(sku) {
+    const k = String(sku || '').trim().toUpperCase();
+    const w = (state.matrix.warehouse || []).find(x => String(x.Stock_SKU || '').trim().toUpperCase() === k);
+    const rules = PCT.CONFIRMABLE_STOCK_RULES || {};
+    const seedMap = PCT.getSeedConsumMap ? PCT.getSeedConsumMap() : {};
+    const r = rules[k] || null;
+    const s = seedMap[k] || null;
+    const conv = Number((w && w.Conversion_Factor) || (r && r.convFactor) || (s && s.convFactor) || 1);
+    const whUnit = (w && w.Unit) || (r && r.whUnit) || (s && s.whUnit) || 'ชิ้น';
+    const grpOrder = (r && r.group === 'MAIN_200') ? 1 : ((r && r.group === 'BULK_ROLL') || conv > 1 ? 2 : 3);
+    const grpBadge = grpOrder === 1
+      ? '<span class="badge badge-blue">หลัก ≥200฿</span>'
+      : (grpOrder === 2 ? '<span class="badge badge-green">ยกม้วน/เส้น</span>' : '<span class="badge badge-gray">ทั่วไป</span>');
+    return { conv, whUnit, grpOrder, grpBadge };
+  }
+
   function renderVansTable() {
     const plate = $('van-matrix-plate').value;
     const q = ($('van-matrix-search').value || '').trim().toLowerCase();
-    const list = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate && (!q || `${r.Stock_SKU} ${r.Item_Name}`.toLowerCase().includes(q)));
+    const list = (state.matrix.vanBalances || [])
+      .filter(r => r.Plate_No === plate && (!q || `${r.Stock_SKU} ${r.Item_Name}`.toLowerCase().includes(q)))
+      .map(r => Object.assign({}, r, { _meta: getWhMetaForSku(r.Stock_SKU) }))
+      .sort((a, b) => a._meta.grpOrder - b._meta.grpOrder || String(a.Stock_SKU).localeCompare(String(b.Stock_SKU)));
     $('vans-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ตั้งต้น</th><th class="num">เบิกเข้า</th><th class="num">ใช้จริง</th><th class="num">คืนคลัง</th><th class="num">คงเหลือ</th><th class="num">เพดาน</th><th class="num">เบิกได้อีก</th></tr></thead>
+        <thead><tr><th>SKU</th><th>กลุ่ม</th><th>อุปกรณ์</th><th class="num">ตั้งต้น</th><th class="num">เบิกเข้า</th><th class="num">ใช้จริง</th><th class="num">คืนคลัง</th><th class="num">คงเหลือ</th><th>แปลงหน่วยนับง่าย</th><th class="num">เพดาน</th><th class="num">เบิกได้อีก</th></tr></thead>
         <tbody>
           ${list.map(r => `
             <tr>
               <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
-              <td>${PCT.esc(r.Item_Name)}</td>
+              <td>${r._meta.grpBadge}</td>
+              <td><strong>${PCT.esc(r.Item_Name)}</strong></td>
               <td class="num">${r.Opening_Qty}</td>
               <td class="num">${r.Total_Transfer_In}</td>
               <td class="num">${r.Total_Job_Used}</td>
               <td class="num">${r.Total_Return_Out}</td>
               <td class="num"><strong>${r.Current_On_Van}</strong> ${PCT.esc(r.Unit)}</td>
+              <td style="font-weight:700;color:#065F46;background:#F0FDF4;">${PCT.esc(PCT.formatRollBalance(r.Current_On_Van, r._meta.conv, r._meta.whUnit, r.Unit))}</td>
               <td class="num">${r.Max_Cap}</td>
               <td class="num">${r.Available_To_Request}</td>
             </tr>`).join('')}
         </tbody>
       </table>`;
+  }
+
+  async function syncVanStockSheets(targetPlate) {
+    PCT.toast('⏳ กำลังสร้าง/อัปเดตแท็บชีทแยกตามทะเบียนรถใน WB2...', 'info');
+    const res = await PCT.api('syncVanStockSheets', { plate: targetPlate || 'ALL' });
+    if (!res.ok) return PCT.toast(res.error || 'ซิงก์แท็บชีทไม่สำเร็จ (กรุณาอัปเดต Code.gs เป็น v3.5 ก่อน)', 'error');
+    PCT.toast(`✅ สร้าง/อัปเดตแท็บชีทรายคันสำเร็จ (${res.count || 0} คัน)! เปิดดูและพิมพ์ยอดนับจริงใน WB2 ได้เลย`, 'success');
+  }
+
+  async function importVanSheetAudit(targetPlate) {
+    const label = (!targetPlate || targetPlate === 'ALL') ? 'รถทุกคัน' : `รถทะเบียน ${targetPlate}`;
+    if (!confirm(`ดึงตัวเลขช่อง "ยอดนับจริง (คอลัมน์ K)" ที่พิมพ์ไว้ในแท็บชีท WB2 ของ ${label} มาบันทึกผลตรวจนับและปรับสต็อกระบบทันทีหรือไม่?`)) return;
+    PCT.toast(`⏳ กำลังดึงยอดนับจริงจากชีท WB2 (${label})...`, 'info');
+    const res = await PCT.api('importVanSheetAudit', { plate: targetPlate || 'ALL' });
+    if (!res.ok) return PCT.toast(res.error || 'ดึงยอดนับจริงไม่สำเร็จ (กรุณาอัปเดต Code.gs เป็น v3.5 ก่อน)', 'error');
+    if (!res.totalChecked) {
+      return PCT.toast(`ยังไม่มีตัวเลขกรอกไว้ในช่องสีเหลือง "ยอดนับจริง (คอลัมน์ K)" ของ ${label}`, 'warning');
+    }
+    PCT.toast(`✅ ซิงก์ยอดนับจริงสำเร็จ! ตรวจนับ ${res.totalChecked} รายการ | ปรับปรุงสต็อกต่าง ${res.adjustedCount} รายการ (${(res.processedPlates || []).join(', ')})`, 'success');
+    await loadMatrix();
+    if (state.page === 'audit') {
+      loadAuditForm();
+      loadAuditsHistory();
+    }
   }
 
   function openStockInModal() {
@@ -1661,16 +2046,23 @@
 
   function loadAuditForm() {
     const plate = $('audit-plate').value;
-    const rows = (state.matrix.vanBalances || []).filter(r => r.Plate_No === plate);
+    const rows = (state.matrix.vanBalances || [])
+      .filter(r => r.Plate_No === plate)
+      .map(r => Object.assign({}, r, { _meta: getWhMetaForSku(r.Stock_SKU) }))
+      .sort((a, b) => a._meta.grpOrder - b._meta.grpOrder || String(a.Stock_SKU).localeCompare(String(b.Stock_SKU)));
     $('audit-form-wrap').innerHTML = `
-      <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
+      <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
         <table class="data-table">
-          <thead><tr><th>SKU</th><th>อุปกรณ์</th><th class="num">ระบบ</th><th>นับจริง</th><th class="num">ส่วนต่าง</th><th>หมายเหตุ</th></tr></thead>
+          <thead><tr><th>SKU</th><th>กลุ่ม</th><th>อุปกรณ์</th><th class="num">ระบบ</th><th>แปลงหน่วยนับง่าย</th><th>นับจริง (หน่วยย่อย)</th><th class="num">ส่วนต่าง</th><th>หมายเหตุ</th></tr></thead>
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td><code>${PCT.esc(r.Stock_SKU)}</code></td><td>${PCT.esc(r.Item_Name)}</td><td class="num">${r.Current_On_Van}</td>
-                <td><input type="number" step="0.5" class="input aud-phy" data-sku="${PCT.esc(r.Stock_SKU)}" data-sys="${r.Current_On_Van}" value="${r.Current_On_Van}" style="width:88px;" oninput="AdminApp.recalcAuditRow(this)" /></td>
+                <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
+                <td>${r._meta.grpBadge}</td>
+                <td><strong>${PCT.esc(r.Item_Name)}</strong></td>
+                <td class="num">${r.Current_On_Van} ${PCT.esc(r.Unit)}</td>
+                <td style="font-weight:700;color:#065F46;background:#F0FDF4;">${PCT.esc(PCT.formatRollBalance(r.Current_On_Van, r._meta.conv, r._meta.whUnit, r.Unit))}</td>
+                <td><input type="number" step="0.5" class="input aud-phy" data-sku="${PCT.esc(r.Stock_SKU)}" data-sys="${r.Current_On_Van}" value="${r.Current_On_Van}" style="width:92px;background:#FEF9C3;font-weight:700;" oninput="AdminApp.recalcAuditRow(this)" /></td>
                 <td class="num aud-var" data-sku="${PCT.esc(r.Stock_SKU)}" style="font-weight:700;color:var(--success);">0</td>
                 <td><input class="input aud-note" data-sku="${PCT.esc(r.Stock_SKU)}" style="width:150px;" /></td>
               </tr>`).join('')}
@@ -1678,7 +2070,7 @@
         </table>
       </div>
       <div style="text-align:right;margin-top:10px;">
-        ${PCT.isManager() ? `<button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ</button>` : '<span class="badge badge-gray">🔒 บันทึกผลตรวจนับเฉพาะ Manager</span>'}
+        ${PCT.isManager() ? `<button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ & ปรับสต็อกรถ + อัปเดตแท็บชีท</button>` : '<span class="badge badge-gray">🔒 บันทึกผลตรวจนับผ่านหน้าเว็บเฉพาะ Manager (หรือพิมพ์ในชีท WB2 แล้วให้ Admin กดซิงก์ได้)</span>'}
       </div>`;
   }
 
@@ -2074,6 +2466,8 @@
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
     copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, downloadChromeExtensionZip, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
+    onFeishuStartColChange, copyLiteralNo, openFeishuHeaderCalibrateModal, saveFeishuHeaderCalibration, resetFeishuHeadersDefault,
+    syncVanStockSheets, importVanSheetAudit,
     addManualFromCatalog() {
       const c = (state.boot.catalog || []).find(x => x.id === $('md-pick-cat').value);
       if (!c) return;

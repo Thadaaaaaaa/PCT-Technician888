@@ -438,11 +438,78 @@
     setTimeout(() => el.remove(), 3800);
   }
 
+  /* ============================================================
+   * V3.5 STOCK ROLL FORMATTER, CONFIRMABLE >=200฿ / BULK RULES & K SHOP INFO
+   * ============================================================ */
+  const CONFIRMABLE_STOCK_RULES = {
+    // 1. อุปกรณ์หลักมูลค่า >= 200 บาท (Main Equipment >= 200 THB)
+    CM40: { group: 'MAIN_200', categories: ['air', 'washer'], freeQuota: { air: 1, washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'เบรคเกอร์ 20A + กล่องเซต', labelEn: '20A Breaker + Box Set', labelZh: '20A 断路器及配电盒' },
+    CM59: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'ลูกเซอร์กิตเบรกเกอร์ 20A', labelEn: 'Circuit Breaker MCB 20A', labelZh: '空气开关 20A' },
+    CM14: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'กล่อง', convFactor: 1, vanUnit: 'กล่อง', step: 1, labelTh: 'ขาแขวนเหล็กคอยล์ร้อน 50 ซม.', labelEn: 'ODU Steel Bracket 50cm', labelZh: '室外机钢支架 50cm' },
+    CM78: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชิ้น', convFactor: 1, vanUnit: 'ชิ้น', step: 1, labelTh: 'ขาแขวนกระเช้าติดผนัง PROTEMP 85 ซม.', labelEn: 'PROTEMP Basket Wall Bracket 85cm', labelZh: 'PROTEMP 吊篮支架 85cm' },
+    CM67: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชุด', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ขาแขวนกระเช้าติดผนัง PROTEMP 100 ซม.', labelEn: 'PROTEMP Basket Wall Bracket 100cm', labelZh: 'PROTEMP 吊篮支架 100cm' },
+    CM09: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบท่อน้ำยา #75 (75MD)', labelEn: 'Pipe Trunking Cover #75', labelZh: '空调装饰管槽 #75' },
+    CM50: { group: 'MAIN_200', categories: ['air', 'oow'], freeQuota: {}, whUnit: 'ถัง', convFactor: 7, vanUnit: 'kg', step: 0.2, labelTh: 'น้ำยาแอร์ R32 / R410A (ถัง 7 กก.)', labelEn: 'Refrigerant R32/R410A (kg)', labelZh: 'R32 制冷剂 (kg)' },
+    CM53: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'เครื่อง', convFactor: 1, vanUnit: 'เครื่อง', step: 1, labelTh: 'กาลักน้ำ Drain Pump (Small Hippo)', labelEn: 'Condensate Drain Pump', labelZh: '冷凝水提升排水泵' },
+    CM66: { group: 'MAIN_200', categories: ['washer'], freeQuota: { washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'ก๊อกสนาม 1/2" (เครื่องซักผ้า)', labelEn: 'Outdoor Faucet 1/2"', labelZh: '1/2" 室外水龙头' },
+
+    // 2. วัสดุสิ้นเปลืองเบิกเป็นม้วน / เป็นเส้น มูลค่ารวมสูง (Bulk Roll & Length Consumables)
+    CM11: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 8, washer: 4 }, whUnit: 'ม้วน', convFactor: 90, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ม้วน 90 ม.)', labelEn: 'VAF Cable 2x2.5 (90m Roll)', labelZh: 'VAF 电源线 2x2.5 (90米卷)' },
+    CM77: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ม้วน 100 ม.)', labelEn: 'VAF Cable 2x2.5 (100m Roll)', labelZh: 'VAF 电源线 2x2.5 (100米卷)' },
+    CM12: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 4, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายดิน THW 1x1.5 เขียว (ม้วน 100 ม.)', labelEn: 'THW Ground Wire 1x1.5 Green (100m Roll)', labelZh: 'THW 接地线 1x1.5 绿 (100米卷)' },
+    CM13: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ THW 1x2.5 ดำ (ม้วน 100 ม.)', labelEn: 'THW Wire 1x2.5 Black (100m Roll)', labelZh: 'THW 电线 1x2.5 黑 (100米卷)' },
+    CM08: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/4" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/4" (15m Coil)', labelZh: '铜管 1/4" (15米卷)' },
+    CM07: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 3/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 3/8" (15m Coil)', labelZh: '铜管 3/8" (15米卷)' },
+    CM06: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/2" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/2" (15m Coil)', labelZh: '铜管 1/2" (15米卷)' },
+    CM05: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 5/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 5/8" (15m Coil)', labelZh: '铜管 5/8" (15米卷)' },
+    CM01: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3814 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3814 (2m)', labelZh: '保温管 3814 (2米)' },
+    CM02: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3838 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3838 (2m)', labelZh: '保温管 3838 (2米)' },
+    CM03: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3812 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3812 (2m)', labelZh: '保温管 3812 (2米)' },
+    CM04: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3858 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3858 (2m)', labelZh: '保温管 3858 (2米)' },
+    CM10: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 4, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เทา 3/8" (เส้น 4 ม.)', labelEn: 'Gray PVC Drain Pipe 3/8" (4m)', labelZh: '灰色排水管 3/8" (4米)' },
+    CM60: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { washer: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อประปา/น้ำทิ้ง PVC ฟ้า 1/2" (เส้น 2 ม.)', labelEn: 'Blue PVC Pipe 1/2" (2m)', labelZh: '蓝色 PVC 管 1/2" (2米)' },
+    CM49: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบสายไฟพลาสติก T4 (เส้น 2 ม.)', labelEn: 'Cable Trunking T4 (2m)', labelZh: '塑料线槽 T4 (2米)' }
+  };
+
+  function getSeedConsumMap() {
+    const map = {};
+    const list = (global.PCT_CATALOG_SEED && global.PCT_CATALOG_SEED.consumItems) || [];
+    list.forEach(c => { if (c && c.sku) map[String(c.sku).trim().toUpperCase()] = c; });
+    return map;
+  }
+
+  function formatRollBalance(qty, convFactor, whUnit, vanUnit) {
+    const q = round2(Number(qty || 0));
+    const conv = Number(convFactor || 1);
+    const vU = vanUnit || whUnit || 'ชิ้น';
+    const wU = whUnit || vU;
+    if (!(conv > 1)) return `${q} ${vU}`;
+    const sign = q < 0 ? '-' : '';
+    const absQ = Math.abs(q);
+    const fullRolls = Math.floor((absQ + 1e-9) / conv);
+    const rem = round2(absQ - fullRolls * conv);
+    if (fullRolls > 0 && rem > 0) return `${sign}${fullRolls} ${wU} + เศษ ${rem} ${vU}`;
+    if (fullRolls > 0) return `${sign}${fullRolls} ${wU}เต็ม (${q} ${vU})`;
+    return `${q} ${vU} (0 ${wU})`;
+  }
+
+  function getKShopDisplay(comp) {
+    const def = (global.PCT_CONFIG && global.PCT_CONFIG.defaultCompany) || {};
+    const c = comp || def;
+    return {
+      channel: 'K SHOP — Thai QR Payment / PromptPay',
+      merchantTh: c.kshopMerchantName || def.bankAccountName || 'บจก. พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี',
+      merchantEn: c.nameEn || def.nameEn || 'PRECISION COMMUNICATION TECHNOLOGY CO., LTD.',
+      refNo: c.kshopRefNo || def.kshopRefNo || 'KPS004KB000002280471'
+    };
+  }
+
   global.PCT = {
     api, uploadMediaList, getApiUrl, setApiUrl, getSession, setSession,
     restoreSessionAsync, getSavedLoginId, setSavedLoginId,
     normalizeRole, isManager, isAdminOrManager,
     getOrderRule, validateOrderNumber,
+    CONFIRMABLE_STOCK_RULES, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, fmtPhone, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
     createSignaturePad, compressImageFile, exportCsv, toast

@@ -259,15 +259,21 @@
           </div>
         </section>
 
-        <!-- PAGE 5: VEHICLE STOCK & PAR-LEVEL CAP -->
+        <!-- PAGE 5: VEHICLE STOCK & PAR-LEVEL CAP (+ PER-VAN GOOGLE SHEET TABS) -->
         <section id="page-vans" class="adm-page hidden">
           <div class="card">
             <div class="card-head">
-              <h3 class="card-title">🚚 สต็อกรายทะเบียนรถ & ตั้งค่าเพดานเบิกสูงสุด (Max Cap)</h3>
-              <div class="toolbar" style="margin:0;">
+              <div>
+                <h3 class="card-title">🚚 สต็อกรายทะเบียนรถ & แยกแท็บใบนับสต็อกรายคัน (WB2)</h3>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">ในไฟล์ชีท WB2 มีแท็บแยกแต่ละทะเบียนรถพร้อมแปลงหน่วย "ม้วน + เศษเมตร" และช่องกรอกยอดนับจริงสีเหลืองให้พิมพ์นับในชีทได้เลย</div>
+              </div>
+              <div class="toolbar" style="margin:0;flex-wrap:wrap;">
                 <select id="van-matrix-plate" class="input"></select>
                 <input id="van-matrix-search" class="input" type="search" placeholder="ค้นหาสินค้า..." />
-                <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดานรถคันนี้</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.syncVanStockSheets('ALL')">📑 สร้าง/อัปเดตแท็บแยกรายคัน (WB2)</button>
+                <button class="btn btn-success btn-sm" onclick="AdminApp.importVanSheetAudit(document.getElementById('van-matrix-plate').value)">📥 ดึงยอดนับจริงจากชีทคันนี้</button>
+                <a href="https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit" target="_blank" class="btn btn-ghost btn-sm" style="text-decoration:none;">📘 เปิดชีท WB2</a>
+                <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดาน</button>
               </div>
             </div>
             <div class="table-wrap" id="vans-table-wrap"></div>
@@ -301,14 +307,20 @@
           </div>
         </section>
 
-        <!-- PAGE 8: STOCK AUDIT -->
+        <!-- PAGE 8: STOCK AUDIT (WEB + TWO-WAY PER-VAN SHEET TABS) -->
         <section id="page-audit" class="adm-page hidden">
           <div class="card">
             <div class="card-head">
-              <h3 class="card-title">🔎 ตรวจนับสต็อกจริงบนรถ (Cycle Count & Variance Report)</h3>
-              <div class="toolbar" style="margin:0;">
+              <div>
+                <h3 class="card-title">🔎 ตรวจนับสต็อกจริงบนรถ (คีย์ผ่านเว็บ หรือดึงจากแท็บรายคันในชีท WB2)</h3>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">สามารถพิมพ์ยอดนับจริงลงคอลัมน์ K (ช่องสีเหลือง) ในแท็บทะเบียนรถของ Google Sheets WB2 แล้วกดปุ่มดึงยอดมาปรับสต็อกได้ทันที</div>
+              </div>
+              <div class="toolbar" style="margin:0;flex-wrap:wrap;">
                 <select id="audit-plate" class="input"></select>
                 <button class="btn btn-primary btn-sm" onclick="AdminApp.loadAuditForm()">โหลดรายการรถคันนี้</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.syncVanStockSheets('ALL')">📑 รีเฟรชแท็บชีททุกคัน</button>
+                <button class="btn btn-success btn-sm" onclick="AdminApp.importVanSheetAudit(document.getElementById('audit-plate').value)">📥 ซิงก์ยอดนับจริงจากชีท (คันนี้)</button>
+                <button class="btn btn-accent btn-sm" onclick="AdminApp.importVanSheetAudit('ALL')">📥 ซิงก์ยอดนับจริงทุกคัน</button>
               </div>
             </div>
             <div id="audit-form-wrap"></div>
@@ -399,12 +411,12 @@
     <div id="print-pages"></div>
   </div>
 
-  <script src="./vendor/pct-export.js?v=303"></script>
-  <script src="./config.js?v=300"></script>
-  <script src="./i18n.js?v=300"></script>
-  <script src="./db.js?v=300"></script>
-  <script src="./catalog-seed.js?v=300"></script>
-  <script src="./shared.js?v=300"></script>
-  <script src="./admin.js?v=340"></script>
+  <script src="./vendor/pct-export.js?v=350"></script>
+  <script src="./config.js?v=350"></script>
+  <script src="./i18n.js?v=350"></script>
+  <script src="./db.js?v=350"></script>
+  <script src="./catalog-seed.js?v=350"></script>
+  <script src="./shared.js?v=350"></script>
+  <script src="./admin.js?v=350"></script>
 </body>
 </html>

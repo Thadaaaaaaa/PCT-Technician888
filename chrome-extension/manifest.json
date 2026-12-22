@@ -1,20 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "PCT → Feishu Auto-Uploader",
-  "version": "1.1.0",
-  "description": "ดึงรูป 9 คอลัมน์จาก PCT Technician แทรกลง Feishu Sheet อัตโนมัติ พร้อมใส่ No ให้ช่องว่าง",
+  "name": "PCT → Feishu Row Auto-Uploader v2",
+  "version": "2.0.0",
+  "description": "ดึงรูปและข้อมูล 18+ คอลัมน์จาก PCT Technician วางเป็นรูปฝังในเซลล์หรือไฟล์แนบบน Feishu Sheet (WHY0De) อัตโนมัติ",
   "icons": {
     "48": "icon.png",
     "128": "icon.png"
   },
   "action": {
-    "default_title": "เปิด/ปิด PCT → Feishu Auto-Uploader",
+    "default_title": "เปิด/ปิด PCT → Feishu Auto-Uploader v2",
     "default_icon": "icon.png"
   },
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://*.feishu.cn/*",
@@ -31,9 +32,12 @@
   "content_scripts": [
     {
       "matches": [
-        "https://*.feishu.cn/*",
-        "https://*.larkoffice.com/*",
-        "https://*.larksuite.com/*"
+        "https://*.feishu.cn/sheets/*",
+        "https://*.feishu.cn/wiki/*",
+        "https://*.larkoffice.com/sheets/*",
+        "https://*.larkoffice.com/wiki/*",
+        "https://*.larksuite.com/sheets/*",
+        "https://*.larksuite.com/wiki/*"
       ],
       "js": ["page-hook.js"],
       "world": "MAIN",
@@ -42,9 +46,12 @@
     },
     {
       "matches": [
-        "https://*.feishu.cn/*",
-        "https://*.larkoffice.com/*",
-        "https://*.larksuite.com/*"
+        "https://*.feishu.cn/sheets/*",
+        "https://*.feishu.cn/wiki/*",
+        "https://*.larkoffice.com/sheets/*",
+        "https://*.larkoffice.com/wiki/*",
+        "https://*.larksuite.com/sheets/*",
+        "https://*.larksuite.com/wiki/*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

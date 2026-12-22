@@ -1,25 +1,23 @@
-# คู่มือการติดตั้งและอัปเกรดระบบ PCT Technician & Back-Office v2.0
+# คู่มือการอัปเกรดหลังบ้าน Google Apps Script (`Code.gs`) — PCT v3.5
 
-## ขั้นตอนที่ 1: อัปเดต Google Apps Script (`Code.gs`) ภายใต้บัญชี Manager
+## สิ่งที่เพิ่มใน `Code.gs` v3.5
+1. **แยกแท็บชีทสต็อกรายคันอัตโนมัติใน WB2 (`4ฒฌ3421` .. `4ฒญ4174`):**
+   - สร้างแท็บแยกแต่ละทะเบียนรถ 1 คันต่อ 1 หน้าใน WB2 (`1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0`)
+   - จัดกลุ่มรายการเป็น `1. อุปกรณ์หลัก (≥200฿)`, `2. สายไฟ/ท่อเบิกยกม้วน`, `3. วัสดุสิ้นเปลืองทั่วไป`
+   - แปลงยอดคงเหลือเป็นหน่วยนับง่ายอัตโนมัติ เช่น **`1 ม้วน + เศษ 45 m`**
+   - มีคอลัมน์สีเหลือง **`✏️ ยอดนับจริง (คอลัมน์ K)`** พร้อมสูตรคำนวณ **`ผลต่าง (+/-)`** อัตโนมัติ และปุ่มดึงยอดนับจริงไปปรับสต็อกได้ทั้งจากเมนู **`📦 สต็อกรถ PCT`** บน Google Sheets และจากหน้าเว็บ **`admin.html`**
+2. **ระบบตัดสต็อกตามยอดยืนยันใช้จริงหลังจบงาน (`Job_Material_Usage` ใน WB3):**
+   - แยกเก็บยอด `Free_Package_Qty` (ของในเซ็ตฟรี) + `Billed_Extra_Qty` (ส่วนเกินคิดเงิน) = `Actual_Used_Qty` (ยอดตัดสต็อกจริง) โดยไม่ตัดสต็อกซ้ำซ้อนกับรายการขายใน `Job_Items`
+   - รองรับการคืนสต็อกอัตโนมัติเมื่อ `VOID` และตัดคืนเมื่อ `Restore VOID` รวมถึงนำไปคำนวณต้นทุนรายทีม (`Cost Analytics`) อย่างแม่นยำ
+3. **Feishu PNG Proxy (`doGet` `action=feishuMedia`) & อัปเกรดชีท `Feishu_QA_Export` 18+ คอลัมน์:**
+   - แปลงรูปจาก Google Drive เป็นมาตรฐาน `image/png` อัตโนมัติ เพื่อให้โปรแกรม `PCT-Feishu-AutoPaster v4.0` วางรูปฝังในเซลล์ Feishu (`WHY0De`) ได้ 100% โดยไม่ติดปัญหาไฟล์ WebP
+
+---
+
+## ขั้นตอนการอัปเดต `Code.gs` (ทำครั้งเดียว ใช้เวลา ~1 นาที)
 1. ล็อกอินบัญชี Google ของ Manager (**`thada.konklang96@gmail.com`**)
-2. เปิดโปรเจกต์ Google Apps Script เดิม แล้วนำโค้ดจากไฟล์ `apps-script/Code.gs` ไปวางแทนที่
-3. เลือกฟังก์ชัน **`setupV2Schema`** จากเมนูด้านบนแล้วกด **Run (เรียกใช้)** 1 ครั้ง — สคริปต์จะดำเนินการอัตโนมัติ (ปลอดภัย ไม่ลบข้อมูลเดิม):
-   - อัปเกรด `ADMIN01` ใน `Users_Auth` เป็นสิทธิ์ **`MANAGER`**
-   - แก้บั๊ก `COMPANY_TAX_ID` เป็นข้อความ `'0105568165636`
-   - ตั้งค่า `ORDER_PREFIX = ASTH`, `ORDER_LENGTH = 18`, `MANAGER_DRIVE_EMAIL = thada.konklang96@gmail.com`
-   - สร้างไฟล์ **Workbook 5 (Tax Invoices & Receipts)** ใหม่แยกต่างหาก พร้อมบันทึกลิงก์เข้า `Company_Config`
-   - เพิ่มคอลัมน์ราคาทุน (`WH_Unit_Cost`, `Van_Unit_Cost`, `Unit_Cost_Snapshot`, `Line_Cost`), แท็บ `Private_Feedback` (WB3) และ `Product_Specs` (WB4)
-4. กด **Deploy → Manage deployments → Edit (รูปดินสอ) → New version → Deploy** (ใช้ URL `/exec` เดิมได้เลย ไม่ต้องเปลี่ยนลิงก์บนมือถือช่าง!)
-
-## ขั้นตอนที่ 2: อัปเดตความปลอดภัย WB1 (แนะนำให้ทำทันที)
-- เปิดไฟล์ WB1 (`ราคากลางและประวัติการเปลี่ยนแปลง`) → กดปุ่ม **Share** → เปลี่ยนสิทธิ์ **Anyone with the link** จาก **Editor** เป็น **Restricted** หรือ **Viewer** เพื่อป้องกันบุคคลภายนอกแก้ไขราคาขาย
-
-## ขั้นตอนที่ 3: อัปเดตหน้าเว็บขึ้น GitHub Pages
-```powershell
-cd "D:\PCT AI CRM\PCT_Technician888"
-git status
-git add .
-git commit -m "Upgrade PCT Technician & Admin to v2.0"
-git push origin main
-```
-*(หากต้องการอัปเดตไฟล์ APK สามารถรัน GitHub Actions build APK จากโฟลเดอร์ `android-v4` ได้ตามปกติ)*
+2. เปิดโปรเจกต์ **Google Apps Script** ตัวเดิมของระบบ PCT แล้วคัดลอกโค้ดทั้งหมดจากไฟล์ [`apps-script/Code.gs`](./Code.gs) ไปวางทับและกด **Save (💾)**
+3. เลือกฟังก์ชัน **`setupV35Schema`** จากช่องเลือกฟังก์ชันด้านบน แล้วกด **Run (เรียกใช้)** 1 ครั้ง:
+   - ระบบจะสร้างแท็บ `Job_Material_Usage` ใน WB3 และสร้างแท็บแยกตามทะเบียนรถทุกคันใน WB2 ให้อัตโนมัติทันที (ข้อมูลเดิมปลอดภัย 100%)
+4. กดปุ่ม **Deploy → Manage deployments → Edit (ไอคอนดินสอ) → Version: New version → Deploy**
+   *(จะยังคงใช้ URL `/exec` เดิม ไม่ต้องแก้ลิงก์บนมือถือช่างหรือแอดมิน)*

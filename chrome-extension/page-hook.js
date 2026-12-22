@@ -1,9 +1,9 @@
 /**
- * PCT -> Feishu Auto-Uploader v1.1 (MAIN World Interceptor — all_frames: true)
- * Catches ALL 3 ways Feishu triggers file uploads:
- *   1. input.click()
- *   2. Direct user click on <input type="file"> or <label> wrapping it
- *   3. window.showOpenFilePicker()
+ * PCT -> Feishu Auto-Uploader v2.0 (MAIN World Interceptor — all_frames: true)
+ * Fixes:
+ *   - Cross-iframe postMessage tagged with pctSource: 'PCT_HOOK' so top window always receives events
+ *   - Forwards armed state to dynamically mounted child iframes via MutationObserver
+ *   - Checks inputEl.accept so .mp4 videos are never injected into image-only pickers by mistake
  */
 (function () {
   'use strict';
@@ -23,11 +23,35 @@
   }
 
   function notifyTop(msg) {
-    try { window.top.postMessage(msg, '*'); } catch (_) { window.postMessage(msg, '*'); }
+    const tagged = Object.assign({ pctSource: 'PCT_HOOK' }, msg);
+    try { window.top.postMessage(tagged, '*'); } catch (_) { window.postMessage(tagged, '*'); }
+  }
+
+  function forwardToChildIframes(msg) {
+    document.querySelectorAll('iframe').forEach(fr => {
+      try { fr.contentWindow && fr.contentWindow.postMessage(msg, '*'); } catch (_) {}
+    });
+  }
+
+  function isAcceptCompatible(inputEl, firstItem) {
+    const acc = String((inputEl && inputEl.accept) || '').trim().toLowerCase();
+    if (!acc || acc === '*/*') return true;
+    const mime = String((firstItem && firstItem.mimeType) || '').toLowerCase();
+    if (mime.startsWith('video/') && acc.includes('image/') && !acc.includes('video/') && !acc.includes('.mp4')) {
+      return false;
+    }
+    return true;
   }
 
   function injectIntoFileInput(inputEl) {
     if (!inputEl || inputEl.type !== 'file' || !armedPayload || !armedPayload.files || !armedPayload.files.length) {
+      return false;
+    }
+    if (!isAcceptCompatible(inputEl, armedPayload.files[0])) {
+      notifyTop({
+        type: 'PCT_UPLOAD_ERROR',
+        error: 'ไฟล์นี้เป็นวิดีโอ (.mp4) กรุณากดเมนูแนบไฟล์ (Attachment) แทนแทรกรูปภาพ'
+      });
       return false;
     }
     const payload = armedPayload;
@@ -58,19 +82,28 @@
     if (!ev.data) return;
     if (ev.data.type === 'PCT_ARM_UPLOAD') {
       armedPayload = ev.data.payload || null;
-      // Forward to any child iframes too
-      document.querySelectorAll('iframe').forEach(fr => {
-        try { fr.contentWindow && fr.contentWindow.postMessage(ev.data, '*'); } catch (_) {}
-      });
+      forwardToChildIframes(ev.data);
     } else if (ev.data.type === 'PCT_DISARM_UPLOAD') {
       armedPayload = null;
-      document.querySelectorAll('iframe').forEach(fr => {
-        try { fr.contentWindow && fr.contentWindow.postMessage(ev.data, '*'); } catch (_) {}
-      });
+      forwardToChildIframes(ev.data);
     }
   });
 
-  // Hook 1: Programmatic input.click()
+  // Forward armed payload whenever Feishu mounts a new iframe dynamically
+  try {
+    const mo = new MutationObserver((muts) => {
+      if (!armedPayload) return;
+      muts.forEach(m => {
+        m.addedNodes.forEach(n => {
+          if (n && n.tagName === 'IFRAME') {
+            try { n.contentWindow && n.contentWindow.postMessage({ type: 'PCT_ARM_UPLOAD', payload: armedPayload }, '*'); } catch (_) {}
+          }
+        });
+      });
+    });
+    if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (_) {}
+
   const origClick = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function () {
     if (this && this.type === 'file' && armedPayload) {
@@ -79,7 +112,6 @@
     return origClick.apply(this, arguments);
   };
 
-  // Hook 2: Direct click on <input type="file"> or <label> wrapping/targeting it
   window.addEventListener('click', (e) => {
     if (!armedPayload) return;
     const t = e.target;
@@ -104,7 +136,6 @@
     }
   }, true);
 
-  // Hook 3: File System Access API
   if (typeof window.showOpenFilePicker === 'function') {
     const origPicker = window.showOpenFilePicker.bind(window);
     window.showOpenFilePicker = async function (opts) {

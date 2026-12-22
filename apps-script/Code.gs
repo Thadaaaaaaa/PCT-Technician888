@@ -114,10 +114,49 @@ function setupV2Schema() {
 }
 
 /* ============================================================
- * HTTP ENTRY POINTS
+ * HTTP ENTRY POINTS (+ GUARANTEED PNG PROXY FOR FEISHU AUTO-PASTER)
  * ============================================================ */
-function doGet() {
-  return jsonOut_({ ok: true, service: 'PCT v2 API', version: '2.1.0', time: new Date().toISOString() });
+function doGet(e) {
+  var params = (e && e.parameter) ? e.parameter : {};
+  if (params.fileId && (params.action === 'feishuMedia' || params.action === 'feishuPng')) {
+    return jsonOut_(handleFeishuMediaGet_(params.fileId));
+  }
+  return jsonOut_({ ok: true, service: 'PCT v3.5 API', version: '3.5.0', time: new Date().toISOString() });
+}
+
+function handleFeishuMediaGet_(rawFileId) {
+  var fileId = String(rawFileId || '').trim();
+  if (!fileId) return { ok: false, error: 'Missing fileId' };
+  try {
+    var file = DriveApp.getFileById(fileId);
+    var blob = file.getBlob();
+    var mime = String(blob.getContentType() || 'application/octet-stream').toLowerCase();
+    if (mime.indexOf('image/') === 0) {
+      // Convert ANY image (including WebP/HEIC/JPEG) to standard PNG so Windows .NET Clipboard.SetImage never fails!
+      var pngBlob = mime === 'image/png' ? blob : blob.getAs('image/png');
+      var pngBytes = pngBlob.getBytes();
+      return {
+        ok: true,
+        isVideo: false,
+        name: file.getName().replace(/\.[a-z0-9]+$/i, '') + '.png',
+        mimeType: 'image/png',
+        base64: Utilities.base64Encode(pngBytes)
+      };
+    }
+    var bytes = blob.getBytes();
+    if (bytes.length > 22 * 1024 * 1024) {
+      return { ok: false, error: 'Video larger than 22MB' };
+    }
+    return {
+      ok: true,
+      isVideo: mime.indexOf('video/') === 0,
+      name: file.getName(),
+      mimeType: mime,
+      base64: Utilities.base64Encode(bytes)
+    };
+  } catch (err) {
+    return { ok: false, error: 'Drive media error: ' + String(err) };
+  }
 }
 
 function doPost(e) {
@@ -172,11 +211,13 @@ function doPost(e) {
         case 'requestTransfer':        return jsonOut_(handleRequestTransfer_(sess, payload));
         case 'confirmTransferReceipt': return jsonOut_(handleConfirmTransferReceipt_(sess, payload));
 
-        // Admin + Manager Actions (QA inspection, pre-invoice customer prep, issue doc, catalog pricing)
+        // Admin + Manager Actions (QA inspection, pre-invoice customer prep, issue doc, catalog pricing, per-van sheets)
         case 'saveJobCustomerDraft':   requireAdmin_(sess); return jsonOut_(handleSaveJobCustomerDraft_(sess, payload));
         case 'reviewJob':              requireAdmin_(sess); return jsonOut_(handleReviewJob_(sess, payload));
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
         case 'saveCatalogItem':        requireAdmin_(sess); return jsonOut_(handleSaveCatalogItem_(sess, payload));
+        case 'syncVanStockSheets':     requireAdmin_(sess); return jsonOut_(handleSyncVanStockSheets_(sess, payload));
+        case 'importVanSheetAudit':    requireAdmin_(sess); return jsonOut_(handleImportVanSheetAudit_(sess, payload));
 
         // MANAGER-ONLY ACTIONS (ADMIN01 / MANAGER — Strict Edit & System Control)
         case 'restoreVoidJob':         requireManager_(sess); return jsonOut_(handleRestoreVoidJob_(sess, payload));
@@ -648,21 +689,67 @@ function handleSubmitJob_(sess, payload) {
   const shI = wb3.getSheetByName('Job_Items');
   ensureHeaders_(shI, ['Unit_Cost_Snapshot', 'Line_Cost', 'Item_Discount_Pct', 'Item_Discount_Amt']);
   const hdrI = shI.getRange(1, 1, 1, shI.getLastColumn()).getValues()[0];
+  const useConfirmedMaterials = Boolean(payload.materialUsageConfirmed && Array.isArray(payload.actualMaterials));
+
   items.forEach(it => {
-    const deducted = Boolean(it.stockSku);
+    const deductedDirect = !useConfirmedMaterials && Boolean(it.stockSku);
     appendByHeader_(shI, hdrI, {
       Line_ID: jobId + '-' + String(it.lineNo).padStart(2, '0'),
       Job_ID: jobId, SO_Number: so, Plate_No: headObj.Plate_No, Category: headObj.Category,
       Item_ID: it.itemId, Stock_SKU: it.stockSku, Item_Name: it.name, Qty: it.qty, Unit: it.unit,
       Locked_Unit_Price: it.unitPrice, Line_Discount: it.itemDiscountAmt || 0, Line_Total: it.lineTotal,
       Item_Discount_Pct: it.itemDiscountPct || 0, Item_Discount_Amt: it.itemDiscountAmt || 0,
-      Track_Stock: deducted ? 'ใช่' : 'ไม่', Stock_Deducted: deducted ? 'TRUE' : 'FALSE',
+      Track_Stock: it.stockSku ? 'ใช่' : 'ไม่',
+      Stock_Deducted: useConfirmedMaterials ? (it.stockSku ? 'VIA_ACTUAL_USAGE' : 'FALSE') : (deductedDirect ? 'TRUE' : 'FALSE'),
       Created_At: nowIso, Unit_Cost_Snapshot: it.unitCostSnapshot, Line_Cost: it.lineCost
     });
-    if (deducted) {
+    if (deductedDirect) {
       adjustVanBalance_(wb2, headObj.Plate_No, it.stockSku, 'Total_Job_Used', it.qty, -it.qty, 'JOB_USE', jobId, sess.userId, it.unitCostSnapshot, 'Order ' + so);
     }
   });
+
+  // V3.5: Record post-job confirmed Main Equipment (>=200 THB) & Bulk Roll Materials and deduct ONCE (no double deduction!)
+  if (useConfirmedMaterials) {
+    const shU = getOrCreateMaterialUsageSheet_(wb3);
+    const hdrU = shU.getRange(1, 1, 1, shU.getLastColumn()).getValues()[0];
+    const shBal = wb2.getSheetByName('Vehicle_Stock_Balance');
+    ensureHeaders_(shBal, ['Free_Pkg_Used', 'Billed_Extra_Used']);
+    (payload.actualMaterials || []).forEach((m, idx) => {
+      const sku = String(m.stockSku || '').trim().toUpperCase();
+      const actualQty = round2_(Number(m.actualQty || 0));
+      const billedQty = round2_(Number(m.billedQty || 0));
+      const freeQty = round2_(Math.max(0, m.freePkgQty != null ? Number(m.freePkgQty) : (actualQty - billedQty)));
+      if (!sku || actualQty <= 0) return;
+      const uCost = whCostMap[sku] || 0;
+      const totCost = round2_(actualQty * uCost);
+      appendByHeader_(shU, hdrU, {
+        Usage_ID: jobId + '-MAT-' + String(idx + 1).padStart(2, '0'),
+        Job_ID: jobId,
+        SO_Number: so,
+        Service_Date: headObj.Service_Date,
+        Plate_No: headObj.Plate_No,
+        Category: headObj.Category,
+        Tech_ID: sess.userId,
+        Tech_Name: sess.fullName,
+        Stock_SKU: sku,
+        Item_Name: String(m.itemName || sku),
+        Unit: String(m.unit || 'ชิ้น'),
+        Free_Package_Qty: freeQty,
+        Billed_Extra_Qty: billedQty,
+        Actual_Used_Qty: actualQty,
+        Unit_Cost_Snapshot: uCost,
+        Total_Cost: totCost,
+        Confirmed_At: nowIso
+      });
+      adjustVanBalance_(
+        wb2, headObj.Plate_No, sku, 'Total_Job_Used', actualQty, -actualQty,
+        'JOB_ACTUAL_USE', jobId, sess.userId, uCost,
+        'Order ' + so + ' (ฟรีในเซ็ต ' + freeQty + ' + คิดเงิน ' + billedQty + ')',
+        { freeDelta: freeQty, billedDelta: billedQty }
+      );
+    });
+  }
+  try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
   ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL']);
@@ -701,8 +788,12 @@ function handleGetMyJobs_(sess, payload) {
 
   const itemsAll = sheetToObjects_(wb3.getSheetByName('Job_Items'));
   const formsAll = sheetToObjects_(wb3.getSheetByName('Digital_Forms'));
+  const shUsage = wb3.getSheetByName('Job_Material_Usage');
+  const usageAll = shUsage ? sheetToObjects_(shUsage) : [];
   const itemsByJob = {};
   itemsAll.forEach(it => { (itemsByJob[it.Job_ID] = itemsByJob[it.Job_ID] || []).push(it); });
+  const usageByJob = {};
+  usageAll.forEach(u => { (usageByJob[u.Job_ID] = usageByJob[u.Job_ID] || []).push(u); });
   const formByJob = {};
   formsAll.forEach(f => { formByJob[f.Job_ID] = f; });
 
@@ -728,6 +819,7 @@ function handleGetMyJobs_(sess, payload) {
       const out = Object.assign({}, j, {
         Customer_Phone: normalizePhoneDisplay_(j.Customer_Phone),
         items: itemsByJob[j.Job_ID] || [],
+        materialUsage: usageByJob[j.Job_ID] || [],
         forms: f,
         formSummary: {
           problemDescription: probDesc,
@@ -764,10 +856,22 @@ function handleRestoreVoidJob_(sess, payload) {
 
   shH.getRange(rowIdx, iStatus + 1).setValue('PENDING_REVIEW');
   const whCostMap = buildVanUnitCostMap_(wb2);
-  sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === jobId && it.Stock_SKU).forEach(it => {
-    const q = Number(it.Qty || 0);
-    if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', q, -q, 'RESTORE_JOB', jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, 'Restored by ' + sess.userId);
-  });
+  const shUsage = wb3.getSheetByName('Job_Material_Usage');
+  const usageRows = shUsage ? sheetToObjects_(shUsage).filter(u => u.Job_ID === jobId && u.Stock_SKU) : [];
+  if (usageRows.length > 0) {
+    usageRows.forEach(u => {
+      const q = Number(u.Actual_Used_Qty || 0);
+      const fq = Number(u.Free_Package_Qty || 0);
+      const bq = Number(u.Billed_Extra_Qty || 0);
+      if (q > 0) adjustVanBalance_(wb2, plate, u.Stock_SKU, 'Total_Job_Used', q, -q, 'RESTORE_JOB', jobId, sess.userId, whCostMap[u.Stock_SKU] || 0, 'Restored by ' + sess.userId, { freeDelta: fq, billedDelta: bq });
+    });
+  } else {
+    sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === jobId && it.Stock_SKU).forEach(it => {
+      const q = Number(it.Qty || 0);
+      if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', q, -q, 'RESTORE_JOB', jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, 'Restored by ' + sess.userId);
+    });
+  }
+  try { syncSingleVanSheetTab_(wb2, plate, false); } catch (_) {}
   appendAudit_(sess, 'RESTORE_JOB', 'JOB', jobId, { plate });
   return { ok: true, jobId };
 }
@@ -834,6 +938,7 @@ function handleIssueDocument_(sess, payload) {
         break;
       }
     }
+    try { updateFeishuExportDocNo_(wb3, payload.sourceJobId, docNo, payload.docType); } catch (_) {}
   }
   return { ok: true, doc };
 }
@@ -946,6 +1051,7 @@ function handleCreateWarehouseSku_(sess, payload) {
   vehicles.forEach(v => {
     shCap.appendRow([v.Plate_No, sku, nameTh, vanUnit, 0, cap, nowStr, sess.userId]);
     shBal.appendRow([v.Plate_No, sku, nameTh, vanUnit, 0, 0, 0, 0, 0, 0, cap, cap, 'ปกติ']);
+    try { syncSingleVanSheetTab_(wb2, v.Plate_No, false); } catch (_) {}
   });
 
   if (openQty > 0) {
@@ -1084,7 +1190,23 @@ function handleGetCostAnalytics_(payload) {
   const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID && j.Review_Status !== 'VOID' && j.Review_Status !== 'PRE_INSTALL');
   const jobMap = {};
   jobs.forEach(j => { jobMap[j.Job_ID] = j; });
-  const items = sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Stock_SKU && jobMap[it.Job_ID]);
+  const shUsage = wb3.getSheetByName('Job_Material_Usage');
+  const usageRows = shUsage ? sheetToObjects_(shUsage).filter(u => u.Stock_SKU && jobMap[u.Job_ID]) : [];
+  const jobsWithUsage = {};
+  usageRows.forEach(u => { jobsWithUsage[u.Job_ID] = true; });
+  // Combine v3.5 actual material usage (free set + billed) with legacy pre-v3.5 Job_Items
+  const items = [
+    ...usageRows.map(u => ({
+      Job_ID: u.Job_ID,
+      Stock_SKU: u.Stock_SKU,
+      Item_Name: u.Item_Name,
+      Unit: u.Unit,
+      Qty: Number(u.Actual_Used_Qty || 0),
+      Unit_Cost_Snapshot: Number(u.Unit_Cost_Snapshot || 0),
+      Line_Cost: Number(u.Total_Cost || 0)
+    })),
+    ...sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Stock_SKU && jobMap[it.Job_ID] && !jobsWithUsage[it.Job_ID] && it.Stock_Deducted !== 'VIA_ACTUAL_USAGE')
+  ];
 
   function inPeriod(dateVal, p) {
     const d = normalizeDateStr_(dateVal);
@@ -1295,10 +1417,22 @@ function handleReviewJob_(sess, payload) {
 
       if (payload.status === 'VOID' && oldStatus !== 'VOID') {
         const whCostMap = buildVanUnitCostMap_(wb2);
-        sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === payload.jobId && it.Stock_SKU).forEach(it => {
-          const q = Number(it.Qty || 0);
-          if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', -q, q, 'VOID_RETURN', payload.jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, payload.reason || 'VOID');
-        });
+        const shUsage = wb3.getSheetByName('Job_Material_Usage');
+        const usageRows = shUsage ? sheetToObjects_(shUsage).filter(u => u.Job_ID === payload.jobId && u.Stock_SKU) : [];
+        if (usageRows.length > 0) {
+          usageRows.forEach(u => {
+            const q = Number(u.Actual_Used_Qty || 0);
+            const fq = Number(u.Free_Package_Qty || 0);
+            const bq = Number(u.Billed_Extra_Qty || 0);
+            if (q > 0) adjustVanBalance_(wb2, plate, u.Stock_SKU, 'Total_Job_Used', -q, q, 'VOID_RETURN', payload.jobId, sess.userId, whCostMap[itSku_(u)] || 0, payload.reason || 'VOID', { freeDelta: -fq, billedDelta: -bq });
+          });
+        } else {
+          sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => it.Job_ID === payload.jobId && it.Stock_SKU).forEach(it => {
+            const q = Number(it.Qty || 0);
+            if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', -q, q, 'VOID_RETURN', payload.jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, payload.reason || 'VOID');
+          });
+        }
+        try { syncSingleVanSheetTab_(wb2, plate, false); } catch (_) {}
       }
       return { ok: true };
     }
@@ -1363,10 +1497,15 @@ function handleApproveTransfer_(sess, payload) {
   const hdr = data[0];
   for (let r = 1; r < data.length; r++) {
     if (String(data[r][0]) === payload.tfNo) {
+      const prevStatus = String(data[r][hdr.indexOf('Status')] || '');
       const st = payload.decision === 'REJECT' ? 'REJECTED' : (payload.instantReceive ? 'RECEIVED' : 'APPROVED');
       sh.getRange(r + 1, hdr.indexOf('Status') + 1).setValue(st);
       sh.getRange(r + 1, hdr.indexOf('Approved_By') + 1).setValue(sess.userId);
       sh.getRange(r + 1, hdr.indexOf('Approved_At') + 1).setValue(new Date().toISOString());
+      if (st === 'RECEIVED' && prevStatus !== 'RECEIVED') {
+        if (hdr.indexOf('Received_At') >= 0) sh.getRange(r + 1, hdr.indexOf('Received_At') + 1).setValue(new Date().toISOString());
+        applyReceivedTransferToStock_(wb2, data[r], hdr, sess.userId);
+      }
       return { ok: true, status: st };
     }
   }
@@ -1380,12 +1519,54 @@ function handleConfirmTransferReceipt_(sess, payload) {
   const hdr = data[0];
   for (let r = 1; r < data.length; r++) {
     if (String(data[r][0]) === payload.tfNo) {
+      const prevStatus = String(data[r][hdr.indexOf('Status')] || '');
       sh.getRange(r + 1, hdr.indexOf('Status') + 1).setValue('RECEIVED');
       sh.getRange(r + 1, hdr.indexOf('Received_At') + 1).setValue(new Date().toISOString());
+      if (prevStatus !== 'RECEIVED') {
+        applyReceivedTransferToStock_(wb2, data[r], hdr, sess.userId);
+      }
       return { ok: true };
     }
   }
   return { ok: false, error: 'TF not found' };
+}
+
+function applyReceivedTransferToStock_(wb2, rowArr, hdr, actorId) {
+  const tfNo = String(rowArr[0] || '');
+  const tfType = String(rowArr[hdr.indexOf('Type')] || 'REQUEST').toUpperCase();
+  const plate = String(rowArr[hdr.indexOf('Plate_No')] || '');
+  let items = [];
+  try { items = JSON.parse(rowArr[hdr.indexOf('Items_JSON')] || '[]'); } catch (_) {}
+  if (!plate || !items.length) return;
+
+  const shWh = wb2.getSheetByName('Warehouse_Stock');
+  const whData = shWh.getDataRange().getValues();
+  const whHdr = whData[0];
+  const iWhSku = whHdr.indexOf('Stock_SKU'), iWhQty = whHdr.indexOf('WH_On_Hand'), iWhConv = whHdr.indexOf('Conversion_Factor');
+  const iWhName = whHdr.indexOf('Item_Name_TH'), iWhUnit = whHdr.indexOf('Unit'), iWhCost = whHdr.indexOf('WH_Unit_Cost');
+  const vanCostMap = buildVanUnitCostMap_(wb2);
+
+  items.forEach(it => {
+    const sku = String(it.sku || '').trim().toUpperCase();
+    const vanQty = round2_(Number(it.qty || 0));
+    if (!sku || vanQty <= 0) return;
+    if (tfType === 'RETURN') {
+      adjustVanBalance_(wb2, plate, sku, 'Total_Return_Out', vanQty, -vanQty, 'TF_RETURN_OUT', tfNo, actorId, vanCostMap[sku] || 0, 'คืนคลัง ' + tfNo);
+    } else {
+      adjustVanBalance_(wb2, plate, sku, 'Total_Transfer_In', vanQty, vanQty, 'TF_IN', tfNo, actorId, vanCostMap[sku] || 0, 'เบิกขึ้นรถ ' + tfNo);
+    }
+    for (let r = 1; r < whData.length; r++) {
+      if (String(whData[r][iWhSku]).trim().toUpperCase() === sku) {
+        const conv = Math.max(0.001, Number(whData[r][iWhConv] || 1));
+        const whDelta = round2_((tfType === 'RETURN' ? 1 : -1) * (vanQty / conv));
+        const nextWh = round2_(Number(whData[r][iWhQty] || 0) + whDelta);
+        shWh.getRange(r + 1, iWhQty + 1).setValue(nextWh);
+        appendLedger_(wb2, 'WH-BANGNA', sku, whData[r][iWhName], whData[r][iWhUnit], tfType === 'RETURN' ? 'TF_RETURN_IN' : 'TF_ISSUE_OUT', whDelta, tfNo, actorId, Number(whData[r][iWhCost] || 0), plate);
+        break;
+      }
+    }
+  });
+  try { syncSingleVanSheetTab_(wb2, plate, false); } catch (_) {}
 }
 
 function handleGetStockLedger_(payload) {
@@ -1401,26 +1582,35 @@ function handleUpdateVehicleCap_(sess, payload) {
   const sh = wb2.getSheetByName('Vehicle_Stock_Balance');
   const data = sh.getDataRange().getValues();
   const hdr = data[0];
+  const iOpen = hdr.indexOf('Opening_Qty');
+  const iMax = hdr.indexOf('Max_Cap');
+  const iCur = hdr.indexOf('Current_On_Van');
+  const iAvail = hdr.indexOf('Available_To_Request');
   (payload.updates || []).forEach(u => {
     for (let r = 1; r < data.length; r++) {
       if (String(data[r][0]) === payload.plate && String(data[r][1]) === u.sku) {
-        sh.getRange(r + 1, hdr.indexOf('Opening_Qty') + 1).setValue(u.openingQty);
-        sh.getRange(r + 1, hdr.indexOf('Max_Cap') + 1).setValue(u.maxCap);
+        const oldOpen = Number(data[r][iOpen] || 0);
+        const newOpen = Number(u.openingQty || 0);
+        const newMax = Number(u.maxCap || 0);
+        const deltaOpen = round2_(newOpen - oldOpen);
+        const newCur = round2_(Number(data[r][iCur] || 0) + deltaOpen);
+        sh.getRange(r + 1, iOpen + 1).setValue(newOpen);
+        sh.getRange(r + 1, iMax + 1).setValue(newMax);
+        if (deltaOpen !== 0 && iCur >= 0) sh.getRange(r + 1, iCur + 1).setValue(newCur);
+        if (iAvail >= 0) sh.getRange(r + 1, iAvail + 1).setValue(Math.max(0, round2_(newMax - newCur)));
         break;
       }
     }
   });
+  try { syncSingleVanSheetTab_(wb2, payload.plate, false); } catch (_) {}
   return { ok: true };
 }
 
 function handleSubmitStockAudit_(sess, payload) {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
-  const sh = wb2.getSheetByName('Stock_Audit');
-  (payload.counts || []).forEach(c => {
-    const aid = nextSeq_('SEQ_AUD', 'AUD');
-    sh.appendRow([aid, todayIso_(), payload.plate, c.sku, c.sku, '', 0, c.physicalCount, 0, 'บันทึกแล้ว', sess.userId, c.note || '']);
-  });
-  return { ok: true };
+  const applied = applyPhysicalCountsToVan_(wb2, payload.plate, payload.counts || [], sess.userId, 'ADMIN_WEB');
+  try { syncSingleVanSheetTab_(wb2, payload.plate, true); } catch (_) {}
+  return { ok: true, adjustedCount: applied.adjustedCount, totalChecked: applied.totalChecked };
 }
 
 function handleGetAudits_() {
@@ -1431,9 +1621,21 @@ function handleGetAudits_() {
 function handleSaveVehicle_(sess, payload) {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   const shV = wb2.getSheetByName('Vehicles');
+  const plate = String(payload.plate || '').trim();
   const nextId = 'VEH-' + String(shV.getLastRow()).padStart(2, '0');
-  shV.appendRow([nextId, payload.plate, 'Bangna 邦纳', '', '', 'ใช้งาน', 'Added by ' + sess.userId]);
-  return { ok: true, plate: payload.plate };
+  shV.appendRow([nextId, plate, 'Bangna 邦纳', '', '', 'ใช้งาน', 'Added by ' + sess.userId]);
+  // Seed default SKU rows in Vehicle_Stock_Balance & create dedicated per-van sheet tab immediately!
+  const whRows = sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU);
+  const shBal = wb2.getSheetByName('Vehicle_Stock_Balance');
+  const existing = sheetToObjects_(shBal).some(b => String(b.Plate_No) === plate);
+  if (!existing && whRows.length) {
+    whRows.forEach(w => {
+      const cap = 20;
+      shBal.appendRow([plate, w.Stock_SKU, w.Item_Name_TH, w.Van_Unit || w.Unit || 'ชิ้น', 0, 0, 0, 0, 0, 0, cap, cap, 'ปกติ']);
+    });
+  }
+  try { syncSingleVanSheetTab_(wb2, plate, false); } catch (_) {}
+  return { ok: true, plate };
 }
 
 function handleCleanupDailyMedia_(sess, payload) {
@@ -1464,17 +1666,26 @@ function buildVanUnitCostMap_(wb2) {
   return map;
 }
 
-function adjustVanBalance_(wb2, plate, sku, colName, colDelta, ledgerDelta, moveType, refDoc, actorId, unitCost, note) {
+function adjustVanBalance_(wb2, plate, sku, colName, colDelta, ledgerDelta, moveType, refDoc, actorId, unitCost, note, splitUsage) {
   const sh = wb2.getSheetByName('Vehicle_Stock_Balance');
+  if (splitUsage) ensureHeaders_(sh, ['Free_Pkg_Used', 'Billed_Extra_Used']);
   const data = sh.getDataRange().getValues();
   const hdr = data[0];
   const iCol = hdr.indexOf(colName);
   const iCur = hdr.indexOf('Current_On_Van');
   const iCap = hdr.indexOf('Max_Cap');
   const iAvail = hdr.indexOf('Available_To_Request');
+  const iFree = hdr.indexOf('Free_Pkg_Used');
+  const iBilled = hdr.indexOf('Billed_Extra_Used');
   for (let r = 1; r < data.length; r++) {
     if (String(data[r][0]) === plate && String(data[r][1]) === sku) {
       if (iCol >= 0) sh.getRange(r + 1, iCol + 1).setValue(round2_(Number(data[r][iCol] || 0) + colDelta));
+      if (splitUsage && iFree >= 0 && splitUsage.freeDelta) {
+        sh.getRange(r + 1, iFree + 1).setValue(round2_(Number(data[r][iFree] || 0) + Number(splitUsage.freeDelta)));
+      }
+      if (splitUsage && iBilled >= 0 && splitUsage.billedDelta) {
+        sh.getRange(r + 1, iBilled + 1).setValue(round2_(Number(data[r][iBilled] || 0) + Number(splitUsage.billedDelta)));
+      }
       const newCur = round2_(Number(data[r][iCur] || 0) + ledgerDelta);
       sh.getRange(r + 1, iCur + 1).setValue(newCur);
       if (iAvail >= 0 && iCap >= 0) sh.getRange(r + 1, iAvail + 1).setValue(Math.max(0, round2_(Number(data[r][iCap] || 0) - newCur)));
@@ -1588,6 +1799,11 @@ function formatPhoneForSheet_(raw) {
 
 var FEISHU_QA_HEADERS = [
   'SO_Number', 'Service_Date', 'Job_ID', 'Category', 'Tech_Name', 'Plate_No', 'Customer_Name',
+  'IDU (AC)', 'ODU (AC)', 'Vacuum (AC)', 'SN (AC/Product)',
+  'Wire and plug in (WM)',
+  'Water system (WM)',
+  'Service charge (Have / No have)',
+  'Total Price 总价',
   'Connected to Mi Home App？',
   'SatisfactionForm',
   'Service Order Signature',
@@ -1596,6 +1812,7 @@ var FEISHU_QA_HEADERS = [
   'Video of cleaning the room',
   'Service Charge Form',
   'Invoice No',
+  'Tax No. 税号',
   'รูปอื่นๆ',
   'Drive_Folder_URL',
   'Submitted_At'
@@ -1625,6 +1842,9 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
   };
   var otherUrls = photos.filter(function (p) { return p && p.url && !mainTags[p.tag]; }).map(function (p) { return p.url; });
   var probDesc = String(payload.customRiskNote || '').trim() || 'No';
+  var grandTotal = Number(headObj.Grand_Total || 0);
+  var isWasher = String(headObj.Category || '').toLowerCase() === 'washer';
+  var isAir = String(headObj.Category || '').toLowerCase() === 'air';
 
   var rowObj = {
     'SO_Number': headObj.SO_Number || '',
@@ -1634,19 +1854,48 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
     'Tech_Name': headObj.Tech_Name || '',
     'Plate_No': headObj.Plate_No || '',
     'Customer_Name': headObj.Customer_Name || '',
+    'IDU (AC)': isAir ? (byTag.IDU_16C || 'No') : 'No',
+    'ODU (AC)': isAir ? (byTag.ODU_WIDE || 'No') : 'No',
+    'Vacuum (AC)': isAir ? (byTag.VACUUM_APP || 'No') : 'No',
+    'SN (AC/Product)': byTag.REMOTE_SN || byTag.PRODUCT_SN || 'No',
+    'Wire and plug in (WM)': isWasher ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION || 'No') : 'No',
+    'Water system (WM)': isWasher ? (byTag.WM_PIPING || 'No') : 'No',
+    'Service charge (Have / No have)': grandTotal > 0 ? 'Have' : 'No have',
+    'Total Price 总价': grandTotal > 0 ? String(grandTotal) : '0',
     'Connected to Mi Home App？': byTag.MI_HOME_APP || 'No',
     'SatisfactionForm': byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || 'No',
     'Service Order Signature': byTag.RISK_WAIVER_IMG || 'No',
     'Problem description': probDesc || 'No',
     'Phone number on the User Manual': byTag.LINE_OA_PHOTO || 'No',
     'Video of cleaning the room': byTag.CLEANING_VIDEO || 'No',
-    'Service Charge Form': byTag.SERVICE_CHARGE_IMG || 'No',
-    'Invoice No': byTag.SLIP || headObj.Slip_Drive_URL || 'No',
+    'Service Charge Form': grandTotal > 0 ? (byTag.SERVICE_CHARGE_IMG || 'No') : (byTag.SERVICE_CHARGE_IMG || 'No'),
+    'Invoice No': byTag.SLIP || headObj.Slip_Drive_URL || headObj.Linked_Doc_No || 'No',
+    'Tax No. 税号': headObj.Linked_Doc_No || (headObj.Customer_Tax_ID ? String(headObj.Customer_Tax_ID).replace(/^'/, '') : 'No'),
     'รูปอื่นๆ': otherUrls.length ? otherUrls.join('\n') : 'No',
     'Drive_Folder_URL': headObj.Drive_Folder_URL || '',
     'Submitted_At': nowIso || ''
   };
   appendByHeader_(sh, hdr, rowObj);
+}
+
+function updateFeishuExportDocNo_(wb3, jobId, docNo, docType) {
+  var sh = wb3.getSheetByName('Feishu_QA_Export');
+  if (!sh || sh.getLastRow() < 2) return;
+  var data = sh.getDataRange().getValues();
+  var hdr = data[0];
+  var iJob = hdr.indexOf('Job_ID');
+  var iTax = hdr.indexOf('Tax No. 税号');
+  var iInv = hdr.indexOf('Invoice No');
+  if (iJob < 0) return;
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][iJob]) === String(jobId)) {
+      if (iTax >= 0) sh.getRange(r + 1, iTax + 1).setValue(docNo);
+      if (iInv >= 0 && (String(data[r][iInv] || '') === '' || String(data[r][iInv]) === 'No') && docType === 'RECEIPT') {
+        sh.getRange(r + 1, iInv + 1).setValue(docNo);
+      }
+      break;
+    }
+  }
 }
 
 function shareAllExistingMediaPublic() {
@@ -1837,4 +2086,338 @@ function handleSaveCatalogItem_(sess, payload) {
   appendByHeader_(sh, hdr, rowObj);
   appendAudit_(sess, 'CREATE_CATALOG_PRICE', 'CATALOG', newId, { nameTh: nameTh, price: price, unit: unit });
   return { ok: true, id: newId, price: price };
+}
+
+/* ============================================================
+ * V3.5 UPGRADE: ACTUAL MATERIAL USAGE SHEET + PER-VEHICLE STOCK TABS (WB2)
+ *   - Dedicated tab per license plate (e.g. 4ฒฌ3421 .. 4ฒญ4174) inside WB2
+ *   - Readable roll+remainder conversion ("2 ม้วน + เศษ 35 m")
+ *   - Editable yellow Physical Count column + live Variance formula
+ *   - Two-way sync from Google Sheets menu OR Admin Console!
+ * ============================================================ */
+function itSku_(u) { return String((u && u.Stock_SKU) || '').trim(); }
+
+var MATERIAL_USAGE_HEADERS = [
+  'Usage_ID', 'Job_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category',
+  'Tech_ID', 'Tech_Name', 'Stock_SKU', 'Item_Name', 'Unit',
+  'Free_Package_Qty', 'Billed_Extra_Qty', 'Actual_Used_Qty',
+  'Unit_Cost_Snapshot', 'Total_Cost', 'Confirmed_At'
+];
+
+function getOrCreateMaterialUsageSheet_(wb3) {
+  var sh = wb3.getSheetByName('Job_Material_Usage');
+  if (!sh) {
+    sh = wb3.insertSheet('Job_Material_Usage');
+    sh.appendRow(MATERIAL_USAGE_HEADERS);
+    sh.setFrozenRows(1);
+  } else {
+    ensureHeaders_(sh, MATERIAL_USAGE_HEADERS);
+  }
+  return sh;
+}
+
+var MAIN_200_SKUS_ = {
+  CM40: 1, CM59: 1, CM14: 1, CM78: 1, CM67: 1, CM09: 1, CM50: 1, CM53: 1, CM66: 1
+};
+var BULK_ROLL_SKUS_ = {
+  CM11: 1, CM77: 1, CM12: 1, CM13: 1, CM08: 1, CM07: 1, CM06: 1, CM05: 1,
+  CM01: 1, CM02: 1, CM03: 1, CM04: 1, CM10: 1, CM60: 1, CM49: 1
+};
+
+function classifySkuGroupServer_(sku, whRow) {
+  var k = String(sku || '').trim().toUpperCase();
+  if (MAIN_200_SKUS_[k]) return { order: 1, label: '1. อุปกรณ์หลัก (≥200฿)' };
+  if (BULK_ROLL_SKUS_[k]) return { order: 2, label: '2. สายไฟ/ท่อเบิกยกม้วน' };
+  var conv = Number((whRow && whRow.Conversion_Factor) || 1);
+  var whCost = Number((whRow && whRow.WH_Unit_Cost) || 0);
+  var vanCost = Number((whRow && whRow.Van_Unit_Cost) || (conv > 0 ? whCost / conv : 0));
+  if (vanCost >= 200) return { order: 1, label: '1. อุปกรณ์หลัก (≥200฿)' };
+  if (conv > 1 || (whRow && (whRow.Unit === 'ม้วน' || whRow.Unit === 'เส้น'))) return { order: 2, label: '2. สายไฟ/ท่อเบิกยกม้วน' };
+  return { order: 3, label: '3. วัสดุสิ้นเปลืองทั่วไป' };
+}
+
+function formatRollBalanceServer_(qty, convFactor, whUnit, vanUnit) {
+  var q = round2_(Number(qty || 0));
+  var conv = Number(convFactor || 1);
+  var vU = vanUnit || whUnit || 'ชิ้น';
+  var wU = whUnit || vU;
+  if (!(conv > 1)) return q + ' ' + vU;
+  var sign = q < 0 ? '-' : '';
+  var absQ = Math.abs(q);
+  var fullRolls = Math.floor((absQ + 1e-9) / conv);
+  var rem = round2_(absQ - fullRolls * conv);
+  if (fullRolls > 0 && rem > 0) return sign + fullRolls + ' ' + wU + ' + เศษ ' + rem + ' ' + vU;
+  if (fullRolls > 0) return sign + fullRolls + ' ' + wU + 'เต็ม (' + q + ' ' + vU + ')';
+  return q + ' ' + vU + ' (0 ' + wU + ')';
+}
+
+function syncSingleVanSheetTab_(wb2, plateRaw, clearPhysicalInputs) {
+  var plate = String(plateRaw || '').trim();
+  if (!plate) return null;
+  var whMap = {};
+  sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).forEach(function (w) {
+    if (w.Stock_SKU) whMap[String(w.Stock_SKU).trim().toUpperCase()] = w;
+  });
+  var balRows = sheetToObjects_(wb2.getSheetByName('Vehicle_Stock_Balance')).filter(function (b) {
+    return String(b.Plate_No || '').trim() === plate && b.Stock_SKU;
+  });
+  if (!balRows.length) return null;
+
+  var sh = wb2.getSheetByName(plate);
+  var savedCounts = {};
+  if (!sh) {
+    sh = wb2.insertSheet(plate);
+  } else if (!clearPhysicalInputs && sh.getLastRow() >= 3) {
+    // Preserve any pending physical counts typed into Col K before sync
+    var prev = sh.getRange(3, 1, sh.getLastRow() - 2, 13).getValues();
+    prev.forEach(function (r) {
+      var k = String(r[0] || '').trim().toUpperCase();
+      var phyVal = r[10];
+      var noteVal = r[12];
+      if (k && (phyVal !== '' && phyVal !== null || String(noteVal || '').trim() !== '')) {
+        savedCounts[k] = { phy: phyVal, note: noteVal };
+      }
+    });
+  }
+
+  var enriched = balRows.map(function (b) {
+    var sku = String(b.Stock_SKU || '').trim().toUpperCase();
+    var w = whMap[sku] || {};
+    var grp = classifySkuGroupServer_(sku, w);
+    var conv = Number(w.Conversion_Factor || 1);
+    var whUnit = String(w.Unit || b.Unit || 'ชิ้น');
+    var vanUnit = String(b.Unit || w.Van_Unit || whUnit);
+    var cur = round2_(Number(b.Current_On_Van || 0));
+    return {
+      sku: sku,
+      grpOrder: grp.order,
+      grpLabel: grp.label,
+      name: String(b.Item_Name || w.Item_Name_TH || sku),
+      openQty: round2_(Number(b.Opening_Qty || 0)),
+      tfIn: round2_(Number(b.Total_Transfer_In || 0)),
+      used: round2_(Number(b.Total_Job_Used || 0)),
+      retOut: round2_(Number(b.Total_Return_Out || 0)),
+      cur: cur,
+      readable: formatRollBalanceServer_(cur, conv, whUnit, vanUnit),
+      unit: vanUnit,
+      maxCap: round2_(Number(b.Max_Cap || 0))
+    };
+  });
+
+  enriched.sort(function (a, b) {
+    if (a.grpOrder !== b.grpOrder) return a.grpOrder - b.grpOrder;
+    return a.sku.localeCompare(b.sku);
+  });
+
+  sh.clearContents();
+  var nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm');
+  var banner = '🚚 ใบนับสต็อกประจำรถทะเบียน: ' + plate + '  |  อัปเดตล่าสุด: ' + nowStr + '  |  วิธีนับ: พิมพ์ตัวเลขลงช่องสีเหลือง "ยอดนับจริง (คอลัมน์ K)" แล้วกดปุ่มดึงยอดนับจริงในหน้า Admin (หรือเมนู 📦 สต็อกรถ PCT ด้านบน)';
+  sh.getRange(1, 1).setValue(banner);
+  sh.getRange(1, 1, 1, 14).merge().setBackground('#EFF6FF').setFontColor('#0F4C81').setFontWeight('bold').setFontSize(11);
+
+  var headers = [
+    'รหัส SKU',
+    'กลุ่มวัสดุ',
+    'รายการอุปกรณ์',
+    'ยอดยกมา',
+    'เบิกเข้า',
+    'ใช้จริงสะสม',
+    'คืนคลัง',
+    'คงเหลือในระบบ',
+    'แปลงหน่วยนับง่าย (ม้วน+เศษ)',
+    'หน่วยย่อย',
+    '✏️ ยอดนับจริง (กรอกช่องนี้)',
+    'ผลต่าง (นับจริง - ระบบ)',
+    'หมายเหตุตรวจนับ',
+    'เพดานรถ (Max Cap)'
+  ];
+  sh.getRange(2, 1, 1, headers.length).setValues([headers])
+    .setBackground('#0F4C81').setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center');
+  sh.setFrozenRows(2);
+
+  var outRows = [];
+  var formulas = [];
+  enriched.forEach(function (it, idx) {
+    var rNum = idx + 3;
+    var sv = savedCounts[it.sku] || null;
+    outRows.push([
+      it.sku,
+      it.grpLabel,
+      it.name,
+      it.openQty,
+      it.tfIn,
+      it.used,
+      it.retOut,
+      it.cur,
+      it.readable,
+      it.unit,
+      sv && sv.phy !== '' && sv.phy != null ? sv.phy : '',
+      '',
+      sv && sv.note ? sv.note : '',
+      it.maxCap
+    ]);
+    formulas.push(['=IF(ISBLANK(K' + rNum + '), "", K' + rNum + '-H' + rNum + ')']);
+  });
+
+  if (outRows.length) {
+    sh.getRange(3, 1, outRows.length, headers.length).setValues(outRows);
+    sh.getRange(3, 12, formulas.length, 1).setFormulas(formulas);
+    // Highlight Physical Count input column (Col K) in soft yellow for easy counting
+    sh.getRange(3, 11, outRows.length, 1).setBackground('#FEF9C3').setFontWeight('bold');
+    sh.getRange(3, 9, outRows.length, 1).setBackground('#F0FDF4').setFontColor('#065F46').setFontWeight('bold');
+  }
+  return { plate: plate, rowCount: outRows.length };
+}
+
+function syncAllVanSheetTabs() {
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  var plates = sheetToObjects_(wb2.getSheetByName('Vehicles'))
+    .map(function (v) { return String(v.Plate_No || '').trim(); })
+    .filter(Boolean);
+  var synced = [];
+  plates.forEach(function (pl) {
+    var r = syncSingleVanSheetTab_(wb2, pl, false);
+    if (r) synced.push(r.plate);
+  });
+  return { ok: true, plates: synced, count: synced.length, sheetUrl: wb2.getUrl() };
+}
+
+function handleSyncVanStockSheets_(sess, payload) {
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  if (payload && payload.plate && payload.plate !== 'ALL') {
+    var one = syncSingleVanSheetTab_(wb2, payload.plate, Boolean(payload.clearInputs));
+    return { ok: true, plates: one ? [one.plate] : [], count: one ? 1 : 0, sheetUrl: wb2.getUrl() };
+  }
+  var res = syncAllVanSheetTabs();
+  appendAudit_(sess, 'SYNC_VAN_TABS', 'INVENTORY', 'ALL_VANS', { count: res.count });
+  return res;
+}
+
+function applyPhysicalCountsToVan_(wb2, plate, counts, actorId, sourceTag) {
+  var shBal = wb2.getSheetByName('Vehicle_Stock_Balance');
+  var shAud = wb2.getSheetByName('Stock_Audit');
+  var data = shBal.getDataRange().getValues();
+  var hdr = data[0];
+  var iCur = hdr.indexOf('Current_On_Van');
+  var iCap = hdr.indexOf('Max_Cap');
+  var iAvail = hdr.indexOf('Available_To_Request');
+  var vanCostMap = buildVanUnitCostMap_(wb2);
+  var adjustedCount = 0;
+  var totalChecked = 0;
+
+  (counts || []).forEach(function (c) {
+    var sku = String(c.sku || '').trim().toUpperCase();
+    if (!sku || c.physicalCount === '' || c.physicalCount === null || isNaN(Number(c.physicalCount))) return;
+    var phy = round2_(Number(c.physicalCount));
+    for (var r = 1; r < data.length; r++) {
+      if (String(data[r][0]).trim() === String(plate).trim() && String(data[r][1]).trim().toUpperCase() === sku) {
+        totalChecked++;
+        var sys = round2_(Number(data[r][iCur] || 0));
+        var diff = round2_(phy - sys);
+        var itemName = String(data[r][2] || sku);
+        var unit = String(data[r][3] || 'ชิ้น');
+        var aid = nextSeq_('SEQ_AUD', 'AUD');
+        var statusTxt = diff === 0 ? 'ตรงยอด' : (diff > 0 ? 'เกินระบบ (+' + diff + ')' : 'ขาดจากระบบ (' + diff + ')');
+        shAud.appendRow([
+          aid, todayIso_(), plate, sku, itemName, unit,
+          sys, phy, diff, statusTxt, actorId,
+          (sourceTag ? '[' + sourceTag + '] ' : '') + String(c.note || '')
+        ]);
+        if (diff !== 0) {
+          adjustedCount++;
+          shBal.getRange(r + 1, iCur + 1).setValue(phy);
+          if (iAvail >= 0 && iCap >= 0) {
+            shBal.getRange(r + 1, iAvail + 1).setValue(Math.max(0, round2_(Number(data[r][iCap] || 0) - phy)));
+          }
+          appendLedger_(wb2, plate, sku, itemName, unit, 'AUDIT_ADJUST', diff, aid, actorId, vanCostMap[sku] || 0, 'ปรับยอดตรวจนับสต็อกจริง (' + sys + ' -> ' + phy + ') ' + String(c.note || ''));
+        }
+        break;
+      }
+    }
+  });
+  return { adjustedCount: adjustedCount, totalChecked: totalChecked };
+}
+
+function importVanSheetAuditForPlate_(wb2, plate, actorId) {
+  var sh = wb2.getSheetByName(plate);
+  if (!sh || sh.getLastRow() < 3) return { plate: plate, totalChecked: 0, adjustedCount: 0 };
+  var vals = sh.getRange(3, 1, sh.getLastRow() - 2, 13).getValues();
+  var counts = [];
+  vals.forEach(function (r) {
+    var sku = String(r[0] || '').trim().toUpperCase();
+    var phy = r[10];
+    var note = String(r[12] || '').trim();
+    if (sku && phy !== '' && phy !== null && !isNaN(Number(phy))) {
+      counts.push({ sku: sku, physicalCount: Number(phy), note: note });
+    }
+  });
+  if (!counts.length) return { plate: plate, totalChecked: 0, adjustedCount: 0 };
+  var res = applyPhysicalCountsToVan_(wb2, plate, counts, actorId, 'SHEET_TAB');
+  syncSingleVanSheetTab_(wb2, plate, true);
+  return { plate: plate, totalChecked: res.totalChecked, adjustedCount: res.adjustedCount };
+}
+
+function handleImportVanSheetAudit_(sess, payload) {
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  var targetPlate = String((payload && payload.plate) || '').trim();
+  var targets = [];
+  if (targetPlate && targetPlate !== 'ALL') {
+    targets = [targetPlate];
+  } else {
+    targets = sheetToObjects_(wb2.getSheetByName('Vehicles')).map(function (v) { return String(v.Plate_No || '').trim(); }).filter(Boolean);
+  }
+  var totalChecked = 0, adjustedCount = 0, processedPlates = [];
+  targets.forEach(function (pl) {
+    var r = importVanSheetAuditForPlate_(wb2, pl, sess.userId);
+    if (r.totalChecked > 0) {
+      totalChecked += r.totalChecked;
+      adjustedCount += r.adjustedCount;
+      processedPlates.push(pl);
+    }
+  });
+  appendAudit_(sess, 'IMPORT_SHEET_AUDIT', 'INVENTORY', targetPlate || 'ALL', { processedPlates: processedPlates, totalChecked: totalChecked, adjustedCount: adjustedCount });
+  return { ok: true, processedPlates: processedPlates, totalChecked: totalChecked, adjustedCount: adjustedCount };
+}
+
+/* Custom Menu when opening WB2 directly in Google Sheets */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('📦 สต็อกรถ PCT')
+      .addItem('🔄 สร้าง/รีเฟรชแท็บแยกตามทะเบียนรถทุกคัน', 'syncAllVanSheetTabs')
+      .addItem('✅ บันทึกยอดนับจริงจากแท็บรถที่เปิดอยู่', 'applyActiveVanSheetAuditMenu')
+      .addItem('✅ บันทึกยอดนับจริงจากแท็บรถทุกคัน', 'applyAllVanSheetAuditsMenu')
+      .addToUi();
+  } catch (_) {}
+}
+
+function applyActiveVanSheetAuditMenu() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getActiveSheet();
+  var actor = Session.getActiveUser().getEmail() || 'SHEET_USER';
+  var r = importVanSheetAuditForPlate_(ss, sh.getName(), actor);
+  SpreadsheetApp.getUi().alert('ตรวจนับรถ ' + sh.getName() + ': ตรวจแล้ว ' + r.totalChecked + ' รายการ | ปรับปรุงยอดต่าง ' + r.adjustedCount + ' รายการ');
+}
+
+function applyAllVanSheetAuditsMenu() {
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  var actor = Session.getActiveUser().getEmail() || 'SHEET_USER';
+  var plates = sheetToObjects_(wb2.getSheetByName('Vehicles')).map(function (v) { return String(v.Plate_No || '').trim(); }).filter(Boolean);
+  var totC = 0, totA = 0;
+  plates.forEach(function (pl) {
+    var r = importVanSheetAuditForPlate_(wb2, pl, actor);
+    totC += r.totalChecked;
+    totA += r.adjustedCount;
+  });
+  SpreadsheetApp.getUi().alert('ซิงก์ยอดนับจริงครบทุกคันแล้ว: ตรวจรวม ' + totC + ' รายการ | ปรับปรุงยอดต่าง ' + totA + ' รายการ');
+}
+
+function setupV35Schema() {
+  setupV3Schema();
+  var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  getOrCreateMaterialUsageSheet_(wb3);
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  ensureHeaders_(wb2.getSheetByName('Vehicle_Stock_Balance'), ['Free_Pkg_Used', 'Billed_Extra_Used']);
+  var res = syncAllVanSheetTabs();
+  Logger.log('PCT v3.5 Setup Complete! Created/Synced ' + res.count + ' per-vehicle stock tabs in WB2.');
 }

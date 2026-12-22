@@ -305,12 +305,11 @@
           <div class="totals-box" id="cust-totals-box"></div>
           <div id="cust-note-box" class="hidden" style="margin-top:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#78350F;line-height:1.55;"></div>
 
-          <div style="text-align:center;margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#FAFCFF;">
-            <div style="font-weight:700;font-size:14px;color:var(--primary);margin-bottom:8px;" data-i18n="s4.qr_title">สแกน QR ชำระเงินเข้าบัญชีบริษัท</div>
-            <img id="img-qr-payment-step4" src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment')" />
-            <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน</div>
+          <div style="text-align:center;margin-top:14px;padding:14px;border:1.5px solid #10B981;border-radius:12px;background:#F0FDF4;">
+            <div style="font-weight:800;font-size:14.5px;color:#065F46;margin-bottom:8px;" data-i18n="s4.qr_title">สแกน QR Code K SHOP เพื่อชำระเงิน (PromptPay)</div>
+            <img id="img-qr-payment-step4" src="assets/qr-payment.jpg?v=4" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=4';" alt="K SHOP Payment QR" class="qr-img" style="max-width:250px;border:2px solid #10B981;border-radius:12px;" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment')" />
+            <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน (ชำระผ่าน K SHOP เท่านั้น)</div>
             <div id="cust-bank-text" style="margin-top:10px;line-height:1.65;"></div>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank" style="margin-top:8px;" data-i18n="s4.copy_bank">📋 คัดลอกเลขบัญชี</button>
           </div>
 
           <div style="margin-top:14px;">
@@ -430,20 +429,41 @@
         </div>
       </div>
 
-      <!-- STEP 6: TECHNICIAN-ONLY SO COMPLETE CHECKLIST -->
+      <!-- STEP 6: TECHNICIAN-ONLY SO COMPLETE CHECKLIST + ACTUAL MATERIAL CONFIRMATION -->
       <div id="job-step-6" class="job-step hidden">
         <div class="card" style="border-left:4px solid var(--primary);">
           <div class="card-title">
-            <span data-i18n="s6.title">🔧 เฉพาะช่าง: Checklist หลังการติดตั้ง (SO Complete)</span>
+            <span data-i18n="s6.title">🔧 เฉพาะช่าง: Checklist & ยืนยันวัสดุใช้จริงหลังจบงาน</span>
             <button class="btn btn-ghost btn-sm" id="btn-tick-all-check" data-i18n="s6.tick_all">ติ๊กผ่านทั้งหมด</button>
           </div>
           <p style="font-size:12px;color:var(--muted);margin:0 0 10px;" data-i18n="s6.desc">
-            หน้านี้แยกไว้สำหรับทีมช่างตรวจสอบความเรียบร้อยก่อนส่งมอบและปิดงาน (ลูกค้าไม่ต้องทำส่วนนี้)
+            หน้านี้แยกไว้สำหรับทีมช่างตรวจสอบความเรียบร้อยและยืนยันปริมาณอุปกรณ์ที่ใช้จริงก่อนปิดงาน (ลูกค้าไม่เห็น)
           </p>
           <div id="checklist-container"></div>
+        </div>
+
+        <div class="card" id="mat-confirm-card" style="border-left:4px solid #059669;">
+          <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+            <span data-i18n="s6.mat_title">📦 ยืนยันอุปกรณ์หลัก (≥200฿) & วัสดุเบิกยกม้วนที่ใช้จริง</span>
+            <span class="badge badge-blue" id="mat-plate-badge">-</span>
+          </div>
+          <p style="font-size:12px;color:#334155;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:9px;padding:8px 10px;margin:0 0 10px;line-height:1.55;" data-i18n="s6.mat_desc">
+            ระบุ "ปริมาณที่ใช้จริงรวมทั้งหมดในงานนี้ (รวมของแถมในเซ็ตฟรี + ส่วนเกินที่คิดเงิน)" ระบบจะนำไปตัดสต็อกรถจุดเดียว ไม่หักซ้ำกับ Step 3
+          </p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.prefillStandardMaterialUsage()" data-i18n="s6.mat_prefill">⚡ ดึงค่ามาตรฐานในเซ็ตฟรี + ที่คิดเงิน</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.openAddExtraStockSkuModal()" data-i18n="s6.mat_add_other">➕ เพิ่มวัสดุอื่นบนรถ</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.resetMaterialUsageZero()" data-i18n="s6.mat_zero">ล้างเป็น 0</button>
+          </div>
+          <div id="mat-confirm-list"></div>
+          <div id="mat-confirm-summary" style="margin-top:10px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:9px 12px;font-size:12.5px;color:#1E3A8A;line-height:1.55;"></div>
+          <label class="check-item" id="mat-confirm-check-wrap" style="background:#ECFDF5;border:1.5px solid #10B981;border-radius:10px;padding:10px 12px;margin-top:10px;">
+            <input type="checkbox" id="mat-usage-confirmed" />
+            <span style="font-weight:700;color:#065F46;font-size:12.5px;" data-i18n="s6.mat_confirm_chk">✅ ยืนยันว่าปริมาณอุปกรณ์หลักและวัสดุเบิกจำนวนมากข้างต้นตรงกับที่ใช้จริงหน้างาน (หากไม่ใช้วัสดุเลย ยอดเป็น 0 ให้ติ๊กยืนยันเช่นกัน)</span>
+          </label>
           <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
             <button class="btn btn-ghost" onclick="MobileApp.goStep(5)" data-i18n="common.back">← ย้อนกลับ</button>
-            <button class="btn btn-primary" onclick="MobileApp.goStep(7)" data-i18n="s6.next">ถัดไป: ถ่ายรูป/อัปโหลด & ปิดงาน →</button>
+            <button class="btn btn-primary" onclick="MobileApp.proceedFromStep6()" data-i18n="s6.next">ถัดไป: ถ่ายรูป/อัปโหลด & ปิดงาน →</button>
           </div>
         </div>
       </div>
@@ -481,7 +501,8 @@
           <div style="font-size:13px;line-height:1.6;">
             <strong data-i18n="s7.confirm_title">ยืนยันก่อนส่งปิดงาน:</strong><br/>
             • <span data-i18n="s7.confirm_1">ระบบจะตรวจเลข Order ครบหลัก, อัปโหลดรูปทีละไฟล์เข้า Google Drive ของ Manager และบันทึกใบงานเข้า Google Sheet</span><br/>
-            • <span id="submit-plate-desc"></span>
+            • <span id="submit-plate-desc"></span><br/>
+            • <span id="submit-mat-summary" style="font-weight:700;color:#065F46;"></span>
           </div>
           <div id="upload-progress-box" class="hidden" style="margin-top:10px;">
             <div id="upload-progress-label" style="font-size:12px;font-weight:700;color:var(--primary);">กำลังเตรียมส่ง...</div>
@@ -550,12 +571,11 @@
         <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;" data-i18n="svc.apk_desc">แสดงเฉพาะในหน้าการตั้งค่านี้ — ดาวน์โหลดไฟล์ APK หรือดูคู่มือติดตั้ง</p>
         <a href="./download.html" class="btn btn-primary btn-block" style="text-decoration:none;" data-i18n="svc.apk_btn">⬇️ ไปหน้าดาวน์โหลด APK & คู่มือติดตั้ง</a>
       </div>
-      <div class="card" style="text-align:center;">
-        <div class="card-title"><span data-i18n="svc.qr_title">💳 QR ชำระเงินบริษัท</span></div>
-        <img src="assets/qr-payment.jpg?v=3" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=3';" alt="Payment QR" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment_svc')" />
-        <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน</div>
+      <div class="card" style="text-align:center;border:1.5px solid #10B981;background:#F0FDF4;">
+        <div class="card-title"><span data-i18n="svc.qr_title">💳 QR ชำระเงิน K SHOP (บริษัท)</span></div>
+        <img src="assets/qr-payment.jpg?v=4" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=4';" alt="K SHOP Payment QR" class="qr-img" style="max-width:250px;border:2px solid #10B981;border-radius:12px;" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment_svc')" />
+        <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน (ชำระผ่าน K SHOP เท่านั้น)</div>
         <div id="svc-bank-info" style="margin-top:10px;line-height:1.65;"></div>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-copy-bank-svc" style="margin-top:8px;" data-i18n="s4.copy_bank">📋 คัดลอกเลขบัญชี</button>
       </div>
       <div class="card" style="text-align:center;">
         <div class="card-title"><span data-i18n="svc.line_title">💬 LINE OA ศูนย์บริการ</span></div>
@@ -628,14 +648,14 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=300"></script>
-  <script src="./i18n.js?v=300"></script>
-  <script src="./db.js?v=300"></script>
-  <script src="./catalog-seed.js?v=300"></script>
-  <script src="./knowledge-seed.js?v=300"></script>
-  <script src="./product-specs-seed.js?v=300"></script>
-  <script src="./shared.js?v=300"></script>
-  <script src="./mobile.js?v=300"></script>
+  <script src="./config.js?v=350"></script>
+  <script src="./i18n.js?v=350"></script>
+  <script src="./db.js?v=350"></script>
+  <script src="./catalog-seed.js?v=350"></script>
+  <script src="./knowledge-seed.js?v=350"></script>
+  <script src="./product-specs-seed.js?v=350"></script>
+  <script src="./shared.js?v=350"></script>
+  <script src="./mobile.js?v=350"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
