@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PCT Back-Office v3 — ระบบหลังบ้านคลังสินค้า ต้นทุน และใบกำกับภาษี</title>
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./admin.css?v=321" />
+  <link rel="stylesheet" href="./admin.css?v=360" />
 </head>
 <body>
   <!-- ADMIN LOGIN -->
@@ -88,6 +88,7 @@
           <div class="topbar-title" id="page-heading">Dashboard</div>
         </div>
         <div class="topbar-right">
+          <a id="btn-adm-to-tech" href="./index.html" class="btn btn-outline btn-sm" style="text-decoration:none;" title="สลับไปหน้าแอปช่าง">📱 แอปช่าง</a>
           <select id="adm-lang-select" class="input" style="padding:5px 8px;font-size:12px;">
             <option value="th">ไทย</option>
             <option value="en">EN</option>
@@ -206,8 +207,7 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title">🧾 ทะเบียนใบกำกับภาษี / ใบเสร็จรับเงิน (Workbook 5 แยกไฟล์เฉพาะบัญชี)</h3>
-                <div style="font-size:12px;color:var(--muted);margin-top:2px;">ข้อมูลใบกำกับภาษีแยกเก็บใน Google Sheet ใบกำกับภาษีโดยเฉพาะ เพื่อให้ค้นหาง่ายและจำกัดสิทธิ์เข้าถึงได้</div>
+                <h3 class="card-title">🧾 ทะเบียนใบกำกับภาษี / ใบเสร็จรับเงิน (WB5)</h3>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <a id="btn-open-wb5" href="#" target="_blank" class="btn btn-outline btn-sm hidden" style="text-decoration:none;">📗 เปิดชีทใบกำกับภาษี (WB5)</a>
@@ -264,8 +264,7 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title">🚚 สต็อกรายทะเบียนรถ & แยกแท็บใบนับสต็อกรายคัน (WB2)</h3>
-                <div style="font-size:12px;color:var(--muted);margin-top:2px;">ในไฟล์ชีท WB2 มีแท็บแยกแต่ละทะเบียนรถพร้อมแปลงหน่วย "ม้วน + เศษเมตร" และช่องกรอกยอดนับจริงสีเหลืองให้พิมพ์นับในชีทได้เลย</div>
+                <h3 class="card-title">🚚 สต็อกรายรถ & แท็บนับสต็อก (WB2)</h3>
               </div>
               <div class="toolbar" style="margin:0;flex-wrap:wrap;">
                 <select id="van-matrix-plate" class="input"></select>
@@ -312,8 +311,7 @@
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title">🔎 ตรวจนับสต็อกจริงบนรถ (คีย์ผ่านเว็บ หรือดึงจากแท็บรายคันในชีท WB2)</h3>
-                <div style="font-size:12px;color:var(--muted);margin-top:2px;">สามารถพิมพ์ยอดนับจริงลงคอลัมน์ K (ช่องสีเหลือง) ในแท็บทะเบียนรถของ Google Sheets WB2 แล้วกดปุ่มดึงยอดมาปรับสต็อกได้ทันที</div>
+                <h3 class="card-title">🔎 ตรวจนับสต็อกรถ (Audit / WB2)</h3>
               </div>
               <div class="toolbar" style="margin:0;flex-wrap:wrap;">
                 <select id="audit-plate" class="input"></select>
@@ -411,12 +409,12 @@
     <div id="print-pages"></div>
   </div>
 
-  <script src="./vendor/pct-export.js?v=350"></script>
-  <script src="./config.js?v=350"></script>
-  <script src="./i18n.js?v=350"></script>
-  <script src="./db.js?v=350"></script>
-  <script src="./catalog-seed.js?v=350"></script>
-  <script src="./shared.js?v=350"></script>
-  <script src="./admin.js?v=350"></script>
+  <script src="./vendor/pct-export.js?v=360"></script>
+  <script src="./config.js?v=360"></script>
+  <script src="./i18n.js?v=360"></script>
+  <script src="./db.js?v=360"></script>
+  <script src="./catalog-seed.js?v=360"></script>
+  <script src="./shared.js?v=360"></script>
+  <script src="./admin.js?v=360"></script>
 </body>
 </html>

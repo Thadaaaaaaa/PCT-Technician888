@@ -675,10 +675,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "",
-                        "trackStock":  false,
-                        "defaultVanCap":  0,
-                        "minWhQty":  0
+                        "stockSku":  "CM80",
+                        "trackStock":  true,
+                        "defaultVanCap":  5,
+                        "minWhQty":  10
                     },
                     {
                         "id":  "washer-33",
@@ -709,10 +709,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "",
-                        "trackStock":  false,
-                        "defaultVanCap":  0,
-                        "minWhQty":  0
+                        "stockSku":  "CM81",
+                        "trackStock":  true,
+                        "defaultVanCap":  16,
+                        "minWhQty":  20
                     },
                     {
                         "id":  "washer-35",
@@ -760,10 +760,10 @@ window.PCT_CATALOG_SEED = {
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
                         "note":  "",
-                        "stockSku":  "",
-                        "trackStock":  false,
-                        "defaultVanCap":  0,
-                        "minWhQty":  0
+                        "stockSku":  "CM82",
+                        "trackStock":  true,
+                        "defaultVanCap":  5,
+                        "minWhQty":  10
                     },
                     {
                         "id":  "washer-38",
@@ -1179,11 +1179,11 @@ window.PCT_CATALOG_SEED = {
                          "id":  "pkg-washer-20",
                          "category":  "washer",
                          "label":  "ท่อน้ำดี PVC.",
-                         "qty":  "4",
+                         "qty":  "8",
                          "unit":  "m",
                          "deductItemId":  "washer-33",
                          "autoDeduct":  true,
-                         "note":  "ใช้เมื่อเป็นแพ็กเกจมาตรฐานที่ตรงกับงานนี้เท่านั้น"
+                         "note":  "เปลี่ยนโควต้าฟรีมาตรฐานเครื่องซักผ้าเป็น 8 เมตร"
                      }
                  ],
     "consumItems":  [
@@ -2098,6 +2098,42 @@ window.PCT_CATALOG_SEED = {
                             "minWh":  30,
                             "openQty":  10,
                             "whInit":  90
+                        },
+                        {
+                            "sku":  "CM80",
+                            "nameTh":  "ชุดสายน้ำดีเข้าเครื่องซักผ้า",
+                            "nameZh":  "洗衣机进水软管",
+                            "whUnit":  "เส้น",
+                            "convFactor":  1,
+                            "vanUnit":  "เส้น",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  20
+                        },
+                        {
+                            "sku":  "CM81",
+                            "nameTh":  "ท่อน้ำทิ้ง PVC เครื่องซักผ้า",
+                            "nameZh":  "洗衣机 PVC 排水管",
+                            "whUnit":  "เส้น",
+                            "convFactor":  2,
+                            "vanUnit":  "m",
+                            "maxCap":  16,
+                            "minWh":  20,
+                            "openQty":  8,
+                            "whInit":  60
+                        },
+                        {
+                            "sku":  "CM82",
+                            "nameTh":  "ปลั๊กเต้ารับ / ปลั๊กกราวด์คู่",
+                            "nameZh":  "双位接地插座",
+                            "whUnit":  "ชุด",
+                            "convFactor":  1,
+                            "vanUnit":  "ชุด",
+                            "maxCap":  5,
+                            "minWh":  10,
+                            "openQty":  2,
+                            "whInit":  20
                         }
                     ]
 };

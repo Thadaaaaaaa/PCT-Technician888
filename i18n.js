@@ -53,14 +53,15 @@
       'nav.history': 'ประวัติงาน',
       'nav.service': 'ตั้งค่า',
 
-      // 7-Step Stepper
+      // 8-Step Stepper
       'step.1': '1. ข้อมูลงาน',
       'step.2': '2. ความเสี่ยง',
       'step.3': '3. อุปกรณ์/ราคา',
       'step.4': '4. หน้าลูกค้า',
       'step.5': '5. ประเมิน+LINE',
       'step.6': '6. Checklist',
-      'step.7': '7. รูป & ปิดงาน',
+      'step.7': '7. รูป & สลิป',
+      'step.8': '8. วัสดุ & ปิดงาน',
 
       // Step 1
       's1.title': 'ข้อมูลใบงานหน้างาน',
@@ -156,17 +157,18 @@
       's5.next': '🔧 ถัดไป (เฉพาะช่าง): Checklist →',
 
       // Step 6: Checklist
-      's6.title': '🔧 เฉพาะช่าง: Checklist & ยืนยันวัสดุใช้จริงหลังจบงาน',
+      's6.title': '🔧 Checklist หลังการติดตั้ง',
       's6.tick_all': 'ติ๊กผ่านทั้งหมด',
-      's6.desc': 'หน้านี้แยกไว้สำหรับทีมช่างตรวจสอบความเรียบร้อยและยืนยันปริมาณอุปกรณ์ที่ใช้จริงก่อนปิดงาน (ลูกค้าไม่เห็น)',
-      's6.mat_title': '📦 ยืนยันอุปกรณ์หลัก (≥200฿) & วัสดุเบิกยกม้วนที่ใช้จริง',
-      's6.mat_desc': 'ระบุ "ปริมาณที่ใช้จริงรวมทั้งหมดในงานนี้ (รวมของแถมในเซ็ตฟรี + ส่วนเกินที่คิดเงิน)" ระบบจะนำไปตัดสต็อกรถจุดเดียว ไม่หักซ้ำกับ Step 3',
-      's6.mat_prefill': '⚡ ดึงค่ามาตรฐานในเซ็ตฟรี + ที่คิดเงิน',
-      's6.mat_add_other': '➕ เพิ่มวัสดุอื่นบนรถ',
+      's6.desc': 'ตรวจสอบความเรียบร้อยก่อนถ่ายรูปปิดงาน',
+      's6.mat_title': '📦 ยืนยันอุปกรณ์หลัก & วัสดุที่ใช้จริง (ตัดสต็อกรถ)',
+      's6.mat_desc': 'ระบุยอดที่ใช้จริงรวมทั้งหมด (รวมของแถมฟรี + ส่วนเกินคิดเงิน)',
+      's6.mat_prefill': '⚡ ดึงค่ามาตรฐานฟรี + คิดเงิน',
+      's6.mat_add_other': '➕ เพิ่มวัสดุอื่น',
       's6.mat_zero': 'ล้างเป็น 0',
-      's6.mat_confirm_chk': '✅ ยืนยันว่าปริมาณอุปกรณ์หลักและวัสดุเบิกจำนวนมากข้างต้นตรงกับที่ใช้จริงหน้างาน (หากไม่ใช้วัสดุเลย ยอดเป็น 0 ให้ติ๊กยืนยันเช่นกัน)',
-      's6.mat_must_confirm': 'กรุณาติ๊กยืนยันรายการใช้อุปกรณ์จริงหลังจบงานใน Step 6 ก่อนปิดงาน',
-      's6.next': 'ถัดไป: ถ่ายรูป/อัปโหลด & ปิดงาน →',
+      's6.mat_confirm_chk': '✅ ยืนยันว่าปริมาณอุปกรณ์ที่ใช้จริงตรงกับหน้างานครบถ้วน',
+      's6.mat_must_confirm': 'กรุณาติ๊กยืนยันรายการใช้อุปกรณ์จริงในหน้า 8 ก่อนปิดงาน',
+      's6.next': 'ถัดไป: ถ่ายรูป & สลิป →',
+      's7.next': 'ถัดไป: ยืนยันวัสดุ & ปิดงาน →',
 
       // Step 7: Photos & Submit
       's7.title': '📸 รูปหลักฐานปิดงาน, สลิปโอนเงิน & ใบประเมิน',
@@ -291,7 +293,8 @@
       'step.4': '4. Customer',
       'step.5': '5. Survey+LINE',
       'step.6': '6. Checklist',
-      'step.7': '7. Photos/Close',
+      'step.7': '7. Photos/Slip',
+      'step.8': '8. Materials & Close',
 
       's1.title': 'Field Job Information',
       's1.so': 'Service Order Number *',
@@ -391,7 +394,8 @@
       's6.mat_zero': 'Reset to 0',
       's6.mat_confirm_chk': '✅ I confirm the above equipment and bulk material quantities match actual usage on this job (tick even if 0 items used).',
       's6.mat_must_confirm': 'Please tick the actual material usage confirmation checkbox in Step 6 before submitting.',
-      's6.next': 'Next: Photos/Slip & Close Job →',
+      's6.next': 'Next: Photos & Slip →',
+      's7.next': 'Next: Confirm Materials & Close →',
 
       's7.title': '📸 Closing Photos, Payment Slip & Survey Photo',
       's7.badge': 'Per-File Upload (50+ Concurrent Ready)',
@@ -513,7 +517,8 @@
       'step.4': '4. 客户确认',
       'step.5': '5. 评价+LINE',
       'step.6': '6. 完工自检',
-      'step.7': '7. 拍照闭单',
+      'step.7': '7. 拍照凭证',
+      'step.8': '8. 耗材确认闭单',
 
       's1.title': '现场服务工单信息',
       's1.so': '服务订单号 (Order Number) *',
@@ -613,7 +618,8 @@
       's6.mat_zero': '清零',
       's6.mat_confirm_chk': '✅ 本人确认上述主材与线管用量与现场实际使用完全一致（如未使用任何耗材也请勾选确认）。',
       's6.mat_must_confirm': '请先在第 6 步勾选确认实际耗材使用量后再提交闭单',
-      's6.next': '下一步：上传照片/凭证并闭单 →',
+      's6.next': '下一步：上传照片与凭证 →',
+      's7.next': '下一步：确认耗材并闭单 →',
 
       's7.title': '📸 完工照片、转账凭证与评价单照片',
       's7.badge': '逐文件直传（支持50+人同时在线）',

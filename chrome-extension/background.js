@@ -95,6 +95,67 @@ async function fetchMediaFile(url, fallbackName) {
   return { ok: true, name, mimeType: mime, base64: arrayBufferToBase64(buf) };
 }
 
+const attachedTabs = new Set();
+if (chrome.debugger && chrome.debugger.onDetach) {
+  chrome.debugger.onDetach.addListener((source) => {
+    if (source && source.tabId) attachedTabs.delete(source.tabId);
+  });
+}
+
+async function ensureDebugger(tabId) {
+  if (attachedTabs.has(tabId)) return;
+  await chrome.debugger.attach({ tabId }, '1.3');
+  attachedTabs.add(tabId);
+}
+
+async function detachDebugger(tabId) {
+  if (!attachedTabs.has(tabId)) return;
+  try { await chrome.debugger.detach({ tabId }); } catch (_) {}
+  attachedTabs.delete(tabId);
+}
+
+async function cdpPressKey(tabId, key) {
+  await ensureDebugger(tabId);
+  const target = { tabId };
+  if (key === 'Paste') {
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'v',
+      code: 'KeyV',
+      windowsVirtualKeyCode: 86,
+      nativeVirtualKeyCode: 86,
+      modifiers: 2
+    });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'v',
+      code: 'KeyV',
+      windowsVirtualKeyCode: 86,
+      nativeVirtualKeyCode: 86,
+      modifiers: 2
+    });
+    return { ok: true };
+  }
+  if (key === 'Tab') {
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'Tab',
+      code: 'Tab',
+      windowsVirtualKeyCode: 9,
+      nativeVirtualKeyCode: 9
+    });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Tab',
+      code: 'Tab',
+      windowsVirtualKeyCode: 9,
+      nativeVirtualKeyCode: 9
+    });
+    return { ok: true };
+  }
+  return { ok: false, error: 'Unsupported key: ' + key };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
@@ -124,6 +185,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.type === 'PCT_FETCH_MEDIA') {
         const res = await fetchMediaFile(msg.url, msg.fileName);
         sendResponse(res);
+        return;
+      }
+      if (msg.type === 'PCT_CDP_PRESS_KEY') {
+        const tabId = sender && sender.tab ? sender.tab.id : null;
+        if (!tabId) { sendResponse({ ok: false, error: 'No active tab' }); return; }
+        const res = await cdpPressKey(tabId, msg.key);
+        sendResponse(res);
+        return;
+      }
+      if (msg.type === 'PCT_CDP_DETACH') {
+        const tabId = sender && sender.tab ? sender.tab.id : null;
+        if (tabId) await detachDebugger(tabId);
+        sendResponse({ ok: true });
         return;
       }
       sendResponse({ ok: false, error: 'Unknown message' });

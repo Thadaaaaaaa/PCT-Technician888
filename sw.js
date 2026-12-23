@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v3.5.0-live';
+const CACHE_NAME = 'pct-v3.6.0-live';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,8 @@ const CORE_ASSETS = [
   './assets/qr-line-oa.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/free-pkg-air.jpg',
+  './assets/free-pkg-washer.jpg',
   './assets/products/ac-pro-eco.jpg',
   './assets/products/ac-gentleair.jpg',
   './assets/products/fridge-cross-510l.jpg',

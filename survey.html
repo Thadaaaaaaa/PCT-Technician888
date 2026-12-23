@@ -78,9 +78,9 @@
     </section>
   </main>
 
-  <script src="./config.js?v=200"></script>
-  <script src="./i18n.js?v=200"></script>
-  <script src="./shared.js?v=200"></script>
+  <script src="./config.js?v=360"></script>
+  <script src="./i18n.js?v=360"></script>
+  <script src="./shared.js?v=360"></script>
   <script>
     (function () {
       const params = new URLSearchParams(location.search);
@@ -103,33 +103,15 @@
       function getQuestions(c, lang) {
         const yn = OPTS_YN[lang] || OPTS_YN.th;
         const sat = OPTS_SAT[lang] || OPTS_SAT.th;
-        const base = {
-          th: [
-            { id: 'q1', text: 'สินค้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่?', opts: yn },
-            { id: 'q2', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของสินค้าหลังการติดตั้งหรือไม่?', opts: yn },
-            { id: 'q3', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือการรั่วไหลใดๆ?', opts: yn },
-            { id: 'q4', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายอย่างชัดเจนและสมเหตุสมผลหรือไม่?', opts: yn },
-            { id: 'q5', text: 'ความสะอาดของผลิตภัณฑ์และพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', opts: sat },
-            { id: 'q6', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', opts: sat }
-          ],
-          en: [
-            { id: 'q1', text: 'Was the appliance installed in the agreed location correctly?', opts: yn },
-            { id: 'q2', text: 'Did the technician test the appliance thoroughly after installation?', opts: yn },
-            { id: 'q3', text: 'Confirmed no abnormal noise, vibration, or leakage?', opts: yn },
-            { id: 'q4', text: 'Were all extra charges clearly explained and transparent?', opts: yn },
-            { id: 'q5', text: 'Cleanliness of the product and work area after installation', opts: sat },
-            { id: 'q6', text: 'Overall satisfaction with the installation service', opts: sat }
-          ],
-          zh: [
-            { id: 'q1', text: '设备是否按双方约定位置正确安装？', opts: yn },
-            { id: 'q2', text: '安装完成后工程师是否进行了试机检测？', opts: yn },
-            { id: 'q3', text: '是否确认无异常噪音、震动或漏水现象？', opts: yn },
-            { id: 'q4', text: '费用明细是否清晰透明、合理？', opts: yn },
-            { id: 'q5', text: '安装后产品及现场环境的整洁度', opts: sat },
-            { id: 'q6', text: '对本次安装服务的总体满意度', opts: sat }
-          ]
-        };
-        return base[lang] || base.th;
+        const tpl = PCT.getSurveyTemplate ? PCT.getSurveyTemplate(c) : null;
+        if (tpl && tpl.qs) {
+          return tpl.qs.map(q => ({
+            id: q.id,
+            text: lang === 'en' ? (q.en || q.text) : (lang === 'zh' ? (q.zh || q.text) : q.text),
+            opts: q.type === 'yn' ? yn : sat
+          }));
+        }
+        return [];
       }
 
       document.getElementById('srv-so-pill').textContent = soNumber;

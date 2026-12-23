@@ -64,7 +64,7 @@ function setupV2Schema() {
 
   // 4. WB3: Add cost & risk/survey columns + Private_Feedback tab
   ensureHeaders_(wb3.getSheetByName('Job_Items'), ['Unit_Cost_Snapshot', 'Line_Cost']);
-  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL']);
+  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
   if (!wb3.getSheetByName('Private_Feedback')) {
     const pf = wb3.insertSheet('Private_Feedback');
     pf.appendRow(['Feedback_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category', 'Lang', 'Answers_JSON', 'Private_Note', 'Signature_URL', 'Source', 'Submitted_At']);
@@ -258,7 +258,7 @@ function sha256Hex_(str) {
 function normalizeUserRole_(uid, rawRole) {
   const u = String(uid || '').trim().toUpperCase();
   const r = String(rawRole || '').trim().toUpperCase();
-  if (u === 'ADMIN01' || r === 'MANAGER') return 'MANAGER';
+  if (u === 'ADMIN01' || r === 'MANAGER' || r === 'ผู้จัดการ') return 'MANAGER';
   if (r === 'ADMIN') return 'ADMIN';
   return 'TECHNICIAN';
 }
@@ -591,6 +591,24 @@ function handleGetMyDrafts_(sess, payload) {
   };
 }
 
+function getOrCreateProductSurveySheet_(wb3, category) {
+  var cat = String(category || 'air').toLowerCase().replace(/[^a-z0-9_]/g, '') || 'air';
+  var valid = { air: 1, washer: 1, fridge: 1, tv: 1, vacuum: 1, oow: 1 };
+  if (!valid[cat]) cat = 'air';
+  var tabName = 'Survey_' + cat;
+  var sh = wb3.getSheetByName(tabName);
+  if (!sh) {
+    sh = wb3.insertSheet(tabName);
+    sh.appendRow([
+      'Feedback_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category', 'Lang',
+      'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9',
+      'Private_Note', 'Signature_URL', 'Source', 'Submitted_At'
+    ]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
 function handleSubmitPrivateFeedback_(payload, source) {
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
   let sh = wb3.getSheetByName('Private_Feedback');
@@ -600,6 +618,8 @@ function handleSubmitPrivateFeedback_(payload, source) {
   }
   const fbId = 'FB-' + Date.now().toString(36).toUpperCase();
   const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  const cat = String(payload.category || 'air').toLowerCase();
+  const ans = payload.answers || {};
   let sigUrl = '';
   if (payload.signatureDataUrl && String(payload.signatureDataUrl).startsWith('data:')) {
     try {
@@ -614,9 +634,19 @@ function handleSubmitPrivateFeedback_(payload, source) {
   }
   sh.appendRow([
     fbId, String(payload.soNumber || ''), payload.serviceDate || todayIso_(), payload.plateNo || '',
-    payload.category || 'air', payload.lang || 'th', JSON.stringify(payload.answers || {}),
+    cat, payload.lang || 'th', JSON.stringify(ans),
     String(payload.privateNote || ''), sigUrl, source || 'DEVICE_LOCKED', nowIso
   ]);
+  try {
+    const shCat = getOrCreateProductSurveySheet_(wb3, cat);
+    shCat.appendRow([
+      fbId, String(payload.soNumber || ''), payload.serviceDate || todayIso_(), payload.plateNo || '',
+      cat, payload.lang || 'th',
+      ans.q1 || '', ans.q2 || '', ans.q3 || '', ans.q4 || '', ans.q5 || '',
+      ans.q6 || '', ans.q7 || '', ans.q8 || '', ans.q9 || '',
+      String(payload.privateNote || ''), sigUrl, source || 'DEVICE_LOCKED', nowIso
+    ]);
+  } catch (e) {}
   return { ok: true, feedbackId: fbId };
 }
 
@@ -715,7 +745,8 @@ function handleSubmitJob_(sess, payload) {
     const shBal = wb2.getSheetByName('Vehicle_Stock_Balance');
     ensureHeaders_(shBal, ['Free_Pkg_Used', 'Billed_Extra_Used']);
     (payload.actualMaterials || []).forEach((m, idx) => {
-      const sku = String(m.stockSku || '').trim().toUpperCase();
+      const rawSku = String(m.stockSku || '').trim().toUpperCase();
+      const sku = rawSku === 'CM77' ? 'CM11' : rawSku;
       const actualQty = round2_(Number(m.actualQty || 0));
       const billedQty = round2_(Number(m.billedQty || 0));
       const freeQty = round2_(Math.max(0, m.freePkgQty != null ? Number(m.freePkgQty) : (actualQty - billedQty)));
@@ -752,7 +783,7 @@ function handleSubmitJob_(sess, payload) {
   try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
-  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL']);
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
   const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
   appendByHeader_(shF, hdrF, {
     Job_ID: jobId, SO_Number: so,
@@ -769,7 +800,9 @@ function handleSubmitJob_(sess, payload) {
     Drive_Folder_URL: payload.driveFolderUrl || '',
     Submitted_At: nowIso,
     Custom_Risk_Note: payload.customRiskNote || '',
-    Survey_Photo_URL: payload.surveyPhotoUrl || ''
+    Survey_Photo_URL: payload.surveyPhotoUrl || '',
+    WM_Wire_Plug: headObj.Category === 'washer' ? (payload.wmWirePlug || 'No') : 'No',
+    WM_Water_System: headObj.Category === 'washer' ? (payload.wmWaterSystem || 'No') : 'No'
   });
 
   // Sync 9-column Feishu QA Export row
@@ -1453,13 +1486,14 @@ function handleRegenerateEditCode_(sess, payload) {
 }
 
 function handleVerifyAndEditJob_(sess, payload) {
+  const isMgr = normalizeUserRole_(sess.userId, sess.role) === 'MANAGER';
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
   const shH = wb3.getSheetByName('Jobs_Header');
   const data = shH.getDataRange().getValues();
   const hdr = data[0];
   for (let r = 1; r < data.length; r++) {
     if (String(data[r][0]) === payload.jobId) {
-      if (String(data[r][hdr.indexOf('Edit_Code')]).trim() !== String(payload.editCode || '').trim()) {
+      if (!isMgr && String(data[r][hdr.indexOf('Edit_Code')]).trim() !== String(payload.editCode || '').trim()) {
         return { ok: false, error: 'รหัสสุ่ม 6 หลักไม่ถูกต้อง' };
       }
       shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1858,8 +1892,8 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
     'ODU (AC)': isAir ? (byTag.ODU_WIDE || 'No') : 'No',
     'Vacuum (AC)': isAir ? (byTag.VACUUM_APP || 'No') : 'No',
     'SN (AC/Product)': byTag.REMOTE_SN || byTag.PRODUCT_SN || 'No',
-    'Wire and plug in (WM)': isWasher ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION || 'No') : 'No',
-    'Water system (WM)': isWasher ? (byTag.WM_PIPING || 'No') : 'No',
+    'Wire and plug in (WM)': isWasher ? (payload.wmWirePlug || 'No') : 'No',
+    'Water system (WM)': isWasher ? (payload.wmWaterSystem || 'No') : 'No',
     'Service charge (Have / No have)': grandTotal > 0 ? 'Have' : 'No have',
     'Total Price 总价': grandTotal > 0 ? String(grandTotal) : '0',
     'Connected to Mi Home App？': byTag.MI_HOME_APP || 'No',
@@ -2420,4 +2454,54 @@ function setupV35Schema() {
   ensureHeaders_(wb2.getSheetByName('Vehicle_Stock_Balance'), ['Free_Pkg_Used', 'Billed_Extra_Used']);
   var res = syncAllVanSheetTabs();
   Logger.log('PCT v3.5 Setup Complete! Created/Synced ' + res.count + ' per-vehicle stock tabs in WB2.');
+}
+
+function setupV36Schema() {
+  setupV35Schema();
+  var wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
+  var wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+
+  // 1. Ensure WM front checklist columns on Digital_Forms & create 6 product-specific survey tabs
+  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
+  ['air', 'washer', 'fridge', 'tv', 'vacuum', 'oow'].forEach(function (c) {
+    getOrCreateProductSurveySheet_(wb3, c);
+  });
+
+  // 2. Ensure new Washer SKUs (CM80, CM81, CM82) exist in Warehouse_Stock & Vehicle_Stock_Balance
+  var shWh = wb2.getSheetByName('Warehouse_Stock');
+  if (shWh) {
+    var whHdr = shWh.getRange(1, 1, 1, shWh.getLastColumn()).getValues()[0];
+    var existingSkus = {};
+    sheetToObjects_(shWh).forEach(function (r) { if (r.Stock_SKU) existingSkus[String(r.Stock_SKU).trim().toUpperCase()] = true; });
+    var newSkus = [
+      { Stock_SKU: 'CM80', Item_Name: 'สายน้ำดีเข้าเครื่องซักผ้า', Category: 'washer', Unit: 'เส้น', Unit_Cost: 220, Current_Stock: 20, Reorder_Point: 5, Status: 'ACTIVE' },
+      { Stock_SKU: 'CM81', Item_Name: 'ท่อน้ำทิ้ง PVC เครื่องซักผ้า', Category: 'washer', Unit: 'เมตร', Unit_Cost: 45, Current_Stock: 80, Reorder_Point: 20, Status: 'ACTIVE' },
+      { Stock_SKU: 'CM82', Item_Name: 'ปลั๊กเต้ารับกราวด์คู่ (สำหรับเครื่องซักผ้า)', Category: 'washer', Unit: 'ชุด', Unit_Cost: 150, Current_Stock: 20, Reorder_Point: 5, Status: 'ACTIVE' }
+    ];
+    newSkus.forEach(function (ns) {
+      if (!existingSkus[ns.Stock_SKU]) appendByHeader_(shWh, whHdr, ns);
+    });
+  }
+
+  // 3. Update Washer free PVC water pipe (pkg-washer-20) from 4m -> 8m in WB1
+  var shPkg = wb1.getSheetByName('แพ็กเกจและประวัติ');
+  if (shPkg && shPkg.getLastRow() >= 2) {
+    var pData = shPkg.getDataRange().getValues();
+    var pHdr = pData[0];
+    var iId = pHdr.indexOf('รหัสแพ็กเกจ');
+    var iQty = pHdr.indexOf('จำนวน');
+    if (iId >= 0 && iQty >= 0) {
+      for (var r = 1; r < pData.length; r++) {
+        if (String(pData[r][iId]).trim() === 'pkg-washer-20') {
+          shPkg.getRange(r + 1, iQty + 1).setValue(8);
+          break;
+        }
+      }
+    }
+  }
+
+  // 4. Refresh per-vehicle stock tabs in WB2
+  var res = syncAllVanSheetTabs();
+  Logger.log('PCT v3.6 Setup Complete! Survey tabs created, CM80-CM82 added, pkg-washer-20=8m, synced ' + res.count + ' van tabs.');
 }

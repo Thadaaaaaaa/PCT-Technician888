@@ -141,7 +141,7 @@
     if (!sess) return 'GUEST';
     const uid = String(sess.userId || '').trim().toUpperCase();
     const r = String(sess.role || '').trim().toUpperCase();
-    if (r === 'MANAGER' || uid === 'ADMIN01') return 'MANAGER';
+    if (r === 'MANAGER' || r === 'ผู้จัดการ' || uid === 'ADMIN01') return 'MANAGER';
     if (r === 'ADMIN') return 'ADMIN';
     return 'TECHNICIAN';
   }
@@ -439,36 +439,157 @@
   }
 
   /* ============================================================
-   * V3.5 STOCK ROLL FORMATTER, CONFIRMABLE >=200฿ / BULK RULES & K SHOP INFO
+   * V3.6 PRODUCT-SPECIFIC SURVEY TEMPLATES (ALL 6 CATEGORIES — TH/EN/ZH)
+   * Shared by both index.html (Step 5) and survey.html (Online QR)
+   * ============================================================ */
+  const SURVEY_TEMPLATES = {
+    air: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งเครื่องปรับอากาศ Xiaomi',
+      titleEn: 'Xiaomi Air Conditioner Installation Survey',
+      titleZh: '小米空调安装服务满意度评价',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อผู้ติดตั้งยูนิตภายในอาคาร', 'ชื่อผู้ติดตั้งชุดภายนอก'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เครื่องปรับอากาศได้รับการติดตั้งในสถานที่ที่ตกลงไว้ถูกต้องหรือไม่', en: 'Was the AC installed in the agreed location?', zh: '空调是否按约定位置正确安装？' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้แวคคั่มและทดสอบความเย็นหลังการติดตั้งหรือไม่', en: 'Did the technician vacuum and test cooling after install?', zh: '安装后是否抽真空并测试制冷？' },
+        { id: 'q3', type: 'yn', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือน้ำหยด/รั่วซึม', en: 'Confirmed no abnormal noise, vibration, or water leak?', zh: '确认无异常噪音、震动或漏水？' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายเพิ่มเติมชัดเจนและสมเหตุสมผลหรือไม่', en: 'Were all extra charges clearly explained?', zh: '是否清楚了解附加费用明细？' },
+        { id: 'q5', type: 'yn', text: 'ความเรียบร้อยของการเดินท่อทองแดง ท่อน้ำทิ้ง และสายไฟ', en: 'Neatness of copper pipe, drain pipe & wiring?', zh: '铜管、排水管与电线走线是否整齐？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดและความเรียบร้อยของตัวเครื่องแอร์หลังติดตั้ง', en: 'Cleanliness of AC unit after installation', zh: '安装后空调机身整洁度' },
+        { id: 'q7', type: 'rate', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', en: 'Cleanliness of work area after completion', zh: '施工现场清理整洁度' },
+        { id: 'q8', type: 'rate', text: 'ประสิทธิภาพการทำความเย็นของเครื่องปรับอากาศ', en: 'Cooling performance of the air conditioner', zh: '空调制冷效果满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการติดตั้งแอร์โดยรวม', en: 'Overall satisfaction with AC installation', zh: '空调安装服务总体满意度' }
+      ]
+    },
+    washer: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งเครื่องซักผ้า Xiaomi',
+      titleEn: 'Xiaomi Washing Machine Installation Survey',
+      titleZh: '小米洗衣机安装服务满意度评价',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อช่างผู้ติดตั้ง', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เครื่องซักผ้าได้รับการติดตั้งในตำแหน่งที่ตกลงไว้ถูกต้องหรือไม่', en: 'Was the washer installed in the agreed spot?', zh: '洗衣机是否按约定位置安装？' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ถอดน็อตล็อกถัง 4 ตัวและทดสอบซัก/ปั่นหมาดหรือไม่', en: 'Removed 4 transit bolts and ran test wash/spin?', zh: '是否拆除4颗运输螺栓并试机？' },
+        { id: 'q3', type: 'yn', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรือน้ำรั่วซึม', en: 'Confirmed no abnormal vibration, noise, or water leak?', zh: '确认无异常震动、噪音或漏水？' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายเพิ่มเติมชัดเจนและสมเหตุสมผลหรือไม่', en: 'Were all extra charges clearly explained?', zh: '是否清楚了解附加费用明细？' },
+        { id: 'q5', type: 'yn', text: 'ความเรียบร้อยของระบบน้ำเข้า-น้ำทิ้ง ก๊อกน้ำ ปลั๊กไฟ และการปรับระดับ', en: 'Neatness of water inlet/drain, faucet, plug & leveling?', zh: '进排水、水龙头、电源及调平是否规范？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดและความเรียบร้อยของตัวเครื่องซักผ้าหลังติดตั้ง', en: 'Cleanliness of washer after installation', zh: '安装后机身整洁度' },
+        { id: 'q7', type: 'rate', text: 'ความสะอาดของพื้นที่ทำงานหลังติดตั้งเสร็จสิ้น', en: 'Cleanliness of work area after completion', zh: '现场清理整洁度' },
+        { id: 'q8', type: 'rate', text: 'ประสิทธิภาพการซัก/ปั่นหมาดและการทำงานของเครื่อง', en: 'Wash/spin performance of the machine', zh: '洗涤脱水运行效果满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการติดตั้งเครื่องซักผ้าโดยรวม', en: 'Overall satisfaction with washer installation', zh: '洗衣机安装服务总体满意度' }
+      ]
+    },
+    fridge: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งตู้เย็น Xiaomi',
+      titleEn: 'Xiaomi Refrigerator Installation Survey',
+      titleZh: '小米冰箱安装服务满意度评价',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อช่างผู้ติดตั้ง', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'จัดวางตู้เย็นในตำแหน่งที่ตกลงไว้และเว้นระยะระบายความร้อนเหมาะสมหรือไม่', en: 'Placed in agreed spot with proper ventilation clearance?', zh: '冰箱摆放位置及散热间距是否合适？' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ปรับระดับขาตั้งตู้เย็นแน่นหนาไม่โยกคลอนหรือไม่', en: 'Did technician level the feet firmly without wobble?', zh: '工程师是否调平底脚且机身稳固？' },
+        { id: 'q3', type: 'yn', text: 'ประตูตู้เย็นเปิด-ปิดสนิท ตัวเครื่องสมบูรณ์ไม่มีรอยขีดข่วนจากการขนย้าย', en: 'Doors seal properly with no transit scratches?', zh: '冰箱门开关严密且无搬运刮痕？' },
+        { id: 'q4', type: 'yn', text: 'เจ้าหน้าที่ได้แจ้งข้อควรระวัง (เช่น ตั้งทิ้ง 4–6 ชม. ก่อนเสียบปลั๊ก) ชัดเจนหรือไม่', en: 'Did technician explain 4–6 hr settle time clearly?', zh: '是否清楚告知静置4-6小时后通电？' },
+        { id: 'q5', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าบริการและการตั้งค่าอุณหภูมิชัดเจนหรือไม่', en: 'Clear explanation of charges & temperature setup?', zh: '费用与温控设置说明是否清晰？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดและความเรียบร้อยของตัวเครื่องตู้เย็นหลังติดตั้ง', en: 'Cleanliness of refrigerator after setup', zh: '冰箱外观清洁度' },
+        { id: 'q7', type: 'rate', text: 'ความสะอาดของพื้นที่ทำงานและเก็บกล่องบรรจุภัณฑ์', en: 'Cleanliness of work area & packaging removal', zh: '现场清理整洁度' },
+        { id: 'q8', type: 'rate', text: 'ความสุภาพและการแนะนำการใช้งานตู้เย็นของเจ้าหน้าที่', en: 'Technician politeness & product guidance', zh: '工程师态度与使用指导满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการติดตั้งตู้เย็นโดยรวม', en: 'Overall satisfaction with refrigerator installation', zh: '冰箱安装服务总体满意度' }
+      ]
+    },
+    tv: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งทีวี Xiaomi',
+      titleEn: 'Xiaomi TV Installation Survey',
+      titleZh: '小米电视安装服务满意度评价',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อช่างผู้ติดตั้ง', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'ติดตั้งทีวีในตำแหน่งและระดับความสูงที่ตกลงไว้ถูกต้องหรือไม่', en: 'Installed at the agreed location and viewing height?', zh: '电视是否按约定位置与高度安装？' },
+        { id: 'q2', type: 'yn', text: 'การยึดขาแขวนผนัง (VESA) หรือขาตั้งแน่นหนา ได้ระดับน้ำหรือไม่', en: 'Wall mount (VESA) or stand secured level and firm?', zh: '壁挂架 (VESA) 或底座安装是否水平牢固？' },
+        { id: 'q3', type: 'yn', text: 'ทดสอบเปิดหน้าจอ ตรวจภาพ สี เสียง และพอร์ตเชื่อมต่อเรียบร้อยหรือไม่', en: 'Tested screen display, colors, audio & ports?', zh: '是否开机测试画面、声音及接口正常？' },
+        { id: 'q4', type: 'yn', text: 'เชื่อมต่อ Wi-Fi จับคู่รีโมท และแนะนำการใช้งานเบื้องต้นเรียบร้อยหรือไม่', en: 'Connected Wi-Fi, paired remote & guided setup?', zh: '是否完成 Wi-Fi 连接、遥控器配对与指导？' },
+        { id: 'q5', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายเพิ่มเติมชัดเจนและสมเหตุสมผลหรือไม่', en: 'Were extra charges clearly explained?', zh: '附加费用明细是否清晰合理？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดของหน้าจอทีวีและตัวเครื่อง (ไม่มีรอยนิ้วมือ)', en: 'Screen & body cleanliness (no fingerprints)', zh: '电视屏幕及机身整洁度' },
+        { id: 'q7', type: 'rate', text: 'ความเรียบร้อยของการเก็บสายไฟและความสะอาดพื้นที่ทำงาน', en: 'Cable tidiness & work area cleanliness', zh: '理线整齐度与现场清洁度' },
+        { id: 'q8', type: 'rate', text: 'ความคมชัดของภาพ เสียง และความพร้อมใช้งานหลังติดตั้ง', en: 'Picture/sound quality & readiness', zh: '画质音效及交付状态满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการติดตั้งทีวีโดยรวม', en: 'Overall satisfaction with TV installation', zh: '电视安装服务总体满意度' }
+      ]
+    },
+    vacuum: {
+      title: 'แบบสำรวจความพึงพอใจในการติดตั้งหุ่นยนต์ดูดฝุ่น Xiaomi',
+      titleEn: 'Xiaomi Robot Vacuum Setup Survey',
+      titleZh: '小米扫地机器人安装服务满意度评价',
+      dateLabel: 'วันที่ติดตั้ง',
+      techRows: ['ชื่อช่างผู้ติดตั้ง', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'วางตำแหน่งแท่น Omni Station / แท่นชาร์จเหมาะสมและมีระยะเผื่อตามคู่มือหรือไม่', en: 'Placed Omni/docking station with proper clearance?', zh: '基站位置及周围净空是否符合规范？' },
+        { id: 'q2', type: 'yn', text: 'เชื่อมต่อแอป Mi Home (Wi-Fi 2.4GHz) และอัปเดตสถานะออนไลน์สำเร็จหรือไม่', en: 'Connected Mi Home app (2.4GHz Wi-Fi) successfully?', zh: '是否成功连接米家 App (2.4GHz Wi-Fi)？' },
+        { id: 'q3', type: 'yn', text: 'ทดสอบการเดินเครื่องทำความสะอาดและการกลับแท่นชาร์จทำงานปกติหรือไม่', en: 'Tested cleaning run & auto-return to dock?', zh: '清扫测试及自动回充是否正常？' },
+        { id: 'q4', type: 'yn', text: 'เจ้าหน้าที่แนะนำการดูแลถังน้ำ ผ้าม็อบ และถุงเก็บฝุ่นชัดเจนหรือไม่', en: 'Explained water tank, mop & dust bag care clearly?', zh: '是否清楚说明水箱、拖布与尘袋维护？' },
+        { id: 'q5', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าบริการ (ถ้ามี) ชัดเจนหรือไม่', en: 'Were all service details clearly explained?', zh: '服务与费用说明是否清晰？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดและความเรียบร้อยของตัวหุ่นยนต์และแท่นชาร์จ', en: 'Cleanliness of robot & base station', zh: '机器人及基站整洁度' },
+        { id: 'q7', type: 'rate', text: 'ความสะอาดของพื้นที่ติดตั้งหลังเสร็จงาน', en: 'Cleanliness of installation area', zh: '现场清理整洁度' },
+        { id: 'q8', type: 'rate', text: 'ประสิทธิภาพการทำงานและการกลับแท่นชาร์จ', en: 'Cleaning & auto-docking performance', zh: '清扫与回充效果满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการติดตั้งโดยรวม', en: 'Overall satisfaction with setup service', zh: '安装服务总体满意度' }
+      ]
+    },
+    oow: {
+      title: 'แบบสำรวจความพึงพอใจในการซ่อมเครื่องใช้ไฟฟ้า Xiaomi',
+      titleEn: 'Xiaomi Repair Service (OOW) Survey',
+      titleZh: '小米家电维修服务满意度评价',
+      dateLabel: 'วันที่เข้าซ่อม',
+      techRows: ['ชื่อช่างผู้ดำเนินการซ่อม', 'ทะเบียนรถ / ทีมช่าง'],
+      qs: [
+        { id: 'q1', type: 'yn', text: 'เจ้าหน้าที่ได้ชี้แจงสาเหตุอาการเสียและขั้นตอนการซ่อมอย่างชัดเจนหรือไม่', en: 'Explained fault cause & repair steps clearly?', zh: '是否清楚说明故障原因与维修方案？' },
+        { id: 'q2', type: 'yn', text: 'เจ้าหน้าที่ได้ทดสอบการทำงานของเครื่องหลังการซ่อมเรียบร้อยหรือไม่', en: 'Tested appliance thoroughly after repair?', zh: '维修完成后是否进行试机检测？' },
+        { id: 'q3', type: 'yn', text: 'ยืนยันว่าไม่มีเสียงผิดปกติ การสั่นสะเทือน หรืออาการเสียเดิมหลังซ่อม', en: 'Confirmed no abnormal noise, vibration, or recurring fault?', zh: '确认修后无异常噪音、震动或旧故障？' },
+        { id: 'q4', type: 'yn', text: 'คุณเข้าใจรายละเอียดค่าใช้จ่ายและค่าอะไหล่อย่างชัดเจนและสมเหตุสมผลหรือไม่', en: 'Were repair & parts costs clear and fair?', zh: '维修及配件费用是否清晰合理？' },
+        { id: 'q5', type: 'yn', text: 'ความเรียบร้อยในการประกอบเครื่องและจัดเก็บงานซ่อม', en: 'Neatness of reassembly & repair finish?', zh: '机器装配与维修收尾是否整齐？' },
+        { id: 'q6', type: 'rate', text: 'ความสะอาดและความเรียบร้อยของผลิตภัณฑ์หลังการซ่อม', en: 'Product cleanliness after repair', zh: '修后产品整洁度' },
+        { id: 'q7', type: 'rate', text: 'ความสะอาดของพื้นที่ทำงานหลังการซ่อมเสร็จสิ้น', en: 'Work area cleanliness after repair', zh: '维修现场清洁度' },
+        { id: 'q8', type: 'rate', text: 'ประสิทธิภาพการทำงานของเครื่องหลังการซ่อม', en: 'Appliance performance after repair', zh: '修后设备运行效果满意度' },
+        { id: 'q9', type: 'rate', text: 'ความพึงพอใจต่อบริการซ่อมโดยรวม', en: 'Overall satisfaction with repair service', zh: '维修服务总体满意度' }
+      ]
+    }
+  };
+
+  function getSurveyTemplate(cat) {
+    const k = String(cat || 'air').toLowerCase();
+    return SURVEY_TEMPLATES[k] || SURVEY_TEMPLATES.air;
+  }
+
+  /* ============================================================
+   * V3.6 STOCK ROLL FORMATTER, CONFIRMABLE >=200฿ / BULK RULES & K SHOP INFO
+   *   - Wire VAF 90m/100m unified into ONE SKU (CM11)
+   *   - Air: Copper pipes, VAF/THW wire, Drain Pump (ปั๊มชู๊ต), Standard & Basket brackets
+   *   - Washer: PVC water supply FREE 8m (CM60), Water inlet hose (CM80), Drain pipe (CM81), Ground socket (CM82)
    * ============================================================ */
   const CONFIRMABLE_STOCK_RULES = {
     // 1. อุปกรณ์หลักมูลค่า >= 200 บาท (Main Equipment >= 200 THB)
-    CM40: { group: 'MAIN_200', categories: ['air', 'washer'], freeQuota: { air: 1, washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'เบรคเกอร์ 20A + กล่องเซต', labelEn: '20A Breaker + Box Set', labelZh: '20A 断路器及配电盒' },
+    CM53: { group: 'MAIN_200', categories: ['air', 'oow'], freeQuota: {}, whUnit: 'เครื่อง', convFactor: 1, vanUnit: 'เครื่อง', step: 1, labelTh: 'ปั๊มชู๊ต / กาลักน้ำ Drain Pump (Small Hippo)', labelEn: 'Condensate Drain Pump (Small Hippo)', labelZh: '冷凝水提升排水泵' },
+    CM14: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'กล่อง', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ขาแขวนแอร์ธรรมดา (เหล็ก 50 ซม.)', labelEn: 'Standard Steel AC Bracket 50cm', labelZh: '普通空调室外机支架 50cm' },
+    CM78: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชิ้น', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ขาแขวนแอร์แบบกระเช้า (85 ซม.)', labelEn: 'Basket AC Wall Bracket 85cm', labelZh: '吊篮式空调支架 85cm' },
+    CM67: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชุด', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ขาแขวนแอร์แบบกระเช้า (100 ซม.)', labelEn: 'Basket AC Wall Bracket 100cm', labelZh: '吊篮式空调支架 100cm' },
+    CM40: { group: 'MAIN_200', categories: ['air', 'washer'], freeQuota: { air: 1, washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'เบรกเกอร์ 20A/16A + กล่องเซต', labelEn: 'Breaker + Box Set', labelZh: '断路器及配电盒' },
     CM59: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'ลูกเซอร์กิตเบรกเกอร์ 20A', labelEn: 'Circuit Breaker MCB 20A', labelZh: '空气开关 20A' },
-    CM14: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'กล่อง', convFactor: 1, vanUnit: 'กล่อง', step: 1, labelTh: 'ขาแขวนเหล็กคอยล์ร้อน 50 ซม.', labelEn: 'ODU Steel Bracket 50cm', labelZh: '室外机钢支架 50cm' },
-    CM78: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชิ้น', convFactor: 1, vanUnit: 'ชิ้น', step: 1, labelTh: 'ขาแขวนกระเช้าติดผนัง PROTEMP 85 ซม.', labelEn: 'PROTEMP Basket Wall Bracket 85cm', labelZh: 'PROTEMP 吊篮支架 85cm' },
-    CM67: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'ชุด', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ขาแขวนกระเช้าติดผนัง PROTEMP 100 ซม.', labelEn: 'PROTEMP Basket Wall Bracket 100cm', labelZh: 'PROTEMP 吊篮支架 100cm' },
     CM09: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบท่อน้ำยา #75 (75MD)', labelEn: 'Pipe Trunking Cover #75', labelZh: '空调装饰管槽 #75' },
     CM50: { group: 'MAIN_200', categories: ['air', 'oow'], freeQuota: {}, whUnit: 'ถัง', convFactor: 7, vanUnit: 'kg', step: 0.2, labelTh: 'น้ำยาแอร์ R32 / R410A (ถัง 7 กก.)', labelEn: 'Refrigerant R32/R410A (kg)', labelZh: 'R32 制冷剂 (kg)' },
-    CM53: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'เครื่อง', convFactor: 1, vanUnit: 'เครื่อง', step: 1, labelTh: 'กาลักน้ำ Drain Pump (Small Hippo)', labelEn: 'Condensate Drain Pump', labelZh: '冷凝水提升排水泵' },
     CM66: { group: 'MAIN_200', categories: ['washer'], freeQuota: { washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'ก๊อกสนาม 1/2" (เครื่องซักผ้า)', labelEn: 'Outdoor Faucet 1/2"', labelZh: '1/2" 室外水龙头' },
+    CM80: { group: 'MAIN_200', categories: ['washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 1, vanUnit: 'เส้น', step: 1, labelTh: 'ชุดสายน้ำดีเข้าเครื่องซักผ้า', labelEn: 'Washer Water Inlet Hose', labelZh: '洗衣机进水软管' },
+    CM82: { group: 'MAIN_200', categories: ['washer', 'fridge', 'tv', 'vacuum'], freeQuota: {}, whUnit: 'ชุด', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ปลั๊กเต้ารับ / ปลั๊กกราวด์คู่', labelEn: 'Double Ground Power Socket', labelZh: '双位接地插座' },
 
-    // 2. วัสดุสิ้นเปลืองเบิกเป็นม้วน / เป็นเส้น มูลค่ารวมสูง (Bulk Roll & Length Consumables)
-    CM11: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 8, washer: 4 }, whUnit: 'ม้วน', convFactor: 90, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ม้วน 90 ม.)', labelEn: 'VAF Cable 2x2.5 (90m Roll)', labelZh: 'VAF 电源线 2x2.5 (90米卷)' },
-    CM77: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ม้วน 100 ม.)', labelEn: 'VAF Cable 2x2.5 (100m Roll)', labelZh: 'VAF 电源线 2x2.5 (100米卷)' },
-    CM12: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 4, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายดิน THW 1x1.5 เขียว (ม้วน 100 ม.)', labelEn: 'THW Ground Wire 1x1.5 Green (100m Roll)', labelZh: 'THW 接地线 1x1.5 绿 (100米卷)' },
-    CM13: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ THW 1x2.5 ดำ (ม้วน 100 ม.)', labelEn: 'THW Wire 1x2.5 Black (100m Roll)', labelZh: 'THW 电线 1x2.5 黑 (100米卷)' },
+    // 2. ท่อทองแดง / สายไฟ / ท่อน้ำดี-น้ำทิ้ง (Bulk Roll & Length Consumables)
     CM08: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/4" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/4" (15m Coil)', labelZh: '铜管 1/4" (15米卷)' },
     CM07: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 3/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 3/8" (15m Coil)', labelZh: '铜管 3/8" (15米卷)' },
     CM06: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/2" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/2" (15m Coil)', labelZh: '铜管 1/2" (15米卷)' },
     CM05: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 5/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 5/8" (15m Coil)', labelZh: '铜管 5/8" (15米卷)' },
-    CM01: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3814 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3814 (2m)', labelZh: '保温管 3814 (2米)' },
-    CM02: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3838 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3838 (2m)', labelZh: '保温管 3838 (2米)' },
-    CM03: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3812 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3812 (2m)', labelZh: '保温管 3812 (2米)' },
-    CM04: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'อินซูเรชั่นหุ้มท่อ 3858 (เส้น 2 ม.)', labelEn: 'Pipe Insulation 3858 (2m)', labelZh: '保温管 3858 (2米)' },
-    CM10: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 4, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เทา 3/8" (เส้น 4 ม.)', labelEn: 'Gray PVC Drain Pipe 3/8" (4m)', labelZh: '灰色排水管 3/8" (4米)' },
-    CM60: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { washer: 4 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อประปา/น้ำทิ้ง PVC ฟ้า 1/2" (เส้น 2 ม.)', labelEn: 'Blue PVC Pipe 1/2" (2m)', labelZh: '蓝色 PVC 管 1/2" (2米)' },
-    CM49: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบสายไฟพลาสติก T4 (เส้น 2 ม.)', labelEn: 'Cable Trunking T4 (2m)', labelZh: '塑料线槽 T4 (2米)' }
+    CM11: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 8, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ชนิดเดียว รวมม้วน 90/100 ม.)', labelEn: 'VAF Power Cable 2x2.5 (90/100m Roll)', labelZh: 'VAF 电源线 2x2.5 (统一规格)' },
+    CM12: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 4, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายดิน THW 1x1.5 เขียว (ม้วน 100 ม.)', labelEn: 'THW Ground Wire 1x1.5 Green', labelZh: 'THW 接地线 1x1.5 绿' },
+    CM13: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ THW 1x2.5 ดำ (ม้วน 100 ม.)', labelEn: 'THW Wire 1x2.5 Black', labelZh: 'THW 电线 1x2.5 黑' },
+    CM10: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 4, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เทา 3/8" (เส้น 4 ม.)', labelEn: 'Gray PVC Drain Pipe 3/8"', labelZh: '灰色排水管 3/8"' },
+    CM60: { group: 'BULK_ROLL', categories: ['washer', 'air'], freeQuota: { washer: 8 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำดี PVC ฟ้า 1/2" (เครื่องซักผ้าฟรี 8 ม.)', labelEn: 'Blue PVC Water Supply Pipe 1/2" (WM Free 8m)', labelZh: '蓝色 PVC 进水管 1/2" (洗衣机免8米)' },
+    CM81: { group: 'BULK_ROLL', categories: ['washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เครื่องซักผ้า', labelEn: 'Washer PVC Drain Pipe', labelZh: '洗衣机 PVC 排水管' },
+    CM49: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบสายไฟพลาสติก T4 (เส้น 2 ม.)', labelEn: 'Cable Trunking T4 (2m)', labelZh: '塑料线槽 T4' }
   };
 
   function getSeedConsumMap() {
@@ -509,7 +630,7 @@
     restoreSessionAsync, getSavedLoginId, setSavedLoginId,
     normalizeRole, isManager, isAdminOrManager,
     getOrderRule, validateOrderNumber,
-    CONFIRMABLE_STOCK_RULES, getSeedConsumMap, formatRollBalance, getKShopDisplay,
+    CONFIRMABLE_STOCK_RULES, SURVEY_TEMPLATES, getSurveyTemplate, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, fmtPhone, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
     createSignaturePad, compressImageFile, exportCsv, toast

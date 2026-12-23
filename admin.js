@@ -499,13 +499,22 @@
     };
 
     $('adm-modal-body').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
-        <div>
-          <h3 style="margin:0;">Order: ${PCT.esc(j.SO_Number)} (${PCT.esc(j.Job_ID)})</h3>
-          <div style="font-size:12px;color:var(--muted);">ช่าง: ${PCT.esc(j.Tech_Name)} | รถ: ${PCT.esc(j.Plate_No)} | วันที่: ${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</div>
+      <div class="adm-modal-top">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;">Order: ${PCT.esc(j.SO_Number)} (${PCT.esc(j.Job_ID)})</h3>
+            <div style="font-size:12px;color:var(--muted);">ช่าง: ${PCT.esc(j.Tech_Name)} | รถ: ${PCT.esc(j.Plate_No)} | วันที่: ${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</div>
+          </div>
+          ${jobStatusBadge(j.Review_Status)}
         </div>
-        ${jobStatusBadge(j.Review_Status)}
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิดหน้าต่าง</button>
       </div>
+
+      ${String(j.Category || '').toLowerCase() === 'washer' ? `
+        <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;">
+          <span>⚡ <strong>Wire and plug in (WM):</strong> <span class="badge ${f.WM_Wire_Plug === 'Yes' ? 'badge-green' : 'badge-gray'}">${PCT.esc(f.WM_Wire_Plug || 'No')}</span></span>
+          <span>💧 <strong>Water system (WM):</strong> <span class="badge ${f.WM_Water_System === 'Yes' ? 'badge-green' : 'badge-gray'}">${PCT.esc(f.WM_Water_System || 'No')}</span></span>
+        </div>` : ''}
 
       ${privateFeedback ? `
         <div style="background:#F5F3FF;border:1.5px solid #C4B5FD;border-radius:10px;padding:12px;margin-bottom:12px;">
@@ -604,7 +613,6 @@
             : '<span class="badge badge-gray" style="align-self:center;">🔒 ยกเลิก/กู้คืนเฉพาะ Manager</span>'}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ปิด</button>
           ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
             <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า (ยังไม่ยืนยัน)</button>
           ` : ''}
@@ -1201,14 +1209,12 @@
       return { idx: colIdx, key: 'others', col: h, type: 'multi', items: otherPhotos, prefix: 'Other' };
     }
 
-    // 2. Washing Machine (WM) Specific Photo Columns
+    // 2. Washing Machine (WM) Front Checklist (Yes / No) & Photo Columns
     if (/wire\s*and\s*plug|电源线.*wm/.test(hl)) {
-      const wmWire = cat === 'washer' ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION || null) : null;
-      return fileCol('wmWirePlug', wmWire, 'WM_WirePlug');
+      return textCol('wmWirePlug', cat === 'washer' ? (f.WM_Wire_Plug || 'No') : 'No');
     }
     if (/water\s*system|进排水.*wm/.test(hl)) {
-      const wmWater = cat === 'washer' ? (byTag.WM_PIPING || null) : null;
-      return fileCol('wmWater', wmWater, 'WM_WaterSystem');
+      return textCol('wmWater', cat === 'washer' ? (f.WM_Water_System || 'No') : 'No');
     }
     if (/\(wm\)|washing\s*machine|洗衣机/.test(hl)) {
       if (/bolt|螺栓/.test(hl)) return fileCol('wmBolts', cat === 'washer' ? byTag.WM_BOLTS : null, 'WM_Bolts');
@@ -1521,15 +1527,15 @@
 
   async function downloadChromeExtensionZip() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
-    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v1.1)...', 'info');
+    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v2.1)...', 'info');
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=350`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=360`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=350').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=360').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -1540,8 +1546,8 @@
       }));
       if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
       const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.0.zip');
-      PCT.toast('✅ ดาวน์โหลดแล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked) จากนั้นคลิกไอคอน PCT มุมขวาบน Chrome', 'success');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.1.zip');
+      PCT.toast('✅ ดาวน์โหลด Extension v2.1 แล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked)', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
     }

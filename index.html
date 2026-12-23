@@ -17,6 +17,7 @@
       <div class="topbar-sub" id="topbar-user" data-i18n="app.sub">ทีมช่างหน้างาน & สต็อกรถ</div>
     </div>
     <div class="topbar-actions">
+      <a id="btn-topbar-admin" href="./admin.html" class="mode-pill hidden" style="text-decoration:none;background:#F59E0B;color:#0F172A;font-weight:800;">🖥️ หลังบ้าน</a>
       <span id="mode-pill" class="mode-pill live">LIVE</span>
       <select id="lang-select" class="lang-select" aria-label="Language">
         <option value="th">ไทย</option>
@@ -70,7 +71,8 @@
         <button class="step-pill" data-step="4" data-i18n="step.4">4. หน้าลูกค้า</button>
         <button class="step-pill" data-step="5" data-i18n="step.5">5. ประเมิน+LINE</button>
         <button class="step-pill" data-step="6" data-i18n="step.6">6. Checklist</button>
-        <button class="step-pill" data-step="7" data-i18n="step.7">7. รูป & ปิดงาน</button>
+        <button class="step-pill" data-step="7" data-i18n="step.7">7. รูป & สลิป</button>
+        <button class="step-pill" data-step="8" data-i18n="step.8">8. วัสดุ & ปิดงาน</button>
       </div>
 
       <!-- STEP 1: JOB INFO + STRICT ORDER VALIDATION -->
@@ -115,6 +117,33 @@
             <div class="field" style="grid-column:1 / -1;">
               <label data-i18n="s1.cust_phone">เบอร์โทรลูกค้า</label>
               <input id="j-cust-phone" type="tel" placeholder="08x-xxx-xxxx" />
+            </div>
+          </div>
+
+          <!-- WASHER UPFRONT CHECKLIST (Feishu: Wire and plug in (WM) & Water system (WM) Yes/No) -->
+          <div id="wm-front-checklist-box" class="hidden" style="background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:12px;padding:12px;margin:10px 0;">
+            <div style="font-size:13px;font-weight:800;color:#0F4C81;margin-bottom:8px;">🧼 เช็คลิสต์หน้างานเครื่องซักผ้า (ส่งเข้า Feishu)</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #DBEAFE;">
+                <div>
+                  <strong style="font-size:13px;">Wire and plug in (WM)</strong>
+                  <div style="font-size:11px;color:var(--muted);">เดินสายไฟ / เสียบปลั๊กและสายดินเรียบร้อย</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('wirePlug','Yes')">✅ Yes</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="No" onclick="MobileApp.setWmFrontCheck('wirePlug','No')">❌ No</button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #DBEAFE;">
+                <div>
+                  <strong style="font-size:13px;">Water system (WM)</strong>
+                  <div style="font-size:11px;color:var(--muted);">ต่อระบบน้ำดี ก๊อกน้ำ และท่อน้ำทิ้งเรียบร้อย</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('waterSystem','Yes')">✅ Yes</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="No" onclick="MobileApp.setWmFrontCheck('waterSystem','No')">❌ No</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -219,10 +248,11 @@
             <span class="badge badge-amber" data-i18n="s3.price_lock">ราคาต่อหน่วยล็อกตามชีทกลาง</span>
           </div>
 
-          <details style="margin-bottom:12px;background:#F8FAFC;padding:10px;border-radius:10px;">
-            <summary style="font-size:13px;font-weight:700;cursor:pointer;color:var(--primary);" data-i18n="s3.pkg_ref">
-              📦 ดูอุปกรณ์ฟรีในแพ็กเกจมาตรฐาน (อ้างอิงหน้างาน)
+          <details open style="margin-bottom:12px;background:#F8FAFC;padding:10px;border-radius:12px;border:1px solid #DBEAFE;">
+            <summary style="font-size:13px;font-weight:800;cursor:pointer;color:var(--primary);" data-i18n="s3.pkg_ref">
+              🎁 ของแถมฟรีในแพ็กเกจมาตรฐาน (พร้อมภาพประกอบ Xiaomi)
             </summary>
+            <div id="package-visual-banner" style="margin-top:8px;"></div>
             <div id="package-ref-list" style="margin-top:8px;font-size:12px;line-height:1.6;"></div>
           </details>
 
@@ -349,10 +379,14 @@
             <button type="button" class="cat-tab" data-smode="online" data-i18n="s5.mode_online">🔗 ลูกค้าสแกนประเมินเอง (ออนไลน์)</button>
           </div>
 
-          <!-- Locked state once customer submits on device -->
+          <!-- Saved survey summary bar (Technician can always view or edit/re-sign if misclicked!) -->
           <div id="survey-locked-view" class="hidden">
-            <div class="private-locked-banner" data-i18n="s5.private_locked">
-              🔒 ส่งคะแนนและความเห็นลูกค้าตรงสู่หลังบ้านเรียบร้อยแล้ว (ซ่อนจากหน้าจอช่างเพื่อความเป็นส่วนตัวของลูกค้า)
+            <div class="private-locked-banner">
+              ✅ บันทึกแบบประเมินและลายเซ็นลูกค้าแล้ว (สามารถกดดูภาพใบประเมินหรือแก้ไขใหม่ได้หากกดผิด)
+            </div>
+            <div class="btn-row" style="justify-content:center;margin:10px 0;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.previewSurveyImage()">👁️ กดดูใบประเมิน</button>
+              <button type="button" class="btn btn-warning btn-sm" onclick="MobileApp.reopenDeviceSurvey()">✏️ แก้ไข / ประเมินใหม่</button>
             </div>
             <div class="btn-row" style="justify-content:space-between;margin-top:12px;">
               <button class="btn btn-ghost" onclick="MobileApp.goStep(4)" data-i18n="common.back">← ย้อนกลับ</button>
@@ -429,57 +463,32 @@
         </div>
       </div>
 
-      <!-- STEP 6: TECHNICIAN-ONLY SO COMPLETE CHECKLIST + ACTUAL MATERIAL CONFIRMATION -->
+      <!-- STEP 6: TECHNICIAN-ONLY CHECKLIST -->
       <div id="job-step-6" class="job-step hidden">
         <div class="card" style="border-left:4px solid var(--primary);">
           <div class="card-title">
-            <span data-i18n="s6.title">🔧 เฉพาะช่าง: Checklist & ยืนยันวัสดุใช้จริงหลังจบงาน</span>
+            <span data-i18n="s6.title">🔧 Checklist หลังการติดตั้ง</span>
             <button class="btn btn-ghost btn-sm" id="btn-tick-all-check" data-i18n="s6.tick_all">ติ๊กผ่านทั้งหมด</button>
           </div>
-          <p style="font-size:12px;color:var(--muted);margin:0 0 10px;" data-i18n="s6.desc">
-            หน้านี้แยกไว้สำหรับทีมช่างตรวจสอบความเรียบร้อยและยืนยันปริมาณอุปกรณ์ที่ใช้จริงก่อนปิดงาน (ลูกค้าไม่เห็น)
-          </p>
           <div id="checklist-container"></div>
-        </div>
-
-        <div class="card" id="mat-confirm-card" style="border-left:4px solid #059669;">
-          <div class="card-title" style="flex-wrap:wrap;gap:6px;">
-            <span data-i18n="s6.mat_title">📦 ยืนยันอุปกรณ์หลัก (≥200฿) & วัสดุเบิกยกม้วนที่ใช้จริง</span>
-            <span class="badge badge-blue" id="mat-plate-badge">-</span>
-          </div>
-          <p style="font-size:12px;color:#334155;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:9px;padding:8px 10px;margin:0 0 10px;line-height:1.55;" data-i18n="s6.mat_desc">
-            ระบุ "ปริมาณที่ใช้จริงรวมทั้งหมดในงานนี้ (รวมของแถมในเซ็ตฟรี + ส่วนเกินที่คิดเงิน)" ระบบจะนำไปตัดสต็อกรถจุดเดียว ไม่หักซ้ำกับ Step 3
-          </p>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.prefillStandardMaterialUsage()" data-i18n="s6.mat_prefill">⚡ ดึงค่ามาตรฐานในเซ็ตฟรี + ที่คิดเงิน</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.openAddExtraStockSkuModal()" data-i18n="s6.mat_add_other">➕ เพิ่มวัสดุอื่นบนรถ</button>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.resetMaterialUsageZero()" data-i18n="s6.mat_zero">ล้างเป็น 0</button>
-          </div>
-          <div id="mat-confirm-list"></div>
-          <div id="mat-confirm-summary" style="margin-top:10px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:9px 12px;font-size:12.5px;color:#1E3A8A;line-height:1.55;"></div>
-          <label class="check-item" id="mat-confirm-check-wrap" style="background:#ECFDF5;border:1.5px solid #10B981;border-radius:10px;padding:10px 12px;margin-top:10px;">
-            <input type="checkbox" id="mat-usage-confirmed" />
-            <span style="font-weight:700;color:#065F46;font-size:12.5px;" data-i18n="s6.mat_confirm_chk">✅ ยืนยันว่าปริมาณอุปกรณ์หลักและวัสดุเบิกจำนวนมากข้างต้นตรงกับที่ใช้จริงหน้างาน (หากไม่ใช้วัสดุเลย ยอดเป็น 0 ให้ติ๊กยืนยันเช่นกัน)</span>
-          </label>
           <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
             <button class="btn btn-ghost" onclick="MobileApp.goStep(5)" data-i18n="common.back">← ย้อนกลับ</button>
-            <button class="btn btn-primary" onclick="MobileApp.proceedFromStep6()" data-i18n="s6.next">ถัดไป: ถ่ายรูป/อัปโหลด & ปิดงาน →</button>
+            <button class="btn btn-primary" onclick="MobileApp.goStep(7)" data-i18n="s6.next">ถัดไป: ถ่ายรูป & สลิป →</button>
           </div>
         </div>
       </div>
 
-      <!-- STEP 7: PHOTOS (CAMERA + GALLERY), SLIP UPLOAD, SURVEY PHOTO & FINAL SUBMIT -->
+      <!-- STEP 7: PHOTOS (CAMERA + GALLERY), SLIP UPLOAD & SURVEY PHOTO -->
       <div id="job-step-7" class="job-step hidden">
         <div class="card">
           <div class="card-title">
-            <span data-i18n="s7.title">📸 รูปหลักฐานปิดงาน, สลิปโอนเงิน & ใบประเมิน</span>
-            <span class="badge badge-green" data-i18n="s7.badge">อัปโหลดแยกไฟล์อัตโนมัติ (รองรับ 50+ คนพร้อมกัน)</span>
+            <span data-i18n="s7.title">📸 รูปหลักฐานปิดงาน & สลิปโอนเงิน</span>
           </div>
           <div class="form-grid" style="margin-bottom:12px;">
             <div class="field">
               <label data-i18n="s7.pay_method">วิธีชำระเงินของลูกค้า</label>
               <select id="j-pay-method">
-                <option value="TRANSFER" data-i18n="s7.pay_transfer">โอนเงินเข้าบัญชีบริษัท (QR/โอน)</option>
+                <option value="TRANSFER" data-i18n="s7.pay_transfer">สแกนจ่าย QR Code K SHOP (PromptPay)</option>
                 <option value="CASH" data-i18n="s7.pay_cash">เงินสด (ต้องส่งยอดหลังบ้าน)</option>
                 <option value="NONE" data-i18n="s7.pay_none">ไม่มีค่าใช้จ่ายส่วนเกิน (0 บาท)</option>
               </select>
@@ -492,25 +501,48 @@
           <div id="photo-slots-grid" class="photo-grid"></div>
           <div style="margin-top:12px;">
             <button type="button" class="btn btn-outline btn-sm btn-block" onclick="MobileApp.backupAllMediaToPhone()">
-              💾 สำรองรูปและวิดีโอทั้งหมดของเคสนี้ลงเครื่องโทรศัพท์ (ป้องกันระบบมีปัญหา)
+              💾 สำรองรูป/วิดีโอทั้งหมดลงมือถือ
             </button>
           </div>
+          <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
+            <button class="btn btn-ghost" onclick="MobileApp.goStep(6)" data-i18n="common.back">← ย้อนกลับ</button>
+            <button class="btn btn-primary" onclick="MobileApp.goStep(8)" data-i18n="s7.next">ถัดไป: ยืนยันวัสดุ & ปิดงาน →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 8: ACTUAL MATERIAL USAGE CONFIRMATION & FINAL SUBMIT -->
+      <div id="job-step-8" class="job-step hidden">
+        <div class="card" id="mat-confirm-card" style="border-left:4px solid #059669;">
+          <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+            <span data-i18n="s6.mat_title">📦 ยืนยันอุปกรณ์หลัก & วัสดุที่ใช้จริง (ตัดสต็อกรถ)</span>
+            <span class="badge badge-blue" id="mat-plate-badge">-</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.prefillStandardMaterialUsage()" data-i18n="s6.mat_prefill">⚡ ดึงค่ามาตรฐานฟรี + คิดเงิน</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.openAddExtraStockSkuModal()" data-i18n="s6.mat_add_other">➕ เพิ่มวัสดุอื่น</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.resetMaterialUsageZero()" data-i18n="s6.mat_zero">ล้างเป็น 0</button>
+          </div>
+          <div id="mat-confirm-list"></div>
+          <div id="mat-confirm-summary" style="margin-top:10px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:9px 12px;font-size:12.5px;color:#1E3A8A;line-height:1.55;"></div>
+          <label class="check-item" id="mat-confirm-check-wrap" style="background:#ECFDF5;border:1.5px solid #10B981;border-radius:10px;padding:10px 12px;margin-top:10px;">
+            <input type="checkbox" id="mat-usage-confirmed" />
+            <span style="font-weight:700;color:#065F46;font-size:13px;" data-i18n="s6.mat_confirm_chk">✅ ยืนยันว่าปริมาณอุปกรณ์ที่ใช้จริงตรงกับหน้างานครบถ้วน</span>
+          </label>
         </div>
 
         <div class="card" style="background:#EFF6FF;border-color:#93C5FD;">
           <div style="font-size:13px;line-height:1.6;">
-            <strong data-i18n="s7.confirm_title">ยืนยันก่อนส่งปิดงาน:</strong><br/>
-            • <span data-i18n="s7.confirm_1">ระบบจะตรวจเลข Order ครบหลัก, อัปโหลดรูปทีละไฟล์เข้า Google Drive ของ Manager และบันทึกใบงานเข้า Google Sheet</span><br/>
-            • <span id="submit-plate-desc"></span><br/>
-            • <span id="submit-mat-summary" style="font-weight:700;color:#065F46;"></span>
+            <span id="submit-plate-desc"></span><br/>
+            <span id="submit-mat-summary" style="font-weight:700;color:#065F46;"></span>
           </div>
           <div id="upload-progress-box" class="hidden" style="margin-top:10px;">
             <div id="upload-progress-label" style="font-size:12px;font-weight:700;color:var(--primary);">กำลังเตรียมส่ง...</div>
             <div class="progress-wrap"><div id="upload-progress-fill" class="progress-fill" style="width:0%;"></div></div>
           </div>
           <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
-            <button class="btn btn-ghost" onclick="MobileApp.goStep(6)" data-i18n="common.back">← ย้อนกลับ</button>
-            <button id="btn-submit-job" class="btn btn-success" style="flex:1;" data-i18n="s7.submit_btn">✅ บันทึกปิดงาน & ตัดสต็อกรถ</button>
+            <button class="btn btn-ghost" onclick="MobileApp.goStep(7)" data-i18n="common.back">← ย้อนกลับ</button>
+            <button id="btn-submit-job" class="btn btn-success" style="flex:1;min-height:46px;font-size:15px;" data-i18n="s7.submit_btn">✅ บันทึกปิดงาน & ตัดสต็อกรถ</button>
           </div>
         </div>
       </div>
@@ -648,14 +680,14 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=350"></script>
-  <script src="./i18n.js?v=350"></script>
-  <script src="./db.js?v=350"></script>
-  <script src="./catalog-seed.js?v=350"></script>
-  <script src="./knowledge-seed.js?v=350"></script>
-  <script src="./product-specs-seed.js?v=350"></script>
-  <script src="./shared.js?v=350"></script>
-  <script src="./mobile.js?v=350"></script>
+  <script src="./config.js?v=360"></script>
+  <script src="./i18n.js?v=360"></script>
+  <script src="./db.js?v=360"></script>
+  <script src="./catalog-seed.js?v=360"></script>
+  <script src="./knowledge-seed.js?v=360"></script>
+  <script src="./product-specs-seed.js?v=360"></script>
+  <script src="./shared.js?v=360"></script>
+  <script src="./mobile.js?v=360"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -95,8 +95,8 @@
       return (slip && slip.url) ? fileC('invoiceSlip', slip, 'InvoiceSlip') : textC('invoiceNo', linkedDoc || 'No');
     }
     if (/tax\s*no|税号/.test(hl)) return textC('taxNo', linkedDoc || custTax || 'No');
-    if (/wire\s*and\s*plug/.test(hl)) return fileC('wmWire', cat === 'washer' ? (byTag.WM_WIRE_PLUG || byTag.WM_FULL_VIEW || byTag.WM_OPERATION) : null, 'WM_WirePlug');
-    if (/water\s*system/.test(hl)) return fileC('wmWater', cat === 'washer' ? byTag.WM_PIPING : null, 'WM_Water');
+    if (/wire\s*and\s*plug/.test(hl)) return textC('wmWire', cat === 'washer' ? (f.WM_Wire_Plug || 'No') : 'No');
+    if (/water\s*system/.test(hl)) return textC('wmWater', cat === 'washer' ? (f.WM_Water_System || 'No') : 'No');
     if (/indoor|\bidu\b|室内机/.test(hl)) return fileC('acIdu', cat === 'air' ? byTag.IDU_16C : null, 'AC_IDU');
     if (/outdoor|\bodu\b|室外机/.test(hl)) return fileC('acOdu', cat === 'air' ? byTag.ODU_WIDE : null, 'AC_ODU');
     if (/vacuum|抽真空/.test(hl) && !/robot|扫地/.test(hl)) return fileC('acVac', cat === 'air' ? byTag.VACUUM_APP : null, 'AC_Vacuum');
@@ -125,8 +125,11 @@
     cols: [],
     armedColIdx: -1,
     busy: false,
+    autoPasting: false,
+    stopRequested: false,
     statusMsg: 'พร้อมใช้งาน'
   };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   const host = document.createElement('div');
   host.id = 'pct-feishu-ext-host';
@@ -148,7 +151,9 @@
       .btn-suc { background:#059669; color:#fff; }
       .btn-out { background:#fff; color:#0F4C81; border:1px solid #93C5FD; }
       .btn-ghost { background:#F1F5F9; color:#334155; }
-      .btn-sm { padding:4px 7px; font-size:11px; }
+      .btn-danger { background:#DC2626; color:#fff; }
+      .btn-close-iso { background:#DC2626; color:#fff; border:1.5px solid rgba(255,255,255,.65); border-radius:999px; padding:5px 10px; font-size:11.5px; font-weight:800; cursor:pointer; }
+      .btn-sm { padding:5px 8px; font-size:11px; }
       .inp { width:100%; padding:7px 9px; border:1px solid #CBD5E1; border-radius:8px; font-size:12px; }
       .status-bar { background:#ECFDF5; color:#065F46; font-size:11.5px; font-weight:700; padding:6px 10px; border-top:1px solid #A7F3D0; }
       .col-card { border:1.5px solid #E2E8F0; border-radius:9px; padding:7px 9px; background:#F8FAFC; }
@@ -163,17 +168,17 @@
       .hidden { display:none !important; }
       .row { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
     </style>
-    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2</button>
+    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2.1</button>
     <div id="pct-panel" class="panel">
       <div class="head">
         <div>
-          <div class="head-title">🚀 PCT → Feishu v2 (18+ คอลัมน์)</div>
-          <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">รูปฝังในเซลล์ + แนบวิดีโอ</div>
+          <div class="head-title">🚀 PCT → Feishu v2.1</div>
+          <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">โหลดทั้งหมด & วางทั้งแถวทีเดียว</div>
         </div>
-        <div class="row">
+        <div class="row" style="gap:6px;">
           <button id="btn-hdr-cfg" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;" title="ตั้งค่าหัวคอลัมน์">⚙️</button>
           <button id="btn-logout" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;">ออก</button>
-          <button id="btn-min" class="btn btn-sm" style="background:rgba(255,255,255,.22);color:#fff;">—</button>
+          <button id="btn-min" class="btn-close-iso" title="ซ่อนหน้าต่าง">✕ ปิด</button>
         </div>
       </div>
       <div class="body" id="pct-body"></div>
@@ -267,7 +272,7 @@
   }
 
   async function preloadAll() {
-    if (!state.selectedJob || state.busy) return;
+    if (!state.selectedJob || state.busy) return 0;
     state.busy = true; renderBody();
     let count = 0;
     for (let i = 0; i < state.cols.length; i++) {
@@ -277,8 +282,108 @@
       }
     }
     state.busy = false;
-    setStatus(`✅ โหลดครบ ${count} ไฟล์แล้ว! กด "🖼️ Copy รูป" แล้ว Ctrl+V วางฝังในเซลล์ได้เลย`);
+    setStatus(`✅ โหลดครบ ${count} ไฟล์แล้ว! พร้อมวางทั้งแถวทีเดียว`);
     renderBody();
+    return count;
+  }
+
+  async function writePngClipboard(f) {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:${f.mimeType};base64,${f.base64}`; });
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth || img.width;
+    cv.height = img.naturalHeight || img.height;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(img, 0, 0);
+    const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+  }
+
+  async function pasteEntireRowOneClick() {
+    if (!state.selectedJob || state.autoPasting) return;
+    state.stopRequested = false;
+    state.autoPasting = true;
+    renderBody();
+    try {
+      await preloadAll();
+      if (state.stopRequested) throw new Error('หยุดโดยผู้ใช้');
+
+      for (let sec = 3; sec >= 1; sec--) {
+        if (state.stopRequested) throw new Error('หยุดโดยผู้ใช้');
+        setStatus(`⏳ คลิกเซลล์แรก (${state.cols[0] ? state.cols[0].col : 'Wire and plug in'}) ใน Feishu! เริ่มใน ${sec} วิ...`);
+        await sleep(1000);
+      }
+
+      const videoCols = [];
+      for (let i = 0; i < state.cols.length; i++) {
+        if (state.stopRequested) break;
+        const c = state.cols[i];
+        setStatus(`🚀 กำลังวาง ${c.code}/${state.cols.length}: ${c.col}`);
+
+        if (c.type === 'skip') {
+          const r = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
+          if (!r.ok) throw new Error(r.error || 'ส่งปุ่ม Tab ไม่สำเร็จ');
+          await sleep(180);
+          continue;
+        }
+
+        if (c.type === 'text' || !c.items.length) {
+          const txt = c.type === 'text' ? (c.text || 'No') : 'No';
+          await navigator.clipboard.writeText(txt);
+          await sleep(80);
+          const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+          if (!p.ok) throw new Error(p.error || 'วางข้อความไม่สำเร็จ');
+          c.done = true;
+          await sleep(260);
+          if (i < state.cols.length - 1) {
+            await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
+            await sleep(180);
+          }
+          continue;
+        }
+
+        const files = await ensureColumnCached(i);
+        const f = files[0];
+        if (!f) {
+          await navigator.clipboard.writeText('No');
+          await sleep(80);
+          await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+          c.done = true;
+          await sleep(220);
+        } else if (String(f.mimeType || '').startsWith('video/')) {
+          videoCols.push(c.col);
+        } else {
+          await writePngClipboard(f);
+          await sleep(120);
+          const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+          if (!p.ok) throw new Error(p.error || 'วางรูปไม่สำเร็จ');
+          c.done = true;
+          await sleep(1850);
+        }
+
+        if (i < state.cols.length - 1) {
+          await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
+          await sleep(220);
+        }
+      }
+
+      if (state.stopRequested) {
+        setStatus('🛑 หยุดการวางอัตโนมัติแล้ว');
+      } else if (videoCols.length) {
+        setStatus(`✅ วางทั้งแถวเสร็จแล้ว! (เหลือแนบวิดีโอ ${videoCols.join(', ')} กดปุ่ม 📎 แนบ)`);
+      } else {
+        setStatus(`✅ วางครบทั้งแถว ${state.cols.length} คอลัมน์เรียบร้อยแล้ว!`);
+      }
+    } catch (e) {
+      setStatus('❌ ' + (e && e.message ? e.message : String(e)));
+    } finally {
+      await sendBg({ type: 'PCT_CDP_DETACH' });
+      state.autoPasting = false;
+      state.stopRequested = false;
+      renderBody();
+    }
   }
 
   function renderBody() {
@@ -342,9 +447,14 @@
     let colsHtml = '';
     if (state.selectedJob) {
       colsHtml = `
-        <div class="row">
-          <button id="btn-copy-so" class="btn btn-out btn-sm" style="flex:1;">📋 Copy ${esc(state.selectedJob.SO_Number)}</button>
-          <button id="btn-preload" class="btn btn-pri btn-sm" style="flex:1;" ${state.busy ? 'disabled' : ''}>⚡ โหลดรูปทั้งเคส</button>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${state.autoPasting
+            ? `<button id="btn-stop-auto" class="btn btn-danger" style="width:100%;padding:9px;font-size:12.5px;">🛑 หยุดการวางอัตโนมัติ</button>`
+            : `<button id="btn-paste-row" class="btn btn-suc" style="width:100%;padding:9px;font-size:12.5px;" ${state.busy ? 'disabled' : ''}>⚡ โหลดทั้งหมด & วางทั้งแถวทีเดียว</button>`}
+          <div class="row">
+            <button id="btn-copy-so" class="btn btn-out btn-sm" style="flex:1;">📋 Copy ${esc(state.selectedJob.SO_Number)}</button>
+            <button id="btn-preload" class="btn btn-pri btn-sm" style="flex:1;" ${state.busy || state.autoPasting ? 'disabled' : ''}>📥 โหลดรูปเก็บไว้</button>
+          </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${state.cols.map(c => {
@@ -403,6 +513,8 @@
       setStatus(`คัดลอก ${state.selectedJob.SO_Number} แล้ว! กด Ctrl+F ใน Feishu เพื่อหาแถวได้เลย`);
     };
     if ($('btn-preload')) $('btn-preload').onclick = preloadAll;
+    if ($('btn-paste-row')) $('btn-paste-row').onclick = pasteEntireRowOneClick;
+    if ($('btn-stop-auto')) $('btn-stop-auto').onclick = () => { state.stopRequested = true; setStatus('กำลังหยุด...'); };
     shadow.querySelectorAll('.act-txt').forEach(b => { b.onclick = () => copyColText(Number(b.dataset.idx)); });
     shadow.querySelectorAll('.act-img').forEach(b => { b.onclick = () => copyInCellImage(Number(b.dataset.idx)); });
     shadow.querySelectorAll('.act-att').forEach(b => { b.onclick = () => armAttachment(Number(b.dataset.idx)); });
