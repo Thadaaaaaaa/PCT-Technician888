@@ -1008,12 +1008,12 @@ window.PCT_CATALOG_SEED = {
                      {
                          "id":  "pkg-air-8",
                          "category":  "air",
-                         "label":  "VAF cable (สายไฟ VAF)",
-                         "qty":  "8",
+                         "label":  "สายไฟ VAF (5 ม. × 4 เส้น รวม 20 ม.)",
+                         "qty":  "20",
                          "unit":  "m",
                          "deductItemId":  "air-20",
                          "autoDeduct":  true,
-                         "note":  "ใช้เมื่อเป็นแพ็กเกจมาตรฐานที่ตรงกับงานนี้เท่านั้น"
+                         "note":  "5 เมตร × 4 เส้น = 20 เมตร (แพ็กเกจมาตรฐาน)"
                      },
                      {
                          "id":  "pkg-air-9",

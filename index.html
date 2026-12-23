@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0F4C81" />
-  <title>PCT v3 — แอปทีมช่างหน้างาน</title>
+  <title>PCT Technician</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./mobile.css?v=300" />
+  <link rel="stylesheet" href="./mobile.css?v=362" />
 </head>
 <body>
   <!-- TOPBAR (APK button removed — shown ONLY inside Settings tab) -->
   <header class="topbar">
     <div class="topbar-brand">
-      <div class="topbar-title">PCT v3</div>
+      <div class="topbar-title">PCT Technician</div>
       <div class="topbar-sub" id="topbar-user" data-i18n="app.sub">ทีมช่างหน้างาน & สต็อกรถ</div>
     </div>
     <div class="topbar-actions">
@@ -39,17 +39,17 @@
   <section id="login-view" class="login-wrap">
     <div class="card">
       <img src="./assets/icon-192.png" alt="PCT" style="width:80px;height:80px;border-radius:18px;display:block;margin:0 auto 12px;box-shadow:0 6px 18px rgba(15,76,129,.25);" />
-      <h2 style="text-align:center;margin:0 0 4px;" data-i18n="login.title">PCT v2 — ทีมช่างหน้างาน</h2>
+      <h2 style="text-align:center;margin:0 0 4px;" data-i18n="login.title">PCT Technician</h2>
       <p style="text-align:center;color:var(--muted);font-size:13px;margin:0 0 18px;" data-i18n="login.desc">
-        เข้าสู่ระบบด้วยรหัสพนักงานและรหัสผ่าน / PIN
+        เข้าสู่ระบบเพื่อเริ่มปฏิบัติงาน
       </p>
       <div class="field">
-        <label data-i18n="login.uid">รหัสพนักงาน (Employee ID)</label>
-        <input id="login-uid" type="text" placeholder="TECH01 / ADMIN01" autocomplete="username" />
+        <label data-i18n="login.uid">รหัสผู้ใช้งาน</label>
+        <input id="login-uid" type="text" placeholder="กรอกรหัสผู้ใช้งาน" autocomplete="username" />
       </div>
       <div class="field">
         <label data-i18n="login.pin">รหัสผ่าน / PIN</label>
-        <input id="login-pin" type="password" placeholder="Password / PIN" autocomplete="current-password" />
+        <input id="login-pin" type="password" placeholder="กรอกรหัสผ่าน" autocomplete="current-password" />
       </div>
       <button id="btn-login" class="btn btn-primary btn-block" style="margin-top:6px;" data-i18n="login.btn">เข้าสู่ระบบ</button>
       <button type="button" id="btn-open-kb-guest" class="btn btn-outline btn-block" style="margin-top:8px;" data-i18n="login.kb_guest">📖 คลังความรู้, Error Code & ขนาดสินค้า (เปิดดูได้ทันที)</button>
@@ -142,6 +142,26 @@
                 <div style="display:flex;gap:6px;">
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('waterSystem','Yes')">✅ Yes</button>
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="No" onclick="MobileApp.setWmFrontCheck('waterSystem','No')">❌ No</button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #BAE6FD;">
+                <div>
+                  <strong style="font-size:13px;">💧 ท่อน้ำดี (เครื่องซักผ้า)</strong>
+                  <div style="font-size:11px;color:var(--muted);">ระบุว่าใช้หรือไม่ใช้ (ไม่มีการตัดใช้)</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="inletPipe" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('inletPipe','Yes')">✅ ใช้</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="inletPipe" data-wmv="No" onclick="MobileApp.setWmFrontCheck('inletPipe','No')">❌ ไม่ใช้</button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #BAE6FD;">
+                <div>
+                  <strong style="font-size:13px;">🚿 ท่อน้ำทิ้ง (เครื่องซักผ้า)</strong>
+                  <div style="font-size:11px;color:var(--muted);">ระบุว่าใช้หรือไม่ใช้ (ไม่มีการตัดใช้)</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="drainPipe" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('drainPipe','Yes')">✅ ใช้</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="drainPipe" data-wmv="No" onclick="MobileApp.setWmFrontCheck('drainPipe','No')">❌ ไม่ใช้</button>
                 </div>
               </div>
             </div>
@@ -248,9 +268,9 @@
             <span class="badge badge-amber" data-i18n="s3.price_lock">ราคาต่อหน่วยล็อกตามชีทกลาง</span>
           </div>
 
-          <details open style="margin-bottom:12px;background:#F8FAFC;padding:10px;border-radius:12px;border:1px solid #DBEAFE;">
+          <details id="package-visual-details" style="margin-bottom:12px;background:#F8FAFC;padding:10px 12px;border-radius:12px;border:1px solid #DBEAFE;">
             <summary style="font-size:13px;font-weight:800;cursor:pointer;color:var(--primary);" data-i18n="s3.pkg_ref">
-              🎁 ของแถมฟรีในแพ็กเกจมาตรฐาน (พร้อมภาพประกอบ Xiaomi)
+              🎁 ดูของแถมฟรี & ภาพประกอบ (แตะเพื่อเปิด/ซ่อน)
             </summary>
             <div id="package-visual-banner" style="margin-top:8px;"></div>
             <div id="package-ref-list" style="margin-top:8px;font-size:12px;line-height:1.6;"></div>
@@ -680,14 +700,14 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=360"></script>
-  <script src="./i18n.js?v=360"></script>
-  <script src="./db.js?v=360"></script>
-  <script src="./catalog-seed.js?v=360"></script>
-  <script src="./knowledge-seed.js?v=360"></script>
-  <script src="./product-specs-seed.js?v=360"></script>
-  <script src="./shared.js?v=360"></script>
-  <script src="./mobile.js?v=360"></script>
+  <script src="./config.js?v=362"></script>
+  <script src="./i18n.js?v=362"></script>
+  <script src="./db.js?v=362"></script>
+  <script src="./catalog-seed.js?v=362"></script>
+  <script src="./knowledge-seed.js?v=362"></script>
+  <script src="./product-specs-seed.js?v=362"></script>
+  <script src="./shared.js?v=362"></script>
+  <script src="./mobile.js?v=362"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

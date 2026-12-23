@@ -64,7 +64,7 @@ function setupV2Schema() {
 
   // 4. WB3: Add cost & risk/survey columns + Private_Feedback tab
   ensureHeaders_(wb3.getSheetByName('Job_Items'), ['Unit_Cost_Snapshot', 'Line_Cost']);
-  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
+  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe']);
   if (!wb3.getSheetByName('Private_Feedback')) {
     const pf = wb3.insertSheet('Private_Feedback');
     pf.appendRow(['Feedback_ID', 'SO_Number', 'Service_Date', 'Plate_No', 'Category', 'Lang', 'Answers_JSON', 'Private_Note', 'Signature_URL', 'Source', 'Submitted_At']);
@@ -783,7 +783,7 @@ function handleSubmitJob_(sess, payload) {
   try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
-  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe']);
   const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
   appendByHeader_(shF, hdrF, {
     Job_ID: jobId, SO_Number: so,
@@ -802,7 +802,9 @@ function handleSubmitJob_(sess, payload) {
     Custom_Risk_Note: payload.customRiskNote || '',
     Survey_Photo_URL: payload.surveyPhotoUrl || '',
     WM_Wire_Plug: headObj.Category === 'washer' ? (payload.wmWirePlug || 'No') : 'No',
-    WM_Water_System: headObj.Category === 'washer' ? (payload.wmWaterSystem || 'No') : 'No'
+    WM_Water_System: headObj.Category === 'washer' ? (payload.wmWaterSystem || 'No') : 'No',
+    WM_Inlet_Pipe: headObj.Category === 'washer' ? (payload.wmInletPipe || 'No') : 'No',
+    WM_Drain_Pipe: headObj.Category === 'washer' ? (payload.wmDrainPipe || 'No') : 'No'
   });
 
   // Sync 9-column Feishu QA Export row
@@ -2463,7 +2465,7 @@ function setupV36Schema() {
   var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
 
   // 1. Ensure WM front checklist columns on Digital_Forms & create 6 product-specific survey tabs
-  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System']);
+  ensureHeaders_(wb3.getSheetByName('Digital_Forms'), ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe']);
   ['air', 'washer', 'fridge', 'tv', 'vacuum', 'oow'].forEach(function (c) {
     getOrCreateProductSurveySheet_(wb3, c);
   });
@@ -2484,7 +2486,7 @@ function setupV36Schema() {
     });
   }
 
-  // 3. Update Washer free PVC water pipe (pkg-washer-20) from 4m -> 8m in WB1
+  // 3. Update Washer free PVC water pipe (pkg-washer-20 -> 8m) & Air free VAF wire (pkg-air-8 -> 20m = 5m x 4) in WB1
   var shPkg = wb1.getSheetByName('แพ็กเกจและประวัติ');
   if (shPkg && shPkg.getLastRow() >= 2) {
     var pData = shPkg.getDataRange().getValues();
@@ -2493,10 +2495,9 @@ function setupV36Schema() {
     var iQty = pHdr.indexOf('จำนวน');
     if (iId >= 0 && iQty >= 0) {
       for (var r = 1; r < pData.length; r++) {
-        if (String(pData[r][iId]).trim() === 'pkg-washer-20') {
-          shPkg.getRange(r + 1, iQty + 1).setValue(8);
-          break;
-        }
+        var pid = String(pData[r][iId]).trim();
+        if (pid === 'pkg-washer-20') shPkg.getRange(r + 1, iQty + 1).setValue(8);
+        if (pid === 'pkg-air-8') shPkg.getRange(r + 1, iQty + 1).setValue(20);
       }
     }
   }

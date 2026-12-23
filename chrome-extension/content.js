@@ -168,11 +168,11 @@
       .hidden { display:none !important; }
       .row { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
     </style>
-    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2.2</button>
+    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu</button>
     <div id="pct-panel" class="panel">
       <div class="head">
         <div>
-          <div class="head-title">🚀 PCT → Feishu v2.2</div>
+          <div class="head-title">🚀 PCT → Feishu</div>
           <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">วางทั้งแถวแนวนอน (คลิกเซลล์แรกแล้ววางทันที)</div>
         </div>
         <div class="row" style="gap:6px;">
@@ -486,10 +486,10 @@
       body.innerHTML = `
         <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:9px;margin-bottom:6px;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวางเลย</button>
         <div style="text-align:center;font-size:11px;color:#64748B;margin:2px 0;">— หรือล็อกอินเพื่อเลือกเคสตรงใน Extension —</div>
-        <div style="font-weight:700;">รหัสพนักงาน (เช่น ADMIN01)</div>
-        <input id="ext-uid" class="inp" value="ADMIN01" />
+        <div style="font-weight:700;">รหัสผู้ใช้งาน</div>
+        <input id="ext-uid" class="inp" placeholder="กรอกรหัสผู้ใช้งาน" />
         <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
-        <input id="ext-pin" type="password" class="inp" placeholder="PIN" />
+        <input id="ext-pin" type="password" class="inp" placeholder="กรอกรหัสผ่าน" />
         <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>`;
       $('btn-import-admin').onclick = importCaseFromAdminClipboard;
       $('ext-login-btn').onclick = async () => {

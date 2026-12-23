@@ -189,7 +189,7 @@
     materialUsage: {},
     extraMaterialSkus: [],
     materialUsageConfirmed: false,
-    wmFrontCheck: { wirePlug: 'Yes', waterSystem: 'Yes' },
+    wmFrontCheck: { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' },
     checklist: {},
     riskWaiver: {},
     survey: {},
@@ -298,7 +298,7 @@
       materialUsage: Object.assign({}, state.materialUsage || {}),
       extraMaterialSkus: (state.extraMaterialSkus || []).slice(),
       materialUsageConfirmed: Boolean(state.materialUsageConfirmed),
-      wmFrontCheck: Object.assign({ wirePlug: 'Yes', waterSystem: 'Yes' }, state.wmFrontCheck || {}),
+      wmFrontCheck: Object.assign({ wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' }, state.wmFrontCheck || {}),
       discountPct: Number(($('j-discount') && $('j-discount').value) || 0),
       discountNote: ($('j-discount-note') ? $('j-discount-note').value : ''),
       checklist: Object.assign({}, state.checklist),
@@ -973,7 +973,7 @@
     const isWm = ($('j-category') && $('j-category').value) === 'washer';
     box.classList.toggle('hidden', !isWm);
     if (!isWm) return;
-    const chk = state.wmFrontCheck || { wirePlug: 'Yes', waterSystem: 'Yes' };
+    const chk = state.wmFrontCheck || { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' };
     box.querySelectorAll('.wm-chk-btn').forEach(btn => {
       const k = btn.dataset.wmk;
       const v = btn.dataset.wmv;
@@ -982,7 +982,7 @@
   }
 
   function setWmFrontCheck(key, val) {
-    if (!state.wmFrontCheck) state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes' };
+    if (!state.wmFrontCheck) state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' };
     state.wmFrontCheck[key] = val === 'No' ? 'No' : 'Yes';
     renderWmFrontCheck();
     scheduleAutoSave();
@@ -2373,6 +2373,8 @@
       checklistPassed: getChecklistItems().every(c => state.checklist[c.id]),
       wmWirePlug: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.wirePlug) || 'Yes') : '',
       wmWaterSystem: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.waterSystem) || 'Yes') : '',
+      wmInletPipe: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.inletPipe) || 'No') : '',
+      wmDrainPipe: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.drainPipe) || 'No') : '',
       surveyCategory: ($('j-category') && $('j-category').value) || 'air',
       surveyMode: state.surveyMode
     };
@@ -2437,7 +2439,7 @@
     state.materialUsage = {};
     state.extraMaterialSkus = [];
     state.materialUsageConfirmed = false;
-    state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes' };
+    state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' };
     if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = false;
     state.checklist = {};
     state.riskWaiver = {};
@@ -2492,7 +2494,7 @@
     state.materialUsage = Object.assign({}, d.materialUsage || {});
     state.extraMaterialSkus = Array.isArray(d.extraMaterialSkus) ? d.extraMaterialSkus.slice() : [];
     state.materialUsageConfirmed = Boolean(d.materialUsageConfirmed);
-    state.wmFrontCheck = Object.assign({ wirePlug: 'Yes', waterSystem: 'Yes' }, d.wmFrontCheck || {});
+    state.wmFrontCheck = Object.assign({ wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' }, d.wmFrontCheck || {});
     if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = state.materialUsageConfirmed;
     $('j-discount').value = Number(d.discountPct || 0);
     $('j-discount-note').value = d.discountNote || '';

@@ -225,3 +225,16 @@ table.data-table .num { text-align: right; white-space: nowrap; font-variant-num
   .a4-page { box-shadow: none; margin: 0; page-break-after: always; min-height: auto; }
   .a4-page:last-child { page-break-after: auto; }
 }
+
+/* Modern UI Polish */
+.login-page { background: radial-gradient(circle at top right, #E0F2FE 0%, #F1F5F9 48%, #E2E8F0 100%); }
+.login-card { border-radius: 22px; padding: 30px 28px; box-shadow: 0 18px 44px rgba(15,76,129,.14); border: 1px solid rgba(147,197,253,.45); }
+.sidebar { background: linear-gradient(180deg, #0B1F3A 0%, #0F294A 100%); }
+.sb-item { border-radius: 10px; transition: background .15s ease, transform .1s ease; }
+.sb-item.active { background: linear-gradient(90deg, rgba(14,165,233,.28), rgba(14,165,233,.12)); border-left: 3px solid #38BDF8; }
+.topbar { backdrop-filter: blur(8px); background: rgba(255,255,255,.94); border-bottom: 1px solid #E2E8F0; }
+.card { border-radius: 16px; border: 1px solid rgba(203,213,225,.75); box-shadow: 0 4px 16px rgba(15,23,42,.05); }
+.btn { border-radius: 10px; transition: transform .1s ease, box-shadow .15s ease; }
+.btn:active { transform: scale(.98); }
+.btn-primary { background: linear-gradient(135deg, #0F4C81, #0369A1); box-shadow: 0 3px 10px rgba(15,76,129,.2); }
+.input:focus { border-color: #0284C7; box-shadow: 0 0 0 3px rgba(2,132,199,.15); outline: none; }

@@ -10,7 +10,7 @@
   const DICT = {
     th: {
       // Common
-      'app.title': 'PCT v2 — แอปทีมช่างหน้างาน',
+      'app.title': 'PCT Technician',
       'app.sub': 'ทีมช่างหน้างาน & สต็อกรถ',
       'common.save': 'บันทึก',
       'common.cancel': 'ยกเลิก',
@@ -37,9 +37,9 @@
       'err.no_api_url': 'ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script (/exec)',
 
       // Login
-      'login.title': 'PCT v2 — ทีมช่างหน้างาน',
-      'login.desc': 'เข้าสู่ระบบด้วยรหัสพนักงานและรหัสผ่าน / PIN',
-      'login.uid': 'รหัสพนักงาน (Employee ID)',
+      'login.title': 'PCT Technician',
+      'login.desc': 'เข้าสู่ระบบเพื่อเริ่มปฏิบัติงาน',
+      'login.uid': 'รหัสผู้ใช้งาน',
       'login.pin': 'รหัสผ่าน / PIN',
       'login.btn': 'เข้าสู่ระบบ',
       'login.kb_guest': '📖 คลังความรู้, Error Code & ขนาดสินค้า (เปิดดูได้ทันที)',
@@ -214,10 +214,10 @@
       'kb.search_ph': '🔍 ค้นหารหัส Error, ชื่อรุ่น Xiaomi (เช่น 510L, 635L, 65", Pro Eco) หรืออาการ...',
 
       // Admin Console
-      'adm.title': 'PCT Back-Office v2',
+      'adm.title': 'PCT Back Office',
       'adm.sub': 'คลังสินค้า, ต้นทุนรายทีม และใบกำกับภาษี',
-      'adm.login_desc': 'เข้าสู่ระบบหลังบ้านด้วยรหัส Manager (ADMIN01) หรือ Admin',
-      'adm.uid': 'รหัสผู้ดูแลระบบ (Manager / Admin ID)',
+      'adm.login_desc': 'เข้าสู่ระบบหลังบ้าน',
+      'adm.uid': 'รหัสผู้ใช้งาน',
       'adm.login_btn': 'เข้าสู่ระบบหลังบ้าน',
       'adm.grp_overview': 'ภาพรวม & วิเคราะห์',
       'adm.grp_sales': 'ขายและบัญชี (แยก WB5)',
@@ -239,14 +239,14 @@
       'adm.btn_stock_in': '📦 รับสินค้าเข้าคลัง (PO)',
       'adm.btn_restore': '♻️ กู้คืนเคส (Restore)',
       'adm.btn_wipe_approved': '🗑️ ลบสื่อเคสที่ตรวจผ่านแล้วทั้งหมดรวดเดียว',
-      'adm.manager_only': '🔒 เฉพาะ Manager (ADMIN01) เท่านั้นที่เพิ่ม/แก้ ID และรหัสผ่านได้',
+      'adm.manager_only': '🔒 เฉพาะ Manager เท่านั้นที่เพิ่ม/แก้ผู้ใช้งานและรหัสผ่านได้',
       'adm.role_manager': 'MANAGER (ผู้จัดการระบบ)',
       'adm.role_admin': 'ADMIN (เจ้าหน้าที่หลังบ้าน)',
       'adm.role_tech': 'TECHNICIAN (ช่างหน้างาน)'
     },
 
     en: {
-      'app.title': 'PCT v2 — Field Technician App',
+      'app.title': 'PCT Technician',
       'app.sub': 'Field Service & Van Stock',
       'common.save': 'Save',
       'common.cancel': 'Cancel',
@@ -272,7 +272,7 @@
       'common.sync_now': 'Sync Now',
       'err.no_api_url': 'Google Apps Script URL (/exec) is not configured yet',
 
-      'login.title': 'PCT v2 — Field Technician',
+      'login.title': 'PCT Technician',
       'login.desc': 'Sign in with Employee ID and Password / PIN',
       'login.uid': 'Employee ID',
       'login.pin': 'Password / PIN',
@@ -438,10 +438,10 @@
       's1.save_sync': '💾 Save & Sync',
       'kb.search_ph': '🔍 Search Error Code, Xiaomi model (e.g. 510L, 635L, 65", Pro Eco)...',
 
-      'adm.title': 'PCT Back-Office v2',
+      'adm.title': 'PCT Back Office',
       'adm.sub': 'Inventory, Team Cost Analytics & Tax Invoices',
-      'adm.login_desc': 'Sign in with Manager (ADMIN01) or Admin credentials',
-      'adm.uid': 'Manager / Admin ID',
+      'adm.login_desc': 'Sign in to PCT Back Office',
+      'adm.uid': 'User ID',
       'adm.login_btn': 'Sign In to Back-Office',
       'adm.grp_overview': 'Overview & Analytics',
       'adm.grp_sales': 'Sales & Tax Invoices (WB5)',
@@ -463,14 +463,14 @@
       'adm.btn_stock_in': '📦 Stock-In (PO)',
       'adm.btn_restore': '♻️ Restore Order',
       'adm.btn_wipe_approved': '🗑️ Bulk Wipe Approved Media Today',
-      'adm.manager_only': '🔒 Only Manager (ADMIN01) can add/edit users or reset passwords',
+      'adm.manager_only': '🔒 Only Manager can add/edit users or reset passwords',
       'adm.role_manager': 'MANAGER (Super Admin)',
       'adm.role_admin': 'ADMIN (Back-Office)',
       'adm.role_tech': 'TECHNICIAN (Field)'
     },
 
     zh: {
-      'app.title': 'PCT v2 — 现场工程师应用',
+      'app.title': 'PCT Technician',
       'app.sub': '现场安装服务与随车库存',
       'common.save': '保存',
       'common.cancel': '取消',
@@ -496,7 +496,7 @@
       'common.sync_now': '立即同步',
       'err.no_api_url': '尚未配置 Google Apps Script 链接 (/exec)',
 
-      'login.title': 'PCT v2 — 现场工程师系统',
+      'login.title': 'PCT Technician',
       'login.desc': '请使用员工编号和密码 / PIN 登录',
       'login.uid': '员工编号 (Employee ID)',
       'login.pin': '密码 / PIN',
@@ -662,10 +662,10 @@
       's1.save_sync': '💾 保存并同步',
       'kb.search_ph': '🔍 搜索故障码、小米型号（如 510L, 635L, 65", Pro Eco）...',
 
-      'adm.title': 'PCT 管理后台 v2',
+      'adm.title': 'PCT Back Office',
       'adm.sub': '总仓管理、团队成本核算与税务发票',
-      'adm.login_desc': '请使用经理 (ADMIN01) 或管理员账号登录',
-      'adm.uid': '经理 / 管理员账号 (ID)',
+      'adm.login_desc': '请登录后台管理系统',
+      'adm.uid': '用户账号',
       'adm.login_btn': '登录管理后台',
       'adm.grp_overview': '总览与成本分析',
       'adm.grp_sales': '销售与发票 (独立WB5)',
@@ -687,7 +687,7 @@
       'adm.btn_stock_in': '📦 采购入库 (PO)',
       'adm.btn_restore': '♻️ 恢复误删工单',
       'adm.btn_wipe_approved': '🗑️ 一键清理当日已审结媒体',
-      'adm.manager_only': '🔒 仅经理 (ADMIN01) 可新增/修改账号与密码',
+      'adm.manager_only': '🔒 仅经理可新增/修改账号与密码',
       'adm.role_manager': 'MANAGER (经理/最高权限)',
       'adm.role_admin': 'ADMIN (后台管理员)',
       'adm.role_tech': 'TECHNICIAN (现场工程师)'

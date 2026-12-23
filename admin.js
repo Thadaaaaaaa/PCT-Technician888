@@ -511,9 +511,11 @@
       </div>
 
       ${String(j.Category || '').toLowerCase() === 'washer' ? `
-        <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;">
+        <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
           <span>⚡ <strong>Wire and plug in (WM):</strong> <span class="badge ${f.WM_Wire_Plug === 'Yes' ? 'badge-green' : 'badge-gray'}">${PCT.esc(f.WM_Wire_Plug || 'No')}</span></span>
           <span>💧 <strong>Water system (WM):</strong> <span class="badge ${f.WM_Water_System === 'Yes' ? 'badge-green' : 'badge-gray'}">${PCT.esc(f.WM_Water_System || 'No')}</span></span>
+          <span>🔵 <strong>ท่อน้ำดี:</strong> <span class="badge ${f.WM_Inlet_Pipe === 'Yes' ? 'badge-green' : 'badge-gray'}">${f.WM_Inlet_Pipe === 'Yes' ? 'ใช้' : 'ไม่ใช้'}</span></span>
+          <span>🚿 <strong>ท่อน้ำทิ้ง:</strong> <span class="badge ${f.WM_Drain_Pipe === 'Yes' ? 'badge-green' : 'badge-gray'}">${f.WM_Drain_Pipe === 'Yes' ? 'ใช้' : 'ไม่ใช้'}</span></span>
         </div>` : ''}
 
       ${privateFeedback ? `
@@ -1312,8 +1314,8 @@
             ${cols.map((c, ci) => `<option value="${ci}" ${ci === startIdx ? 'selected' : ''}>คอลัมน์ที่ ${ci + 1}: ${PCT.esc(c.col)} (วาง ${cols.length - ci} ช่อง)</option>`).join('')}
           </select>
           <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ 1. ส่งแถวนี้เข้า Auto-Paster (${activeCount} ช่อง)</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรม Auto-Paster v4 (Windows)</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension v2.2</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรม Auto-Paster (Windows)</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 ZIP ทั้งเคส (${(photos || []).length})</button>
         </div>
 

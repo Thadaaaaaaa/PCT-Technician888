@@ -575,20 +575,18 @@
     CM09: { group: 'MAIN_200', categories: ['air'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบท่อน้ำยา #75 (75MD)', labelEn: 'Pipe Trunking Cover #75', labelZh: '空调装饰管槽 #75' },
     CM50: { group: 'MAIN_200', categories: ['air', 'oow'], freeQuota: {}, whUnit: 'ถัง', convFactor: 7, vanUnit: 'kg', step: 0.2, labelTh: 'น้ำยาแอร์ R32 / R410A (ถัง 7 กก.)', labelEn: 'Refrigerant R32/R410A (kg)', labelZh: 'R32 制冷剂 (kg)' },
     CM66: { group: 'MAIN_200', categories: ['washer'], freeQuota: { washer: 1 }, whUnit: 'ตัว', convFactor: 1, vanUnit: 'ตัว', step: 1, labelTh: 'ก๊อกสนาม 1/2" (เครื่องซักผ้า)', labelEn: 'Outdoor Faucet 1/2"', labelZh: '1/2" 室外水龙头' },
-    CM80: { group: 'MAIN_200', categories: ['washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 1, vanUnit: 'เส้น', step: 1, labelTh: 'ชุดสายน้ำดีเข้าเครื่องซักผ้า', labelEn: 'Washer Water Inlet Hose', labelZh: '洗衣机进水软管' },
     CM82: { group: 'MAIN_200', categories: ['washer', 'fridge', 'tv', 'vacuum'], freeQuota: {}, whUnit: 'ชุด', convFactor: 1, vanUnit: 'ชุด', step: 1, labelTh: 'ปลั๊กเต้ารับ / ปลั๊กกราวด์คู่', labelEn: 'Double Ground Power Socket', labelZh: '双位接地插座' },
 
-    // 2. ท่อทองแดง / สายไฟ / ท่อน้ำดี-น้ำทิ้ง (Bulk Roll & Length Consumables)
+    // 2. ท่อทองแดง / สายไฟ / ท่อน้ำ (Bulk Roll & Length Consumables)
     CM08: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/4" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/4" (15m Coil)', labelZh: '铜管 1/4" (15米卷)' },
     CM07: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 3/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 3/8" (15m Coil)', labelZh: '铜管 3/8" (15米卷)' },
     CM06: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 1/2" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 1/2" (15m Coil)', labelZh: '铜管 1/2" (15米卷)' },
     CM05: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 15, vanUnit: 'm', step: 0.5, labelTh: 'ท่อทองแดง 5/8" (ม้วน 15 ม.)', labelEn: 'Copper Pipe 5/8" (15m Coil)', labelZh: '铜管 5/8" (15米卷)' },
-    CM11: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 8, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ชนิดเดียว รวมม้วน 90/100 ม.)', labelEn: 'VAF Power Cable 2x2.5 (90/100m Roll)', labelZh: 'VAF 电源线 2x2.5 (统一规格)' },
+    CM11: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 20, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ VAF 2x2.5 (ฟรีแอร์ 20 ม. = 5 ม.×4 เส้น / รวมม้วน 90-100 ม.)', labelEn: 'VAF Power Cable 2x2.5 (AC Free 20m = 5m×4)', labelZh: 'VAF 电源线 2x2.5 (空调免20米=5米×4根)' },
     CM12: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: { air: 4, washer: 4 }, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายดิน THW 1x1.5 เขียว (ม้วน 100 ม.)', labelEn: 'THW Ground Wire 1x1.5 Green', labelZh: 'THW 接地线 1x1.5 绿' },
     CM13: { group: 'BULK_ROLL', categories: ['air'], freeQuota: {}, whUnit: 'ม้วน', convFactor: 100, vanUnit: 'm', step: 0.5, labelTh: 'สายไฟ THW 1x2.5 ดำ (ม้วน 100 ม.)', labelEn: 'THW Wire 1x2.5 Black', labelZh: 'THW 电线 1x2.5 黑' },
     CM10: { group: 'BULK_ROLL', categories: ['air'], freeQuota: { air: 4 }, whUnit: 'เส้น', convFactor: 4, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เทา 3/8" (เส้น 4 ม.)', labelEn: 'Gray PVC Drain Pipe 3/8"', labelZh: '灰色排水管 3/8"' },
     CM60: { group: 'BULK_ROLL', categories: ['washer', 'air'], freeQuota: { washer: 8 }, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำดี PVC ฟ้า 1/2" (เครื่องซักผ้าฟรี 8 ม.)', labelEn: 'Blue PVC Water Supply Pipe 1/2" (WM Free 8m)', labelZh: '蓝色 PVC 进水管 1/2" (洗衣机免8米)' },
-    CM81: { group: 'BULK_ROLL', categories: ['washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'ท่อน้ำทิ้ง PVC เครื่องซักผ้า', labelEn: 'Washer PVC Drain Pipe', labelZh: '洗衣机 PVC 排水管' },
     CM49: { group: 'BULK_ROLL', categories: ['air', 'washer'], freeQuota: {}, whUnit: 'เส้น', convFactor: 2, vanUnit: 'm', step: 0.5, labelTh: 'รางครอบสายไฟพลาสติก T4 (เส้น 2 ม.)', labelEn: 'Cable Trunking T4 (2m)', labelZh: '塑料线槽 T4' }
   };
 
