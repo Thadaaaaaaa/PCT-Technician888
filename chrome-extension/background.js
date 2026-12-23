@@ -124,7 +124,8 @@ async function cdpPressKey(tabId, key) {
       code: 'KeyV',
       windowsVirtualKeyCode: 86,
       nativeVirtualKeyCode: 86,
-      modifiers: 2
+      modifiers: 2,
+      commands: ['paste']
     });
     await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
       type: 'keyUp',
@@ -133,6 +134,40 @@ async function cdpPressKey(tabId, key) {
       windowsVirtualKeyCode: 86,
       nativeVirtualKeyCode: 86,
       modifiers: 2
+    });
+    return { ok: true };
+  }
+  if (key === 'ArrowRight') {
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+      windowsVirtualKeyCode: 39,
+      nativeVirtualKeyCode: 39
+    });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'ArrowRight',
+      code: 'ArrowRight',
+      windowsVirtualKeyCode: 39,
+      nativeVirtualKeyCode: 39
+    });
+    return { ok: true };
+  }
+  if (key === 'Escape') {
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27
+    });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27
     });
     return { ok: true };
   }

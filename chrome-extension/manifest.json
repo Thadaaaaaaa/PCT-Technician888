@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "PCT → Feishu Row Auto-Uploader v2.1",
-  "version": "2.1.0",
-  "description": "โหลดรูปและข้อมูลทั้งเคส 18+ คอลัมน์จาก PCT Technician แล้ววางทั้งแถวลง Feishu Sheet (WHY0De) ทีเดียวอัตโนมัติ",
+  "name": "PCT → Feishu Row Auto-Uploader v2.2",
+  "version": "2.2.0",
+  "description": "โหลดรูปและข้อมูลทั้งเคส 18+ คอลัมน์จาก PCT Technician แล้ววางทั้งแถวแนวนอนลง Feishu Sheet (WHY0De) อัตโนมัติ",
   "icons": {
     "48": "icon.png",
     "128": "icon.png"
   },
   "action": {
-    "default_title": "เปิด/ปิด PCT → Feishu Auto-Uploader v2.1",
+    "default_title": "เปิด/ปิด PCT → Feishu Auto-Uploader v2.2",
     "default_icon": "icon.png"
   },
   "permissions": [
@@ -16,6 +16,7 @@
     "activeTab",
     "scripting",
     "clipboardWrite",
+    "clipboardRead",
     "debugger"
   ],
   "host_permissions": [

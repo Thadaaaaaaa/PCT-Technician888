@@ -168,12 +168,12 @@
       .hidden { display:none !important; }
       .row { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
     </style>
-    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2.1</button>
+    <button id="pct-fab" class="fab hidden">🚀 PCT → Feishu v2.2</button>
     <div id="pct-panel" class="panel">
       <div class="head">
         <div>
-          <div class="head-title">🚀 PCT → Feishu v2.1</div>
-          <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">โหลดทั้งหมด & วางทั้งแถวทีเดียว</div>
+          <div class="head-title">🚀 PCT → Feishu v2.2</div>
+          <div style="font-size:10.5px;color:#A7F3D0;" id="pct-user-lbl">วางทั้งแถวแนวนอน (คลิกเซลล์แรกแล้ววางทันที)</div>
         </div>
         <div class="row" style="gap:6px;">
           <button id="btn-hdr-cfg" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;" title="ตั้งค่าหัวคอลัมน์">⚙️</button>
@@ -301,6 +301,64 @@
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
   }
 
+  function sanitizeSingleLine(s) {
+    return String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim() || 'No';
+  }
+
+  function waitForFeishuCellClick() {
+    return new Promise((resolve) => {
+      const handler = (ev) => {
+        // Ignore clicks inside the extension panel itself
+        if (ev.target === host || (ev.composedPath && ev.composedPath().includes(host))) return;
+        cleanup();
+        resolve(true);
+      };
+      const pollStop = setInterval(() => {
+        if (state.stopRequested) { cleanup(); resolve(false); }
+      }, 150);
+      function cleanup() {
+        clearInterval(pollStop);
+        window.removeEventListener('pointerdown', handler, true);
+      }
+      window.addEventListener('pointerdown', handler, true);
+    });
+  }
+
+  async function importCaseFromAdminClipboard() {
+    try {
+      const raw = await navigator.clipboard.readText();
+      if (!raw || !raw.trim().startsWith('PCT_FEISHU_AUTOPASTE_V4:')) {
+        return setStatus('⚠️ ยังไม่ได้กดปุ่ม "⚡ 1. ส่งแถวนี้เข้า Auto-Paster" จากหน้า Admin');
+      }
+      const pkt = JSON.parse(raw.trim().slice('PCT_FEISHU_AUTOPASTE_V4:'.length));
+      if (!pkt || !Array.isArray(pkt.cols) || !pkt.cols.length) {
+        return setStatus('❌ ข้อมูลแพ็กเกจจาก Admin ไม่ถูกต้อง');
+      }
+      state.selectedJob = {
+        Job_ID: pkt.soNumber || 'IMPORTED',
+        SO_Number: pkt.soNumber || 'IMPORTED',
+        Customer_Name: pkt.customerName || '',
+        Category: pkt.category || 'air'
+      };
+      state.cols = pkt.cols.map((c, idx) => {
+        if (c.type === 'skip') {
+          return { idx, code: `#${idx + 1}`, key: c.key || ('skip_' + idx), col: c.col, type: 'skip', text: '(ข้าม)', items: [], done: true, cache: null };
+        }
+        if (c.type === 'text') {
+          return { idx, code: `#${idx + 1}`, key: c.key || ('txt_' + idx), col: c.col, type: 'text', text: sanitizeSingleLine(c.text), items: [], done: false, cache: null };
+        }
+        const url = c.proxyUrl || c.url || (Array.isArray(c.urls) ? c.urls[0] : '');
+        const items = url ? [{ tag: c.key || 'MEDIA', url }] : [];
+        return { idx, code: `#${idx + 1}`, key: c.key || ('file_' + idx), col: c.col, type: 'file', items, prefix: c.key || 'File', done: false, cache: null };
+      });
+      state.armedColIdx = -1;
+      setStatus(`✅ นำเข้าเคส ${state.selectedJob.SO_Number} (${state.cols.length} คอลัมน์) จาก Admin แล้ว! กดปุ่มเขียวเพื่อวางทั้งแถวได้เลย`);
+      renderBody();
+    } catch (e) {
+      setStatus('❌ อ่าน Clipboard ไม่สำเร็จ: ' + (e && e.message ? e.message : String(e)));
+    }
+  }
+
   async function pasteEntireRowOneClick() {
     if (!state.selectedJob || state.autoPasting) return;
     state.stopRequested = false;
@@ -310,36 +368,36 @@
       await preloadAll();
       if (state.stopRequested) throw new Error('หยุดโดยผู้ใช้');
 
-      for (let sec = 3; sec >= 1; sec--) {
-        if (state.stopRequested) throw new Error('หยุดโดยผู้ใช้');
-        setStatus(`⏳ คลิกเซลล์แรก (${state.cols[0] ? state.cols[0].col : 'Wire and plug in'}) ใน Feishu! เริ่มใน ${sec} วิ...`);
-        await sleep(1000);
-      }
+      const firstColName = state.cols[0] ? state.cols[0].col : 'Wire and plug in (WM)';
+      setStatus(`🎯 พร้อมแล้ว! คลิก 1 ครั้งที่เซลล์ "${firstColName}" ในแถว Feishu แล้วปล่อยเมาส์ (ระบบจะเริ่มวางแนวนอนทันที)`);
+      const clicked = await waitForFeishuCellClick();
+      if (!clicked || state.stopRequested) throw new Error('หยุดโดยผู้ใช้');
+      await sleep(400);
 
       const videoCols = [];
       for (let i = 0; i < state.cols.length; i++) {
         if (state.stopRequested) break;
         const c = state.cols[i];
-        setStatus(`🚀 กำลังวาง ${c.code}/${state.cols.length}: ${c.col}`);
+        setStatus(`🚀 กำลังวางแนวนอน ${c.code}/${state.cols.length}: ${c.col}`);
 
         if (c.type === 'skip') {
-          const r = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
-          if (!r.ok) throw new Error(r.error || 'ส่งปุ่ม Tab ไม่สำเร็จ');
-          await sleep(180);
+          const r = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'ArrowRight' });
+          if (!r.ok) throw new Error(r.error || 'เลื่อนช่องขวาไม่สำเร็จ');
+          await sleep(220);
           continue;
         }
 
         if (c.type === 'text' || !c.items.length) {
-          const txt = c.type === 'text' ? (c.text || 'No') : 'No';
+          const txt = c.type === 'text' ? sanitizeSingleLine(c.text) : 'No';
           await navigator.clipboard.writeText(txt);
-          await sleep(80);
+          await sleep(100);
           const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
           if (!p.ok) throw new Error(p.error || 'วางข้อความไม่สำเร็จ');
           c.done = true;
-          await sleep(260);
+          await sleep(320);
           if (i < state.cols.length - 1) {
-            await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
-            await sleep(180);
+            await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'ArrowRight' });
+            await sleep(220);
           }
           continue;
         }
@@ -348,33 +406,33 @@
         const f = files[0];
         if (!f) {
           await navigator.clipboard.writeText('No');
-          await sleep(80);
+          await sleep(100);
           await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
           c.done = true;
-          await sleep(220);
+          await sleep(280);
         } else if (String(f.mimeType || '').startsWith('video/')) {
           videoCols.push(c.col);
         } else {
           await writePngClipboard(f);
-          await sleep(120);
+          await sleep(140);
           const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
           if (!p.ok) throw new Error(p.error || 'วางรูปไม่สำเร็จ');
           c.done = true;
-          await sleep(1850);
+          await sleep(1900);
         }
 
         if (i < state.cols.length - 1) {
-          await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Tab' });
-          await sleep(220);
+          await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'ArrowRight' });
+          await sleep(240);
         }
       }
 
       if (state.stopRequested) {
         setStatus('🛑 หยุดการวางอัตโนมัติแล้ว');
       } else if (videoCols.length) {
-        setStatus(`✅ วางทั้งแถวเสร็จแล้ว! (เหลือแนบวิดีโอ ${videoCols.join(', ')} กดปุ่ม 📎 แนบ)`);
+        setStatus(`✅ วางทั้งแถวแนวนอนเสร็จแล้ว! (เหลือแนบวิดีโอ ${videoCols.join(', ')} กดปุ่ม 📎 แนบ)`);
       } else {
-        setStatus(`✅ วางครบทั้งแถว ${state.cols.length} คอลัมน์เรียบร้อยแล้ว!`);
+        setStatus(`✅ วางครบทั้งแถวแนวนอน ${state.cols.length} คอลัมน์เรียบร้อยแล้ว!`);
       }
     } catch (e) {
       setStatus('❌ ' + (e && e.message ? e.message : String(e)));
@@ -424,13 +482,16 @@
       return;
     }
 
-    if (!state.session) {
+    if (!state.session && !state.selectedJob) {
       body.innerHTML = `
+        <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:9px;margin-bottom:6px;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวางเลย</button>
+        <div style="text-align:center;font-size:11px;color:#64748B;margin:2px 0;">— หรือล็อกอินเพื่อเลือกเคสตรงใน Extension —</div>
         <div style="font-weight:700;">รหัสพนักงาน (เช่น ADMIN01)</div>
         <input id="ext-uid" class="inp" value="ADMIN01" />
         <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
         <input id="ext-pin" type="password" class="inp" placeholder="PIN" />
-        <button id="ext-login-btn" class="btn btn-suc" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>`;
+        <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>`;
+      $('btn-import-admin').onclick = importCaseFromAdminClipboard;
       $('ext-login-btn').onclick = async () => {
         const res = await sendBg({ type: 'PCT_LOGIN', userId: $('ext-uid').value.trim(), pin: $('ext-pin').value.trim() });
         if (!res.ok) return setStatus('❌ ' + (res.error || 'Login failed'));
@@ -440,7 +501,7 @@
       return;
     }
 
-    $('pct-user-lbl').textContent = `${state.session.fullName || state.session.userId} • ${state.jobs.length} เคส`;
+    $('pct-user-lbl').textContent = state.session ? `${state.session.fullName || state.session.userId} • ${state.jobs.length} เคส` : `นำเข้าจาก Admin • ${state.selectedJob ? state.selectedJob.SO_Number : ''}`;
     const selId = state.selectedJob ? state.selectedJob.Job_ID : '';
     const opts = state.jobs.map(j => `<option value="${esc(j.Job_ID)}" ${j.Job_ID === selId ? 'selected' : ''}>${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')} (${esc(j.Category || '')})</option>`).join('');
 
@@ -487,6 +548,9 @@
 
     body.innerHTML = `
       <div class="row">
+        <button id="btn-import-admin" class="btn btn-out btn-sm" style="width:100%;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวาง</button>
+      </div>
+      <div class="row">
         <input id="ext-search" class="inp" style="flex:1;" placeholder="🔍 ค้นหาเลข ASTH หรือชื่อลูกค้า..." />
         <button id="btn-refresh" class="btn btn-ghost btn-sm">🔄</button>
       </div>
@@ -494,6 +558,7 @@
       ${colsHtml}`;
 
     $('btn-refresh').onclick = loadJobs;
+    if ($('btn-import-admin')) $('btn-import-admin').onclick = importCaseFromAdminClipboard;
     $('ext-search').oninput = e => {
       const q = e.target.value.trim().toLowerCase();
       const filtered = state.jobs.filter(j => !q || `${j.SO_Number} ${j.Customer_Name} ${j.Service_Date}`.toLowerCase().includes(q));

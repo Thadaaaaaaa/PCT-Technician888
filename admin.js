@@ -1313,7 +1313,7 @@
           </select>
           <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ 1. ส่งแถวนี้เข้า Auto-Paster (${activeCount} ช่อง)</button>
           <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรม Auto-Paster v4 (Windows)</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension v2</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension v2.2</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 ZIP ทั้งเคส (${(photos || []).length})</button>
         </div>
 
@@ -1451,10 +1451,15 @@
     const plainCells = [];
 
     for (const c of ctx.cols) {
+      if (c.type === 'skip') {
+        htmlCells.push('<td></td>');
+        plainCells.push('');
+        continue;
+      }
       if (c.type === 'text') {
-        const val = String(c.text || '').trim() || 'No';
+        const val = String(c.text || '').replace(/[\t\r\n]+/g, ' ').trim() || 'No';
         htmlCells.push(`<td>${PCT.esc(val)}</td>`);
-        plainCells.push(val.replace(/[\t\r\n]+/g, ' '));
+        plainCells.push(val);
         continue;
       }
       if (c.type === 'multi') {
@@ -1527,15 +1532,15 @@
 
   async function downloadChromeExtensionZip() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
-    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v2.1)...', 'info');
+    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v2.2)...', 'info');
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=360`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=361`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=360').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=361').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -1546,8 +1551,8 @@
       }));
       if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
       const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.1.zip');
-      PCT.toast('✅ ดาวน์โหลด Extension v2.1 แล้ว! แตกไฟล์แล้วโหลดเข้า chrome://extensions (Load unpacked)', 'success');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.2.zip');
+      PCT.toast('✅ ดาวน์โหลด Extension v2.2 แล้ว! แตกไฟล์ทับของเดิมแล้วกดรีโหลดใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
     }
