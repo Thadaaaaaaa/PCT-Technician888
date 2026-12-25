@@ -486,7 +486,11 @@
     if (savedUid && $('login-uid')) $('login-uid').value = savedUid;
     initBackButtonGuard();
 
-    $('btn-login').addEventListener('click', doLogin);
+    if ($('login-form')) {
+      $('login-form').addEventListener('submit', e => { e.preventDefault(); doLogin(); });
+    } else if ($('btn-login')) {
+      $('btn-login').addEventListener('click', doLogin);
+    }
     $('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
     $('btn-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
     $('btn-config-api').addEventListener('click', openApiConfigModal);
@@ -712,13 +716,14 @@
   async function doLogin() {
     const uid = $('login-uid').value.trim();
     const pin = $('login-pin').value.trim();
+    const rememberMe = $('login-remember') ? $('login-remember').checked : true;
     if (!uid || !pin) return PCT.toast('Please enter Employee ID and PIN', 'error');
     const btn = $('btn-login');
     btn.disabled = true;
     try {
       const res = await PCT.api('login', { userId: uid, pin });
       if (!res.ok) return PCT.toast(res.error || 'Login failed', 'error');
-      PCT.setSession(res.session);
+      PCT.setSession(res.session, rememberMe);
       await enterApp();
     } catch (e) {
       PCT.toast('Connection error: ' + e.message, 'error');
@@ -752,11 +757,24 @@
     $('topbar-user').textContent = `${sess.fullName} (${sess.defaultPlate || PCT.normalizeRole(sess)})`;
     if ($('btn-topbar-admin')) $('btn-topbar-admin').classList.toggle('hidden', !PCT.isAdminOrManager(sess));
 
-    const vehicles = (boot.vehicles && boot.vehicles.length)
+    const isBackOffice = PCT.isAdminOrManager(sess);
+    let vehicles = (boot.vehicles && boot.vehicles.length)
       ? boot.vehicles.map(v => v.Plate_No)
-      : window.PCT_CONFIG.defaultVehicles;
-    $('j-plate').innerHTML = vehicles.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
-    if (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) $('j-plate').value = sess.defaultPlate;
+      : window.PCT_CONFIG.defaultVehicles.slice();
+    if (isBackOffice) {
+      if (!vehicles.includes('DEMO-TEST')) vehicles.push('DEMO-TEST');
+      $('j-plate').innerHTML = vehicles.map(p => `<option value="${PCT.esc(p)}">${p === 'DEMO-TEST' ? '🧪 DEMO-TEST (รถเทสระบบ)' : PCT.esc(p)}</option>`).join('');
+      $('j-plate').disabled = false;
+      if (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) $('j-plate').value = sess.defaultPlate;
+    } else {
+      vehicles = vehicles.filter(p => p !== 'DEMO-TEST');
+      const lockedPlate = (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) ? sess.defaultPlate : (sess.defaultPlate || vehicles[0] || '');
+      $('j-plate').innerHTML = lockedPlate
+        ? `<option value="${PCT.esc(lockedPlate)}">🔒 ${PCT.esc(lockedPlate)} (ล็อกตามไอดีช่าง)</option>`
+        : vehicles.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
+      $('j-plate').value = lockedPlate;
+      $('j-plate').disabled = Boolean(lockedPlate);
+    }
     $('job-plate-badge').textContent = $('j-plate').value;
 
     const comp = boot.company || window.PCT_CONFIG.defaultCompany;
@@ -999,7 +1017,7 @@
         air: {
           img: 'assets/free-pkg-air.jpg?v=360',
           title: '❄️ แอร์ Xiaomi — ของแถมฟรีในแพ็กเกจติดตั้งมาตรฐาน',
-          chips: ['ท่อทองแดง 4 ม.', 'สายไฟ VAF 8 ม.', 'สายดิน 4 ม.', 'ท่อน้ำทิ้ง PVC 4 ม.', 'เบรกเกอร์ 20A + กล่อง', 'ขายาง 3" 1 ชุด']
+          chips: ['ท่อทองแดง 4 ม.', 'สายไฟ VAF 20 ม. (5 ม.×4 เส้น)', 'สายดิน 4 ม.', 'ท่อน้ำทิ้ง PVC 4 ม.', 'เบรกเกอร์ 20A + กล่อง', 'ขายาง 3" 1 ชุด', '❌ ข้องอมุมไม่มีแถมฟรี']
         },
         washer: {
           img: 'assets/free-pkg-washer.jpg?v=360',
@@ -1992,7 +2010,7 @@
     if (!Array.isArray(state.repairPhotos)) state.repairPhotos = [];
     for (const file of files) {
       try {
-        const compressed = await PCT.compressImageFile(file, 1100, 0.72);
+        const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
         const idx = state.repairPhotos.length + 1;
         state.repairPhotos.push({ id: 'RP_' + Date.now() + '_' + idx, dataUrl: compressed, name: file.name || `repair_${idx}.jpg` });
         saveMediaToPhoneDevice(compressed, `REPAIR_${idx}`, 'jpg', true);
@@ -2019,7 +2037,7 @@
     const isImage = String(file.type || '').startsWith('image/');
     if (isImage) {
       try {
-        const compressed = await PCT.compressImageFile(file, 1100, 0.75);
+        const compressed = await PCT.compressImageFile(file, 1100, 0.75, { watermarkTimestamp: true });
         const sizeMB = PCT.round2((compressed.length * 0.75) / (1024 * 1024));
         state.cleaningVideo = { dataUrl: compressed, ext: 'jpg', sizeMB, name: file.name || 'cleaning.jpg', isImage: true };
         saveMediaToPhoneDevice(compressed, 'CLEANING_PHOTO', 'jpg', false);
@@ -2050,7 +2068,7 @@
     const file = input.files && input.files[0];
     if (!file) return;
     try {
-      const compressed = await PCT.compressImageFile(file, 1100, 0.72);
+      const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
       state.photos[tag] = compressed;
       // ALWAYS save captured/selected photo to phone storage as safety backup!
       saveMediaToPhoneDevice(compressed, tag, 'jpg', false);
@@ -2267,6 +2285,25 @@
     PCT.toast('Saved summary image!', 'success');
   }
 
+  function downloadCurrentQuotation(override) {
+    const tot = override ? computeTotals(override.items, override.discountPct) : computeTotals();
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    PCT.downloadQuotationPng({
+      soNumber: (override ? override.soNumber : $('j-so').value.trim()) || 'QUOTATION',
+      serviceDate: (override ? override.serviceDate : $('j-date').value) || PCT.todayStr(),
+      customerName: (override ? override.customerName : $('j-cust-name').value.trim()) || '-',
+      customerPhone: (override ? override.customerPhone : $('j-cust-phone').value.trim()) || '-',
+      plateNo: ($('j-plate') && $('j-plate').value) || '-',
+      note: (override ? override.discountNote : $('j-discount-note').value.trim()) || '',
+      lines: tot.lines,
+      subtotal: tot.subtotal,
+      discount: tot.discount,
+      vat: tot.vat,
+      vatRate: tot.vatRate,
+      grandTotal: tot.grandTotal
+    }, comp);
+  }
+
   async function executeJobUploadAndSubmit(payload, mediaList, onProgress) {
     let finalPayload = Object.assign({}, payload);
     const up = await PCT.uploadMediaList(mediaList, {
@@ -2474,7 +2511,7 @@
     state.preSavedJobId = d.preSavedJobId || d.Job_ID || '';
     $('j-so').value = d.soNumber || d.SO_Number || '';
     $('j-date').value = d.serviceDate || d.Service_Date || PCT.todayStr();
-    if (d.plateNo || d.Plate_No) $('j-plate').value = d.plateNo || d.Plate_No;
+    if ((d.plateNo || d.Plate_No) && !$('j-plate').disabled) $('j-plate').value = d.plateNo || d.Plate_No;
     $('job-plate-badge').textContent = $('j-plate').value;
     if (d.category || d.Category) $('j-category').value = d.category || d.Category;
     $('j-cust-name').value = d.customerName || d.Customer_Name || '';
@@ -3421,7 +3458,7 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, proceedFromStep6, setWmFrontCheck, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom,
+    goStep, proceedFromStep6, setWmFrontCheck, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {

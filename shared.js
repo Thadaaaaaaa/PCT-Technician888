@@ -97,17 +97,32 @@
   }
 
   function getSession() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_SESSION) || 'null'); } catch (e) { return null; }
+    try {
+      const ls = localStorage.getItem(STORAGE_SESSION);
+      if (ls) return JSON.parse(ls);
+      const ss = sessionStorage.getItem(STORAGE_SESSION);
+      if (ss) return JSON.parse(ss);
+      return null;
+    } catch (e) { return null; }
   }
 
-  function setSession(sess) {
+  function setSession(sess, rememberMe = true) {
     if (!sess) {
       localStorage.removeItem(STORAGE_SESSION);
+      sessionStorage.removeItem(STORAGE_SESSION);
       if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', null);
     } else {
-      localStorage.setItem(STORAGE_SESSION, JSON.stringify(sess));
+      const raw = JSON.stringify(sess);
+      if (rememberMe) {
+        localStorage.setItem(STORAGE_SESSION, raw);
+        sessionStorage.setItem(STORAGE_SESSION, raw);
+        if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', sess);
+      } else {
+        localStorage.removeItem(STORAGE_SESSION);
+        sessionStorage.setItem(STORAGE_SESSION, raw);
+        if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', null);
+      }
       if (sess.userId) localStorage.setItem(STORAGE_LAST_UID, String(sess.userId).trim().toUpperCase());
-      if (global.PCT_DB && global.PCT_DB.setCache) global.PCT_DB.setCache('session', sess);
     }
   }
 
@@ -382,7 +397,13 @@
     };
   }
 
-  function compressImageFile(file, maxWidth = 1100, quality = 0.72) {
+  function formatTimestampDMYHMS(d) {
+    const dt = d || new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+  }
+
+  function compressImageFile(file, maxWidth = 1100, quality = 0.72, opts = {}) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = e => {
@@ -396,6 +417,24 @@
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, c.width, c.height);
           ctx.drawImage(img, 0, 0, c.width, c.height);
+          if (opts && opts.watermarkTimestamp) {
+            const stamp = formatTimestampDMYHMS(new Date());
+            const fontSize = Math.max(18, Math.round(c.width * 0.028));
+            ctx.font = `700 ${fontSize}px Consolas, "Courier New", monospace`;
+            const tw = ctx.measureText(stamp).width;
+            const padX = Math.round(fontSize * 0.55);
+            const padY = Math.round(fontSize * 0.35);
+            const boxW = tw + padX * 2;
+            const boxH = fontSize + padY * 2;
+            const margin = Math.max(12, Math.round(c.width * 0.018));
+            const x = c.width - boxW - margin;
+            const y = c.height - boxH - margin;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+            ctx.fillRect(x, y, boxW, boxH);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(stamp, x + padX, y + boxH / 2 + 1);
+          }
           resolve(c.toDataURL('image/jpeg', quality));
         };
         img.onerror = reject;
@@ -404,6 +443,142 @@
       reader.onerror = reject;
       reader.readAsDataURL(file);
     });
+  }
+
+  function downloadQuotationPng(dataObj, comp) {
+    const c = comp || (global.PCT_CONFIG && global.PCT_CONFIG.defaultCompany) || {};
+    const lines = dataObj.lines || [];
+    const width = 960;
+    const rowH = 38;
+    const noteText = String(dataObj.note || '').trim();
+    const height = Math.max(760, 440 + Math.max(1, lines.length) * rowH + (noteText ? 70 : 0));
+    const cv = document.createElement('canvas');
+    cv.width = width;
+    cv.height = height;
+    const ctx = cv.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+
+    const grad = ctx.createLinearGradient(0, 0, width, 128);
+    grad.addColorStop(0, '#0B2D52');
+    grad.addColorStop(1, '#0F4C81');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, 128);
+    ctx.fillStyle = '#0EA5E9';
+    ctx.fillRect(0, 124, width, 5);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 26px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ใบเสนอราคา / ประมาณการค่าบริการ (QUOTATION)', 36, 46);
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillText(c.nameTh || 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี (ประเทศไทย) จำกัด', 36, 78);
+    ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillText(`เลขประจำตัวผู้เสียภาษี: ${String(c.taxId || '0105568165636').replace(/^'+/, '')} | โทร: ${c.phone || ''}`, 36, 104);
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(36, 148, width - 72, 92);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeRect(36, 148, width - 72, 92);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`เลขที่ใบงาน (Order): ${dataObj.soNumber || '-'}`, 52, 178);
+    ctx.fillText(`วันที่: ${formatDateDMY(dataObj.serviceDate)}`, width - 260, 178);
+    ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`ลูกค้า: ${dataObj.customerName || '-'}`, 52, 206);
+    ctx.fillText(`โทร: ${fmtPhone(dataObj.customerPhone) || '-'}`, 52, 228);
+    ctx.fillText(`ทะเบียนรถ/ทีมช่าง: ${dataObj.plateNo || '-'}`, width - 320, 206);
+
+    let y = 262;
+    ctx.fillStyle = '#0F4C81';
+    ctx.fillRect(36, y, width - 72, 36);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 15px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('รายการอุปกรณ์ / ค่าบริการ', 48, y + 23);
+    ctx.textAlign = 'right';
+    ctx.fillText('จำนวน', 630, y + 23);
+    ctx.fillText('ราคา/หน่วย', 770, y + 23);
+    ctx.fillText('รวม (บาท)', width - 48, y + 23);
+    ctx.textAlign = 'left';
+    y += 36;
+
+    if (!lines.length) {
+      ctx.fillStyle = '#64748B';
+      ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText('ไม่มีค่าใช้จ่ายอุปกรณ์ส่วนเกิน (0.00 บาท)', 48, y + 25);
+      y += rowH;
+    } else {
+      lines.forEach((l, idx) => {
+        ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+        ctx.fillRect(36, y, width - 72, rowH);
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.beginPath(); ctx.moveTo(36, y + rowH); ctx.lineTo(width - 36, y + rowH); ctx.stroke();
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
+        const nm = String(l.name || '').slice(0, 48);
+        ctx.fillText(`${idx + 1}. ${nm}`, 48, y + 24);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${l.qty} ${l.unit || ''}`.trim(), 630, y + 24);
+        ctx.fillText(fmtMoney(l.unitPrice), 770, y + 24);
+        ctx.font = 'bold 14.5px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText(fmtMoney(l.lineTotal), width - 48, y + 24);
+        ctx.textAlign = 'left';
+        y += rowH;
+      });
+    }
+
+    y += 18;
+    const tx = width - 380;
+    const drawTot = (lbl, val, bold, color) => {
+      ctx.fillStyle = color || '#0F172A';
+      ctx.font = (bold ? 'bold 19px' : '15px') + ' "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(lbl, tx, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(val, width - 48, y);
+      ctx.textAlign = 'left';
+      y += bold ? 32 : 25;
+    };
+    drawTot('รวมก่อนส่วนลด', '฿' + fmtMoney(dataObj.subtotal), false, '#334155');
+    if (Number(dataObj.discount || 0) > 0) {
+      drawTot('ส่วนลด', '-฿' + fmtMoney(dataObj.discount), false, '#059669');
+    }
+    drawTot(`ภาษีมูลค่าเพิ่ม (VAT ${dataObj.vatRate != null ? dataObj.vatRate : 7}%)`, '฿' + fmtMoney(dataObj.vat), false, '#334155');
+    ctx.strokeStyle = '#0F4C81';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(tx, y - 16); ctx.lineTo(width - 48, y - 16); ctx.stroke();
+    ctx.lineWidth = 1;
+    drawTot('ยอดรวมสุทธิ', '฿' + fmtMoney(dataObj.grandTotal), true, '#0F4C81');
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`(${thaiBahtText(dataObj.grandTotal)})`, 36, y - 10);
+
+    if (noteText) {
+      y += 10;
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(36, y, width - 72, 48);
+      ctx.strokeStyle = '#FDE68A';
+      ctx.strokeRect(36, y, width - 72, 48);
+      ctx.fillStyle = '#92400E';
+      ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText('หมายเหตุ: ' + noteText.slice(0, 95), 48, y + 29);
+      y += 58;
+    }
+
+    ctx.fillStyle = '#065F46';
+    ctx.font = 'bold 13.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ช่องทางชำระเงิน: สแกน QR Code K SHOP (บจก. พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี) เท่านั้น', 36, height - 42);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '12.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`ออกใบเสนอราคาเมื่อ: ${formatTimestampDMYHMS(new Date())}`, 36, height - 20);
+
+    const a = document.createElement('a');
+    a.href = cv.toDataURL('image/png');
+    a.download = `Quotation_${String(dataObj.soNumber || 'PCT').replace(/[^A-Za-z0-9_-]/g, '')}.png`;
+    a.click();
+    toast('✅ ดาวน์โหลดใบเสนอราคา (PNG) เรียบร้อยแล้ว!', 'success');
   }
 
   function exportCsv(filename, headers, rows) {
@@ -631,6 +806,6 @@
     CONFIRMABLE_STOCK_RULES, SURVEY_TEMPLATES, getSurveyTemplate, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, fmtPhone, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
-    createSignaturePad, compressImageFile, exportCsv, toast
+    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadQuotationPng, exportCsv, toast
   };
 })(window);

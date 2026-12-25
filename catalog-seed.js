@@ -470,7 +470,7 @@ window.PCT_CATALOG_SEED = {
                         "unit":  "piece",
                         "pricingMode":  "fixed",
                         "vatSource":  "exclusive",
-                        "note":  "",
+                        "note":  "ไม่มีแถมฟรี (คิดเงินตามใช้จริง)",
                         "stockSku":  "CM15",
                         "trackStock":  true,
                         "defaultVanCap":  20,

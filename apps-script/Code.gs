@@ -171,7 +171,26 @@ function doGet(e) {
   if (params.fileId && (params.action === 'feishuMedia' || params.action === 'feishuPng')) {
     return jsonOut_(handleFeishuMediaGet_(params.fileId));
   }
-  return jsonOut_({ ok: true, service: 'PCT v3.7 API', version: '3.7.0', time: new Date().toISOString() });
+  return jsonOut_({ ok: true, service: 'PCT API', time: new Date().toISOString() });
+}
+
+function isFileInsidePctRoot_(file) {
+  try {
+    var cfg = getConfigMap_();
+    var rootId = cfg.DRIVE_ROOT_FOLDER_ID || DEFAULT_DRIVE_ROOT_ID;
+    var queue = [];
+    var parents = file.getParents();
+    while (parents.hasNext()) queue.push({ folder: parents.next(), depth: 1 });
+    while (queue.length) {
+      var cur = queue.shift();
+      if (cur.folder.getId() === rootId) return true;
+      if (cur.depth < 5) {
+        var gp = cur.folder.getParents();
+        while (gp.hasNext()) queue.push({ folder: gp.next(), depth: cur.depth + 1 });
+      }
+    }
+  } catch (_) {}
+  return false;
 }
 
 function handleFeishuMediaGet_(rawFileId) {
@@ -179,6 +198,9 @@ function handleFeishuMediaGet_(rawFileId) {
   if (!fileId) return { ok: false, error: 'Missing fileId' };
   try {
     var file = DriveApp.getFileById(fileId);
+    if (!isFileInsidePctRoot_(file)) {
+      return { ok: false, error: 'FORBIDDEN: File is outside PCT media root' };
+    }
     var blob = file.getBlob();
     var mime = String(blob.getContentType() || 'application/octet-stream').toLowerCase();
     if (mime.indexOf('image/') === 0) {
@@ -231,8 +253,8 @@ function doPost(e) {
     // Read endpoints (Lock-Free)
     switch (action) {
       case 'bootstrap':           return jsonOut_(handleBootstrap_(sess));
-      case 'getMyVanStock':       return jsonOut_(handleGetMyVanStock_(payload));
-      case 'getTransfers':        return jsonOut_(handleGetTransfers_(payload));
+      case 'getMyVanStock':       return jsonOut_(handleGetMyVanStock_(sess, payload));
+      case 'getTransfers':        return jsonOut_(handleGetTransfers_(sess, payload));
       case 'getMyJobs':           return jsonOut_(handleGetMyJobs_(sess, payload));
       case 'getMyDrafts':         return jsonOut_(handleGetMyDrafts_(sess, payload));
       case 'getAdminDashboard':   requireAdmin_(sess); return jsonOut_(handleGetAdminDashboard_());
@@ -266,6 +288,7 @@ function doPost(e) {
         case 'saveJobCustomerDraft':   requireAdmin_(sess); return jsonOut_(handleSaveJobCustomerDraft_(sess, payload));
         case 'adminUpdateJob':         requireAdmin_(sess); return jsonOut_(handleAdminUpdateJob_(sess, payload));
         case 'reviewJob':              requireAdmin_(sess); return jsonOut_(handleReviewJob_(sess, payload));
+        case 'deleteJob':              requireAdmin_(sess); return jsonOut_(handleDeleteJob_(sess, payload));
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
         case 'updateDocumentCustomer': requireAdmin_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
         case 'updateDocumentFull':     requireAdmin_(sess); return jsonOut_(handleUpdateDocumentFull_(sess, payload));
@@ -345,12 +368,21 @@ function hmacSign_(dataStr) {
   return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
 }
 
+function resolveEffectivePlate_(sess, requestedPlate) {
+  const role = normalizeUserRole_(sess.userId, sess.role);
+  if (role === 'TECHNICIAN' && sess.defaultPlate) {
+    return String(sess.defaultPlate).trim();
+  }
+  return String(requestedPlate || sess.defaultPlate || '').trim();
+}
+
 function createSignedToken_(sessObj) {
   const payload = {
     u: sessObj.userId,
     n: sessObj.fullName,
     r: sessObj.role,
     p: sessObj.defaultPlate || '',
+    iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS
   };
   const b64 = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify(payload), 'application/json').getBytes()).replace(/=+$/, '');
@@ -361,14 +393,28 @@ function handleLogin_(payload) {
   const uid = String(payload.userId || '').trim().toUpperCase();
   const pin = String(payload.pin || '').trim();
   const sysWb = getSystemWb_();
-  const rows = sheetToObjects_(sysWb.getSheetByName('Users_Auth'));
-  const user = rows.find(u => String(u.User_ID || '').trim().toUpperCase() === uid);
+  const shU = sysWb.getSheetByName('Users_Auth');
+  const data = shU.getDataRange().getValues();
+  const hdr = data[0];
+  const rows = sheetToObjects_(shU);
+  let rowIdx = -1;
+  const user = rows.find((u, idx) => {
+    if (String(u.User_ID || '').trim().toUpperCase() === uid) { rowIdx = idx + 2; return true; }
+    return false;
+  });
   if (!user || String(user.Active || '').trim() === 'ไม่') {
-    return { ok: false, error: 'ไม่พบรหัสพนักงานหรือบัญชีถูกปิดใช้งาน' };
+    return { ok: false, error: 'ไม่พบรหัสผู้ใช้งานหรือบัญชีถูกปิดใช้งาน' };
   }
   const stored = String(user.PIN_Hash || '').trim();
-  const match = (stored === pin) || (stored.toLowerCase() === sha256Hex_(pin)) || (stored.toLowerCase() === sha256Hex_(uid + ':' + pin));
+  const saltedHash = sha256Hex_(uid + ':' + pin);
+  const match = (stored === pin) || (stored.toLowerCase() === sha256Hex_(pin)) || (stored.toLowerCase() === saltedHash);
   if (!match) return { ok: false, error: 'รหัสผ่าน / PIN ไม่ถูกต้อง' };
+
+  // Auto-upgrade legacy plaintext/unsalted hash to salted SHA-256 on successful login
+  if (rowIdx > 1 && stored.toLowerCase() !== saltedHash) {
+    const cHash = hdr.indexOf('PIN_Hash') + 1;
+    if (cHash > 0) shU.getRange(rowIdx, cHash).setValue(saltedHash);
+  }
 
   const role = normalizeUserRole_(uid, user.Role);
   const sessBase = { userId: uid, fullName: user.Full_Name, role, defaultPlate: user.Default_Plate || '' };
@@ -379,22 +425,29 @@ function handleLogin_(payload) {
   return { ok: true, session: sess };
 }
 
-function isUserActiveCached_(uid) {
+function getUserAuthStateCached_(uid) {
   const cache = CacheService.getScriptCache();
-  const key = 'UACT_' + uid;
+  const key = 'UINFO_' + uid;
   const cached = cache.get(key);
-  if (cached !== null) return cached === '1';
+  if (cached) {
+    try { return JSON.parse(cached); } catch (_) {}
+  }
   const sysWb = getSystemWb_();
   const rows = sheetToObjects_(sysWb.getSheetByName('Users_Auth'));
   const user = rows.find(u => String(u.User_ID || '').trim().toUpperCase() === uid);
   const active = Boolean(user && String(user.Active || '').trim() !== 'ไม่');
-  try { cache.put(key, active ? '1' : '0', 300); } catch (e) {}
-  return active;
+  let pwdMs = 0;
+  if (user && user.Password_Updated_At) {
+    const parsed = new Date(String(user.Password_Updated_At).replace(' ', 'T') + '+07:00').getTime();
+    if (!isNaN(parsed)) pwdMs = parsed;
+  }
+  const info = { active, pwdMs };
+  try { cache.put(key, JSON.stringify(info), 300); } catch (e) {}
+  return info;
 }
 
 function verifyToken_(token) {
   if (!token) return null;
-  // 1. Stateless 30-day signed token (never evicted by Google CacheService!)
   if (token.indexOf('PCT2.') === 0) {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
@@ -404,13 +457,15 @@ function verifyToken_(token) {
       const jsonStr = Utilities.newBlob(Utilities.base64DecodeWebSafe(b64)).getDataAsString('UTF-8');
       const data = JSON.parse(jsonStr);
       if (!data.u || !data.exp || Date.now() > Number(data.exp)) return null;
-      if (!isUserActiveCached_(String(data.u).toUpperCase())) return null;
+      const uInfo = getUserAuthStateCached_(String(data.u).toUpperCase());
+      if (!uInfo.active) return null;
+      // Revoke old tokens automatically if password was changed after token issuance
+      if (data.iat && uInfo.pwdMs && Number(data.iat) < (uInfo.pwdMs - 2000)) return null;
       return { userId: data.u, fullName: data.n || data.u, role: normalizeUserRole_(data.u, data.r), defaultPlate: data.p || '', token };
     } catch (e) {
       return null;
     }
   }
-  // 2. Legacy CacheService token fallback
   const raw = CacheService.getScriptCache().get('SESS_' + token);
   if (!raw) return null;
   try { return JSON.parse(raw); } catch (e) { return null; }
@@ -442,15 +497,15 @@ function handleSaveUser_(sess, payload) {
     sh.getRange(foundRow, col('Default_Plate')).setValue(payload.defaultPlate || '');
     sh.getRange(foundRow, col('Active')).setValue(payload.active || 'ใช่');
     if (pin) {
-      sh.getRange(foundRow, col('PIN_Hash')).setValue(sha256Hex_(pin));
+      sh.getRange(foundRow, col('PIN_Hash')).setValue(sha256Hex_(uid + ':' + pin));
       sh.getRange(foundRow, col('Note')).setValue('Updated by ' + sess.userId);
       if (col('Password_Updated_At') > 0) sh.getRange(foundRow, col('Password_Updated_At')).setValue(nowStr);
     }
   } else {
     if (!pin) return { ok: false, error: 'กรุณากำหนดรหัสผ่าน / PIN สำหรับผู้ใช้ใหม่' };
-    sh.appendRow([uid, fullName, role, sha256Hex_(pin), payload.defaultPlate || '', payload.active || 'ใช่', 'Created by ' + sess.userId, nowStr]);
+    sh.appendRow([uid, fullName, role, sha256Hex_(uid + ':' + pin), payload.defaultPlate || '', payload.active || 'ใช่', 'Created by ' + sess.userId, nowStr]);
   }
-  try { CacheService.getScriptCache().remove('UACT_' + uid); } catch (_) {}
+  try { CacheService.getScriptCache().remove('UACT_' + uid); CacheService.getScriptCache().remove('UINFO_' + uid); } catch (_) {}
   appendAudit_(sess, 'SAVE_USER', 'USER', uid, { role, passwordChanged: Boolean(pin), active: payload.active || 'ใช่' });
   return { ok: true, userId: uid, role };
 }
@@ -544,8 +599,9 @@ function handleBootstrap_(sess) {
       wb7: userRole === 'MANAGER' ? { id: wb7Id, url: wb7Url } : { id: '', url: '' }
     },
     catalog,
-    packages,
+    packages: packages.filter(p => !/ข้องอ|elbow/i.test(String(p.name || ''))),
     vehicles,
+    vanSheetGids: getVanSheetGidsMap_(wb2),
     users
   };
 }
@@ -611,11 +667,26 @@ function handleUploadJobMedia_(sess, payload) {
 /* ============================================================
  * ORDER VALIDATION, PRE-SAVE DRAFT, PRIVATE FEEDBACK & SUBMIT JOB
  * ============================================================ */
-function validateOrderServer_(rawSo) {
+function getVanSheetGidsMap_(wb2) {
+  const map = {};
+  const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
+  vehicles.forEach(v => {
+    const p = String(v.Plate_No || '').trim();
+    if (!p) return;
+    const sh = wb2.getSheetByName(vanTabName_(p));
+    if (sh) map[p] = sh.getSheetId();
+  });
+  return map;
+}
+
+function validateOrderServer_(rawSo, plateNo) {
   const cfg = getConfigMap_();
   const prefixes = String(cfg.ORDER_PREFIX || 'ASTH').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
   const len = Number(cfg.ORDER_LENGTH || 18);
   const clean = String(rawSo || '').replace(/\s+/g, '').toUpperCase();
+  if (String(plateNo || '').trim().toUpperCase() === 'DEMO-TEST' && clean.indexOf('DEMO') === 0 && clean.length >= 4) {
+    return clean;
+  }
   const matched = prefixes.find(p => clean.startsWith(p));
   if (!matched || clean.length !== len || !/^\d+$/.test(clean.slice(matched.length))) {
     throw new Error('INVALID_ORDER: เลข Order ต้องขึ้นต้นด้วย ' + prefixes.join('/') + ' และครบ ' + len + ' หลักเท่านั้น');
@@ -624,7 +695,9 @@ function validateOrderServer_(rawSo) {
 }
 
 function handleSavePreInstallDraft_(sess, payload) {
-  const so = validateOrderServer_(payload.soNumber);
+  const effectivePlate = resolveEffectivePlate_(sess, payload.plateNo);
+  payload.plateNo = effectivePlate;
+  const so = validateOrderServer_(payload.soNumber, effectivePlate);
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
   const shH = wb3.getSheetByName('Jobs_Header');
   const shF = wb3.getSheetByName('Digital_Forms');
@@ -740,7 +813,9 @@ function handleSubmitPrivateFeedback_(payload, source) {
 }
 
 function handleSubmitJob_(sess, payload) {
-  const so = validateOrderServer_(payload.soNumber);
+  const effectivePlate = resolveEffectivePlate_(sess, payload.plateNo);
+  payload.plateNo = effectivePlate;
+  const so = validateOrderServer_(payload.soNumber, effectivePlate);
   const wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
@@ -1315,7 +1390,7 @@ function handleGetCostAnalytics_(payload) {
   const wh = sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU);
   const vanCostMap = buildVanUnitCostMap_(wb2);
 
-  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID && j.Review_Status !== 'VOID' && j.Review_Status !== 'PRE_INSTALL');
+  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID && j.Review_Status !== 'VOID' && j.Review_Status !== 'PRE_INSTALL' && String(j.Plate_No || '').toUpperCase() !== 'DEMO-TEST');
   const jobMap = {};
   jobs.forEach(j => { jobMap[j.Job_ID] = j; });
   const shUsage = wb3.getSheetByName('Job_Material_Usage');
@@ -1458,11 +1533,12 @@ function handleGetKnowledgeBase_() {
 /* ============================================================
  * INVENTORY, TRANSFERS, STOCK-IN, AUDIT & STANDARD ENDPOINTS
  * ============================================================ */
-function handleGetMyVanStock_(payload) {
+function handleGetMyVanStock_(sess, payload) {
   const wb2 = openWbCached_(WB_IDS.INVENTORY);
   const vanWb = getVanStockWb_(wb2);
-  const all = sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No === payload.plate);
-  return { ok: true, stock: all };
+  const effectivePlate = resolveEffectivePlate_(sess, payload.plate);
+  const all = sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No === effectivePlate);
+  return { ok: true, plate: effectivePlate, stock: all };
 }
 
 function handleGetInventoryMatrix_() {
@@ -1471,7 +1547,8 @@ function handleGetInventoryMatrix_() {
   return {
     ok: true,
     warehouse: sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU),
-    vanBalances: sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No && r.Stock_SKU)
+    vanBalances: sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No && r.Stock_SKU),
+    vanSheetGids: getVanSheetGidsMap_(vanWb)
   };
 }
 
@@ -1508,7 +1585,8 @@ function handleStockInPO_(sess, payload) {
 function handleGetAdminDashboard_() {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
-  const jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
+  const allJobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
+  const jobs = allJobs.filter(j => String(j.Plate_No || '').toUpperCase() !== 'DEMO-TEST');
   const ym = todayIso_().slice(0, 7);
   const pendingReviewJobs = jobs.filter(j => j.Review_Status === 'PENDING_REVIEW').length;
   const monthRevenue = round2_(jobs.filter(j => j.Review_Status !== 'VOID' && normalizeDateStr_(j.Service_Date).indexOf(ym) === 0).reduce((s, j) => s + Number(j.Grand_Total || 0), 0));
@@ -1520,9 +1598,82 @@ function handleGetAdminDashboard_() {
   return {
     ok: true,
     kpis: { pendingReviewJobs, pendingTransfers: tfs.filter(t => t.Status === 'PENDING').length, monthRevenue, lowStockCount: lowStock.length, issuedDocsCount: docs.length },
-    recentJobs: jobs.slice(-10).reverse(),
+    recentJobs: allJobs.slice(-10).reverse(),
     lowStock: lowStock.slice(0, 12)
   };
+}
+
+function deleteRowsMatchingCol_(sh, colName, targetVal) {
+  if (!sh || sh.getLastRow() < 2) return 0;
+  const data = sh.getDataRange().getValues();
+  const idx = data[0].indexOf(colName);
+  if (idx < 0) return 0;
+  let removed = 0;
+  for (let r = data.length - 1; r >= 1; r--) {
+    if (String(data[r][idx]).trim() === String(targetVal).trim()) {
+      sh.deleteRow(r + 1);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+function handleDeleteJob_(sess, payload) {
+  const jobId = String(payload.jobId || '').trim();
+  if (!jobId) return { ok: false, error: 'Missing jobId' };
+  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const data = shH.getDataRange().getValues();
+  const hdr = data[0];
+  let found = null;
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]).trim() === jobId) {
+      found = {};
+      hdr.forEach((h, i) => { found[h] = data[r][i]; });
+      break;
+    }
+  }
+  if (!found) return { ok: false, error: 'ไม่พบใบงานที่ต้องการลบ' };
+
+  const plate = String(found.Plate_No || '').trim();
+  const oldStatus = String(found.Review_Status || '').trim();
+
+  // Refund stock if job was not already VOID or PRE_INSTALL
+  if (oldStatus !== 'VOID' && oldStatus !== 'PRE_INSTALL' && plate) {
+    const whCostMap = buildVanUnitCostMap_(wb2);
+    const shUsage = wb3.getSheetByName('Job_Material_Usage');
+    const usageRows = shUsage ? sheetToObjects_(shUsage).filter(u => String(u.Job_ID) === jobId && u.Stock_SKU) : [];
+    if (usageRows.length > 0) {
+      usageRows.forEach(u => {
+        const q = Number(u.Actual_Used_Qty || 0);
+        const fq = Number(u.Free_Package_Qty || 0);
+        const bq = Number(u.Billed_Extra_Qty || 0);
+        if (q > 0) adjustVanBalance_(wb2, plate, u.Stock_SKU, 'Total_Job_Used', -q, q, 'JOB_DELETE_REFUND', jobId, sess.userId, whCostMap[itSku_(u)] || 0, payload.reason || 'DELETE_JOB', { freeDelta: -fq, billedDelta: -bq });
+      });
+    } else {
+      sheetToObjects_(wb3.getSheetByName('Job_Items')).filter(it => String(it.Job_ID) === jobId && it.Stock_SKU).forEach(it => {
+        const q = Number(it.Qty || 0);
+        if (q > 0) adjustVanBalance_(wb2, plate, it.Stock_SKU, 'Total_Job_Used', -q, q, 'JOB_DELETE_REFUND', jobId, sess.userId, whCostMap[it.Stock_SKU] || 0, payload.reason || 'DELETE_JOB');
+      });
+    }
+    try { syncSingleVanSheetTab_(wb2, plate, false); } catch (_) {}
+  }
+
+  // Permanently delete rows from job tables
+  deleteRowsMatchingCol_(wb3.getSheetByName('Job_Items'), 'Job_ID', jobId);
+  deleteRowsMatchingCol_(wb3.getSheetByName('Digital_Forms'), 'Job_ID', jobId);
+  deleteRowsMatchingCol_(wb3.getSheetByName('Job_Material_Usage'), 'Job_ID', jobId);
+  deleteRowsMatchingCol_(wb3.getSheetByName('Feishu_QA_Export'), 'Job_ID', jobId);
+  deleteRowsMatchingCol_(shH, 'Job_ID', jobId);
+
+  appendAudit_(sess, 'DELETE_JOB', 'JOB', jobId, {
+    soNumber: found.SO_Number,
+    plateNo: plate,
+    grandTotal: found.Grand_Total,
+    reason: payload.reason || ''
+  });
+  return { ok: true, jobId, soNumber: found.SO_Number };
 }
 
 function handleReviewJob_(sess, payload) {
@@ -1604,21 +1755,27 @@ function handleVerifyAndEditJob_(sess, payload) {
   return { ok: false, error: 'Job not found' };
 }
 
-function handleGetTransfers_(payload) {
+function handleGetTransfers_(sess, payload) {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   let rows = sheetToObjects_(wb2.getSheetByName('Stock_Transfer_TF')).filter(t => t.TF_No);
-  if (payload.plate) rows = rows.filter(t => t.Plate_No === payload.plate);
+  const role = normalizeUserRole_(sess.userId, sess.role);
+  if (role === 'TECHNICIAN' && sess.defaultPlate) {
+    rows = rows.filter(t => t.Plate_No === sess.defaultPlate);
+  } else if (payload.plate) {
+    rows = rows.filter(t => t.Plate_No === payload.plate);
+  }
   return { ok: true, transfers: rows.reverse() };
 }
 
 function handleRequestTransfer_(sess, payload) {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
+  const effectivePlate = resolveEffectivePlate_(sess, payload.plate);
   const tfNo = nextSeq_('SEQ_TF', 'TF');
   wb2.getSheetByName('Stock_Transfer_TF').appendRow([
-    tfNo, todayIso_(), payload.type || 'REQUEST', payload.plate, sess.userId, sess.fullName,
+    tfNo, todayIso_(), payload.type || 'REQUEST', effectivePlate, sess.userId, sess.fullName,
     JSON.stringify(payload.items || []), (payload.items || []).length, 'PENDING', payload.note || '', '', '', '', ''
   ]);
-  return { ok: true, tfNo };
+  return { ok: true, tfNo, plate: effectivePlate };
 }
 
 function handleApproveTransfer_(sess, payload) {
@@ -3685,4 +3842,76 @@ function handleMigrateTo7Workbooks_(sess) {
     wb7: res.workbooks.wb7.id
   });
   return res;
+}
+
+function setupV38SecurityAndDemo() {
+  setupV36Schema();
+  var wb1 = openWbCached_(WB_IDS.CATALOG);
+  var wb2 = openWbCached_(WB_IDS.INVENTORY);
+  var vanWb = getVanStockWb_(wb2);
+
+  // 1. Remove any free elbow (ข้องอ) row from WB1 free packages sheet
+  var shPkg = wb1.getSheetByName('แพ็กเกจและประวัติ');
+  if (shPkg && shPkg.getLastRow() >= 2) {
+    var pData = shPkg.getDataRange().getValues();
+    for (var r = pData.length - 1; r >= 1; r--) {
+      if (/ข้องอ|elbow/i.test(pData[r].join(' '))) {
+        shPkg.deleteRow(r + 1);
+      }
+    }
+  }
+
+  // 2. Ensure DEMO-TEST vehicle exists in Vehicles + initialize mock stock in Vehicle_Stock_Balance (WB6/WB2)
+  var shVeh = vanWb.getSheetByName('Vehicles') || wb2.getSheetByName('Vehicles');
+  if (shVeh) {
+    var vehs = sheetToObjects_(shVeh);
+    var hasDemo = vehs.some(function (v) { return String(v.Plate_No || '').trim().toUpperCase() === 'DEMO-TEST'; });
+    if (!hasDemo) {
+      var vHdr = shVeh.getRange(1, 1, 1, shVeh.getLastColumn()).getValues()[0];
+      appendByHeader_(shVeh, vHdr, {
+        Plate_No: 'DEMO-TEST',
+        Team_Name: 'รถ Demo ทดสอบระบบ (ไม่นับต้นทุนจริง)',
+        Driver_Name: 'Admin / Manager Demo',
+        Active: 'ใช่',
+        Note: 'Demo test vehicle'
+      });
+    }
+  }
+
+  var shBal = vanWb.getSheetByName('Vehicle_Stock_Balance');
+  var shWh = wb2.getSheetByName('Warehouse_Stock');
+  if (shBal && shWh) {
+    var existingDemoSkus = {};
+    sheetToObjects_(shBal).forEach(function (b) {
+      if (String(b.Plate_No || '').trim().toUpperCase() === 'DEMO-TEST') {
+        existingDemoSkus[String(b.Stock_SKU || '').trim().toUpperCase()] = true;
+      }
+    });
+    var bHdr = shBal.getRange(1, 1, 1, shBal.getLastColumn()).getValues()[0];
+    var nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+    sheetToObjects_(shWh).filter(function (w) { return w.Stock_SKU; }).forEach(function (w) {
+      var sku = String(w.Stock_SKU).trim().toUpperCase();
+      if (existingDemoSkus[sku]) return;
+      var cap = Number(w.Default_Van_Cap || 50) || 50;
+      appendByHeader_(shBal, bHdr, {
+        Plate_No: 'DEMO-TEST',
+        Stock_SKU: sku,
+        Item_Name: w.Item_Name_TH || w.Item_Name || sku,
+        Unit: w.Van_Unit || w.Unit || 'ชิ้น',
+        Opening_Qty: cap,
+        Total_Transfer_In: 0,
+        Total_Job_Used: 0,
+        Total_Return_Out: 0,
+        Current_On_Van: cap,
+        Max_Cap: cap,
+        Available_To_Request: 0,
+        Free_Pkg_Used: 0,
+        Billed_Extra_Used: 0,
+        Last_Updated: nowIso
+      });
+    });
+  }
+
+  var res = syncAllVanSheetTabs();
+  Logger.log('PCT v3.8 Security & Demo Setup Complete! DEMO-TEST initialized, elbow free removed, synced ' + res.count + ' van tabs.');
 }

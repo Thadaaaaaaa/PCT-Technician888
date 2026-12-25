@@ -23,15 +23,21 @@
         <h2 style="margin:10px 0 4px;color:var(--primary);" data-i18n="adm.title">PCT Back Office</h2>
         <p style="margin:0;color:var(--muted);font-size:13px;" data-i18n="adm.login_desc">เข้าสู่ระบบหลังบ้าน</p>
       </div>
-      <div class="field">
-        <label data-i18n="adm.uid">รหัสผู้ใช้งาน</label>
-        <input id="adm-uid" class="input" type="text" placeholder="กรอกรหัสผู้ใช้งาน" autocomplete="username" />
-      </div>
-      <div class="field">
-        <label data-i18n="login.pin">รหัสผ่าน / PIN</label>
-        <input id="adm-pin" class="input" type="password" placeholder="กรอกรหัสผ่าน" autocomplete="current-password" />
-      </div>
-      <button id="btn-adm-login" class="btn btn-primary" style="width:100%;padding:11px;margin-top:4px;" data-i18n="adm.login_btn">เข้าสู่ระบบหลังบ้าน</button>
+      <form id="adm-login-form" autocomplete="on">
+        <div class="field">
+          <label for="adm-uid" data-i18n="adm.uid">รหัสผู้ใช้งาน</label>
+          <input id="adm-uid" name="username" class="input" type="text" placeholder="กรอกรหัสผู้ใช้งาน" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="adm-pin" data-i18n="login.pin">รหัสผ่าน / PIN</label>
+          <input id="adm-pin" name="password" class="input" type="password" placeholder="กรอกรหัสผ่าน" autocomplete="current-password" required />
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#334155;margin:4px 0 10px;cursor:pointer;">
+          <input id="adm-remember" type="checkbox" checked style="width:17px;height:17px;" />
+          <span>จดจำการเข้าสู่ระบบ (รีเฟรชหน้าไม่หลุด)</span>
+        </label>
+        <button id="btn-adm-login" type="submit" class="btn btn-primary" style="width:100%;padding:11px;margin-top:4px;" data-i18n="adm.login_btn">เข้าสู่ระบบหลังบ้าน</button>
+      </form>
       <div style="margin-top:14px;display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding-top:12px;flex-wrap:wrap;">
         <a href="./index.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">📱 แอปช่างหน้างาน</a>
         <button id="btn-adm-api-login" class="btn btn-ghost btn-sm" data-i18n="login.api_btn">🔗 ตั้งค่า Apps Script URL</button>
@@ -381,9 +387,13 @@
                   <option value="">ทุกรายการ</option>
                   <option value="HAS_STOCK">เฉพาะที่มีของบนรถ (&gt;0)</option>
                   <option value="NEED_REFILL">เฉพาะที่ต่ำกว่าเพดาน</option>
+                  <option value="LOW">ใกล้หมด / ต่ำกว่า 30%</option>
+                  <option value="ZERO_NEG">หมดหรือติดลบ (≤ 0)</option>
                 </select>
                 <input id="van-matrix-search" class="input" type="search" placeholder="ค้นหา SKU / ชื่ออุปกรณ์..." />
-                <a id="btn-open-wb6" href="#" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;">🚚 เปิดชีทสต็อกรถ (WB6)</a>
+                <button class="btn btn-success btn-sm" onclick="AdminApp.exportVanStockExcel()">📊 ดาวน์โหลด Excel (.xlsx)</button>
+                <a id="btn-open-van-sheet" href="#" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;">📘 เปิดชีทคันนี้โดยตรง</a>
+                <a id="btn-open-wb6" href="#" target="_blank" class="btn btn-ghost btn-sm" style="text-decoration:none;">🚚 เปิดชีทสต็อกรถ (WB6)</a>
                 <button class="btn btn-ghost btn-sm" onclick="AdminApp.goPage('audit')">🔎 ไปหน้าตรวจนับสต็อก →</button>
                 <button class="btn btn-primary btn-sm mgr-only" onclick="AdminApp.openEditCapModal()">⚙️ ปรับสต็อกตั้งต้น / เพดาน</button>
               </div>
