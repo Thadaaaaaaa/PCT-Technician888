@@ -195,6 +195,9 @@
     surveyCxNotHome: false,
     jobOutcome: 'NORMAL',
     cancelPhotos: [],
+    preUploadedPhotos: {},
+    driveFolderId: '',
+    driveFolderUrl: '',
     checklist: {},
     riskWaiver: {},
     survey: {},
@@ -864,6 +867,12 @@
   }
 
   function goStep(step) {
+    if (step >= 4 && state.step === 3 && $('j-category') && $('j-category').value === 'air' && !state.photos.OLD_UNIT_SPOT) {
+      PCT.toast('📷 กรุณาถ่ายรูปจุดแอร์เก่าหน้างานในหน้านี้ก่อนไปขั้นตอนถัดไป', 'warning');
+      const box = $('old-unit-cx-box');
+      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     state.step = step;
     document.querySelectorAll('.job-step').forEach(el => el.classList.add('hidden'));
     $('job-step-' + step).classList.remove('hidden');
@@ -1084,8 +1093,77 @@
     scheduleAutoSave();
   }
 
+  function renderOldUnitPreview() {
+    const prev = $('old-unit-photo-preview');
+    const st = $('old-unit-upload-status');
+    const hasPhoto = Boolean(state.photos && state.photos.OLD_UNIT_SPOT);
+    const uploaded = state.preUploadedPhotos && state.preUploadedPhotos.OLD_UNIT_SPOT;
+    if (st) {
+      if (uploaded && uploaded.url) {
+        st.className = 'badge badge-green';
+        st.textContent = '✅ อัปโหลดขึ้น Drive แล้ว';
+      } else if (hasPhoto) {
+        st.className = 'badge badge-blue';
+        st.textContent = '📷 ถ่ายรูปแล้ว (พร้อมส่ง)';
+      } else {
+        st.className = 'badge badge-amber';
+        st.textContent = '⏳ ยังไม่ได้ถ่ายรูปจุดแอร์เก่า';
+      }
+    }
+    if (prev) {
+      prev.innerHTML = hasPhoto
+        ? `<img src="${state.photos.OLD_UNIT_SPOT}" style="width:100%;max-height:180px;object-fit:contain;border-radius:8px;border:1px solid #CBD5E1;background:#F8FAFC;" />`
+        : '';
+    }
+  }
+
+  async function onOldUnitPhotoSelected(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const st = $('old-unit-upload-status');
+    try {
+      const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
+      state.photos.OLD_UNIT_SPOT = compressed;
+      if (!state.preUploadedPhotos) state.preUploadedPhotos = {};
+      delete state.preUploadedPhotos.OLD_UNIT_SPOT;
+      saveMediaToPhoneDevice(compressed, 'จุดแอร์เก่า', 'jpg', false);
+      renderOldUnitPreview();
+      renderPhotoSlots();
+      scheduleAutoSave();
+
+      // Upload immediately to Google Drive right from Step 3!
+      const soRaw = ($('j-so') && $('j-so').value.trim().toUpperCase()) || 'TEMP';
+      if (st) { st.className = 'badge badge-blue'; st.textContent = '⏳ กำลังอัปโหลดขึ้น Drive...'; }
+      const up = await PCT.uploadMediaList([{
+        tag: 'OLD_UNIT_SPOT',
+        label: 'รูปจุดติดตั้ง / จุดแอร์เก่า',
+        type: 'image',
+        fileName: `จุดแอร์เก่า_${soRaw}.jpg`,
+        dataUrl: compressed
+      }], {
+        soNumber: soRaw,
+        serviceDate: ($('j-date') && $('j-date').value) || PCT.todayStr(),
+        folderId: state.driveFolderId || '',
+        folderUrl: state.driveFolderUrl || ''
+      });
+      if (up && up.ok && up.results && up.results.OLD_UNIT_SPOT) {
+        state.preUploadedPhotos.OLD_UNIT_SPOT = up.results.OLD_UNIT_SPOT;
+        if (up.folderId) state.driveFolderId = up.folderId;
+        if (up.folderUrl) state.driveFolderUrl = up.folderUrl;
+        PCT.toast('✅ อัปโหลดรูปจุดแอร์เก่าขึ้น Drive เรียบร้อยแล้ว!', 'success');
+      } else {
+        PCT.toast('ถ่ายรูปเก็บในเครื่องแล้ว (จะอัปโหลดอีกครั้งตอนกดปิดงาน)', 'info');
+      }
+      renderOldUnitPreview();
+    } catch (e) {
+      PCT.toast('Image error: ' + e.message, 'error');
+    }
+    input.value = '';
+  }
+
   function renderWmFrontCheck() {
     if ($('old-unit-cx-box')) $('old-unit-cx-box').classList.toggle('hidden', ($('j-category') && $('j-category').value) !== 'air');
+    renderOldUnitPreview();
     const box = $('wm-front-checklist-box');
     if (!box) return;
     const isWm = ($('j-category') && $('j-category').value) === 'washer';
@@ -2406,20 +2484,25 @@
 
   async function executeJobUploadAndSubmit(payload, mediaList, onProgress) {
     let finalPayload = Object.assign({}, payload);
-    const up = await PCT.uploadMediaList(mediaList, {
+    const preUp = state.preUploadedPhotos || {};
+    const pendingMedia = (mediaList || []).filter(m => !(m && m.tag && preUp[m.tag] && preUp[m.tag].url));
+    const up = await PCT.uploadMediaList(pendingMedia, {
       soNumber: payload.soNumber,
-      serviceDate: payload.serviceDate
+      serviceDate: payload.serviceDate,
+      folderId: state.driveFolderId || '',
+      folderUrl: state.driveFolderUrl || ''
     }, onProgress);
 
     if (up.ok) {
-      finalPayload.driveFolderId = up.folderId;
-      finalPayload.driveFolderUrl = up.folderUrl;
-      finalPayload.uploadedPhotos = Object.values(up.results).filter(r => !r.tag.startsWith('SIG_'));
-      if (up.results.SLIP) finalPayload.slipDriveUrl = up.results.SLIP.url;
-      if (up.results.SURVEY_PHOTO) finalPayload.surveyPhotoUrl = up.results.SURVEY_PHOTO.url;
-      if (up.results.SIG_CUST) finalPayload.sigCustUrl = up.results.SIG_CUST.url;
-      if (up.results.SIG_TECH) finalPayload.sigTechUrl = up.results.SIG_TECH.url;
-      if (up.results.SIG_WAIVER) finalPayload.sigWaiverUrl = up.results.SIG_WAIVER.url;
+      const mergedResults = Object.assign({}, preUp, up.results || {});
+      finalPayload.driveFolderId = up.folderId || state.driveFolderId || '';
+      finalPayload.driveFolderUrl = up.folderUrl || state.driveFolderUrl || '';
+      finalPayload.uploadedPhotos = Object.values(mergedResults).filter(r => r && r.tag && !r.tag.startsWith('SIG_'));
+      if (mergedResults.SLIP) finalPayload.slipDriveUrl = mergedResults.SLIP.url;
+      if (mergedResults.SURVEY_PHOTO) finalPayload.surveyPhotoUrl = mergedResults.SURVEY_PHOTO.url;
+      if (mergedResults.SIG_CUST) finalPayload.sigCustUrl = mergedResults.SIG_CUST.url;
+      if (mergedResults.SIG_TECH) finalPayload.sigTechUrl = mergedResults.SIG_TECH.url;
+      if (mergedResults.SIG_WAIVER) finalPayload.sigWaiverUrl = mergedResults.SIG_WAIVER.url;
     } else if (up.unsupported) {
       // Backwards-compatible fallback for v1 GAS script
       finalPayload.photos = mediaList.filter(m => !m.tag.startsWith('SIG_')).map(m => ({ tag: m.tag, label: m.label, type: m.type, dataUrl: m.dataUrl }));
@@ -2585,6 +2668,14 @@
     state.extraMaterialSkus = [];
     state.materialUsageConfirmed = false;
     state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' };
+    state.oldUnitCx = 'No have';
+    state.surveyCxNotHome = false;
+    state.jobOutcome = 'NORMAL';
+    state.cancelPhotos = [];
+    state.preUploadedPhotos = {};
+    state.driveFolderId = '';
+    state.driveFolderUrl = '';
+    renderOldUnitPreview();
     if ($('mat-usage-confirmed')) $('mat-usage-confirmed').checked = false;
     state.checklist = {};
     state.riskWaiver = {};
@@ -3578,7 +3669,7 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
+    goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, onOldUnitPhotoSelected, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {

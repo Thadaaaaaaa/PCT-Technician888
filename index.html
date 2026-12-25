@@ -359,6 +359,33 @@
 
           <div class="totals-box" id="tech-totals-preview"></div>
 
+          <!-- OLD UNIT FROM CX + MANDATORY INSTANT-UPLOAD SPOT PHOTO (Step 3 Air Jobs) -->
+          <div id="old-unit-cx-box" style="margin-top:12px;background:#EFF6FF;border:1.5px solid #3B82F6;border-radius:12px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div style="font-size:13px;font-weight:800;color:#0F4C81;">❄️ แอร์เก่าของลูกค้า (Old Unit from Cx) *</div>
+              <span id="old-unit-upload-status" class="badge badge-amber">⏳ ยังไม่ได้ถ่ายรูปจุดแอร์เก่า</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="old-unit-opts">
+              <button type="button" class="survey-opt selected" data-oldunit="No have" onclick="MobileApp.setOldUnitCx('No have')">ไม่มี (No have)</button>
+              <button type="button" class="survey-opt" data-oldunit="Dismantle Service Charged" onclick="MobileApp.setOldUnitCx('Dismantle Service Charged')">ชำระค่าบริการถอดแอร์</button>
+              <button type="button" class="survey-opt" data-oldunit="Give the Old Unit to us" onclick="MobileApp.setOldUnitCx('Give the Old Unit to us')">เทิร์นแอร์</button>
+            </div>
+            <div style="background:#fff;border:1px dashed #93C5FD;border-radius:10px;padding:10px;">
+              <div style="font-size:12px;font-weight:700;color:#1E3A8A;margin-bottom:6px;">📷 ถ่ายรูปจุดติดตั้ง / จุดแอร์เก่า (บังคับทุกงานแอร์ — อัปโหลดทันที)</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;flex:1;text-align:center;">
+                  📸 ถ่ายรูปจุดแอร์เก่า
+                  <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
+                </label>
+                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                  🖼️ เลือกจากอัลบั้ม
+                  <input type="file" accept="image/*" style="display:none;" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
+                </label>
+              </div>
+              <div id="old-unit-photo-preview" style="margin-top:8px;"></div>
+            </div>
+          </div>
+
           <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
             <button class="btn btn-ghost" onclick="MobileApp.goStep(2)" data-i18n="common.back">← ย้อนกลับ</button>
             <button class="btn btn-primary" onclick="MobileApp.goStep(4)" data-i18n="s3.next">👁️ เปิดหน้าสรุปราคาให้ลูกค้าดู →</button>
@@ -390,17 +417,6 @@
             <tbody id="cust-items-tbody"></tbody>
           </table>
           <div class="totals-box" id="cust-totals-box"></div>
-
-          <!-- OLD UNIT FROM CX (Air jobs -> Feishu "Old Unit from Cx") -->
-          <div id="old-unit-cx-box" style="margin-top:10px;background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:10px;padding:10px 12px;">
-            <div style="font-size:12.5px;font-weight:800;color:#0F4C81;margin-bottom:6px;">❄️ แอร์เก่าของลูกค้า (Old Unit from Cx — บันทึกลง Feishu)</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="old-unit-opts">
-              <button type="button" class="survey-opt selected" data-oldunit="No have" onclick="MobileApp.setOldUnitCx('No have')">ไม่มี (No have)</button>
-              <button type="button" class="survey-opt" data-oldunit="Dismantle Service Charged" onclick="MobileApp.setOldUnitCx('Dismantle Service Charged')">ชำระค่าบริการถอดแอร์</button>
-              <button type="button" class="survey-opt" data-oldunit="Give the Old Unit to us" onclick="MobileApp.setOldUnitCx('Give the Old Unit to us')">เทิร์นแอร์</button>
-            </div>
-            <div style="font-size:11px;color:#475569;margin-top:5px;">* ทุกงานแอร์ต้องถ่ายรูปจุดติดตั้ง/จุดแอร์เก่าในหน้า 7 ด้วย</div>
-          </div>
 
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.downloadCurrentQuotation()">📥 ดาวน์โหลดใบเสนอราคา (แนบให้ลูกค้า)</button>
@@ -769,7 +785,7 @@
   <script src="./knowledge-seed.js?v=380"></script>
   <script src="./product-specs-seed.js?v=380"></script>
   <script src="./shared.js?v=380"></script>
-  <script src="./mobile.js?v=380"></script>
+  <script src="./mobile.js?v=384"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
