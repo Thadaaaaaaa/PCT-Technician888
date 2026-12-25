@@ -213,7 +213,6 @@
     } else if ($('btn-adm-login')) {
       $('btn-adm-login').addEventListener('click', doLogin);
     }
-    $('adm-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
     $('btn-adm-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
     $('btn-adm-api-login').addEventListener('click', promptApiUrl);
 

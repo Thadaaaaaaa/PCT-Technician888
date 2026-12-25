@@ -460,7 +460,7 @@ function verifyToken_(token) {
       const uInfo = getUserAuthStateCached_(String(data.u).toUpperCase());
       if (!uInfo.active) return null;
       // Revoke old tokens automatically if password was changed after token issuance
-      if (data.iat && uInfo.pwdMs && Number(data.iat) < (uInfo.pwdMs - 2000)) return null;
+      if (data.iat && uInfo.pwdMs && uInfo.pwdMs <= (Date.now() + 5000) && Number(data.iat) < (uInfo.pwdMs - 5000)) return null;
       return { userId: data.u, fullName: data.n || data.u, role: normalizeUserRole_(data.u, data.r), defaultPlate: data.p || '', token };
     } catch (e) {
       return null;
@@ -601,7 +601,7 @@ function handleBootstrap_(sess) {
     catalog,
     packages: packages.filter(p => !/ข้องอ|elbow/i.test(String(p.name || ''))),
     vehicles,
-    vanSheetGids: getVanSheetGidsMap_(wb2),
+    vanSheetGids: getVanSheetGidsMap_(wb2, getVanStockWb_(wb2)),
     users
   };
 }
@@ -667,15 +667,20 @@ function handleUploadJobMedia_(sess, payload) {
 /* ============================================================
  * ORDER VALIDATION, PRE-SAVE DRAFT, PRIVATE FEEDBACK & SUBMIT JOB
  * ============================================================ */
-function getVanSheetGidsMap_(wb2) {
+function getVanSheetGidsMap_(wb2, vanWbOpt) {
   const map = {};
-  const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
-  vehicles.forEach(v => {
-    const p = String(v.Plate_No || '').trim();
-    if (!p) return;
-    const sh = wb2.getSheetByName(vanTabName_(p));
-    if (sh) map[p] = sh.getSheetId();
-  });
+  try {
+    const targetWb = vanWbOpt || getVanStockWb_(wb2);
+    const shVeh = wb2 && wb2.getSheetByName('Vehicles');
+    if (!shVeh || !targetWb) return map;
+    const vehicles = sheetToObjects_(shVeh).filter(v => v.Plate_No);
+    vehicles.forEach(v => {
+      const p = String(v.Plate_No || '').trim();
+      if (!p) return;
+      const sh = targetWb.getSheetByName(p);
+      if (sh) map[p] = sh.getSheetId();
+    });
+  } catch (_) {}
   return map;
 }
 
@@ -1548,7 +1553,7 @@ function handleGetInventoryMatrix_() {
     ok: true,
     warehouse: sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(w => w.Stock_SKU),
     vanBalances: sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No && r.Stock_SKU),
-    vanSheetGids: getVanSheetGidsMap_(vanWb)
+    vanSheetGids: getVanSheetGidsMap_(wb2, vanWb)
   };
 }
 
