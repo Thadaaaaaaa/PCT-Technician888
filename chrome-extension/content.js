@@ -135,15 +135,13 @@
   const state = {
     open: true,
     calibrating: false,
-    session: null,
-    jobs: [],
     selectedJob: null,
     cols: [],
     armedColIdx: -1,
     busy: false,
     autoPasting: false,
     stopRequested: false,
-    statusMsg: 'พร้อมใช้งาน'
+    statusMsg: 'พร้อมรับเคสใหม่ (ทีละ 1 เคส)'
   };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -193,7 +191,6 @@
         </div>
         <div class="row" style="gap:6px;">
           <button id="btn-hdr-cfg" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;" title="ตั้งค่าหัวคอลัมน์">⚙️</button>
-          <button id="btn-logout" class="btn btn-sm" style="background:rgba(255,255,255,.18);color:#fff;">ออก</button>
           <button id="btn-min" class="btn-close-iso" title="ซ่อนหน้าต่าง">✕ ปิด</button>
         </div>
       </div>
@@ -472,7 +469,6 @@
 
   function renderBody() {
     const body = $('pct-body');
-    $('btn-logout').classList.toggle('hidden', !state.session);
 
     if (state.calibrating) {
       const cur = getHeaders();
@@ -509,53 +505,17 @@
     }
 
     if (!state.selectedJob) {
-      const loginBlock = !state.session ? `
-        <div style="margin-top:6px;padding-top:8px;border-top:1px dashed #CBD5E1;">
-          <div style="text-align:center;font-size:11px;color:#64748B;margin-bottom:6px;">— หรือล็อกอินเพื่อค้นหาเลข Order ตรงใน Extension —</div>
-          <div style="font-weight:700;">รหัสผู้ใช้งาน</div>
-          <input id="ext-uid" class="inp" placeholder="กรอกรหัสผู้ใช้งาน" />
-          <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
-          <input id="ext-pin" type="password" class="inp" placeholder="กรอกรหัสผ่าน" />
-          <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบ</button>
-        </div>` : `
-        <div style="margin-top:6px;padding-top:8px;border-top:1px dashed #CBD5E1;">
-          <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:4px;">หรือค้นหาทีละเคสด้วยเลข Order (ASTH...):</div>
-          <div class="row">
-            <input id="ext-so-find" class="inp" style="flex:1;" placeholder="พิมพ์เลข ASTH..." />
-            <button id="btn-so-find" class="btn btn-pri btn-sm">🔍 ดึง 1 เคส</button>
-          </div>
-        </div>`;
-
-      $('pct-user-lbl').textContent = state.session ? `${state.session.fullName || state.session.userId} • โหมดทีละ 1 เคส` : 'โหมดทีละ 1 เคส (ไม่สับสน)';
+      $('pct-user-lbl').textContent = 'โหมดทีละ 1 เคส (ไม่ดึงเคสเก่า)';
       body.innerHTML = `
-        <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:10px;text-align:center;">
-          <div style="font-weight:800;color:#065F46;margin-bottom:6px;">พร้อมรับเคสใหม่ (ทีละ 1 เคส)</div>
-          <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:10px;font-size:12.5px;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวาง</button>
-        </div>
-        ${loginBlock}`;
+        <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:12px;padding:16px 12px;text-align:center;">
+          <div style="font-size:13.5px;font-weight:800;color:#065F46;margin-bottom:6px;">📌 พร้อมรับเคสใหม่ (ทีละ 1 เคส)</div>
+          <div style="font-size:11.5px;color:#047857;margin-bottom:12px;line-height:1.5;">
+            1. กด <strong>"⚡ 1. ส่งแถวนี้เข้า Auto-Paster"</strong> จากหน้า Back Office<br/>
+            2. กดปุ่มสีเขียวด้านล่างเพื่อดึงเคสนั้นมาวางใน Feishu
+          </div>
+          <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:11px;font-size:13px;">📥 ดึงเคสที่ Copy จากหน้า Back Office</button>
+        </div>`;
       $('btn-import-admin').onclick = importCaseFromAdminClipboard;
-      if ($('ext-login-btn')) {
-        $('ext-login-btn').onclick = async () => {
-          const res = await sendBg({ type: 'PCT_LOGIN', userId: $('ext-uid').value.trim(), pin: $('ext-pin').value.trim() });
-          if (!res.ok) return setStatus('❌ ' + (res.error || 'Login failed'));
-          state.session = res.session;
-          await loadJobs();
-        };
-      }
-      if ($('btn-so-find')) {
-        $('btn-so-find').onclick = async () => {
-          const q = ($('ext-so-find').value || '').trim().toLowerCase();
-          if (!q) return setStatus('กรุณาพิมพ์เลข Order ที่ต้องการ');
-          if (!state.jobs.length) await loadJobs();
-          const found = state.jobs.find(j => String(j.SO_Number || '').toLowerCase().includes(q));
-          if (!found) return setStatus('❌ ไม่พบเลข Order นี้');
-          state.selectedJob = found;
-          state.cols = mapJobToFeishuCols(found);
-          state.armedColIdx = -1;
-          setStatus(`✅ โหลดเคส ${found.SO_Number} เรียบร้อยแล้ว`);
-          renderBody();
-        };
-      }
       return;
     }
 
@@ -620,24 +580,9 @@
     shadow.querySelectorAll('.act-att').forEach(b => { b.onclick = () => armAttachment(Number(b.dataset.idx)); });
   }
 
-  async function loadJobs() {
-    setStatus('กำลังโหลดใบงานล่าสุด...');
-    const res = await sendBg({ type: 'PCT_GET_JOBS' });
-    if (!res.ok) {
-      if (String(res.error || '').startsWith('UNAUTHORIZED')) { state.session = null; await sendBg({ type: 'PCT_LOGOUT' }); }
-      setStatus('❌ ' + (res.error || 'Failed'));
-      renderBody();
-      return;
-    }
-    state.jobs = (res.jobs || []).filter(j => j.Review_Status !== 'PRE_INSTALL');
-    setStatus(`โหลดสำเร็จ ${state.jobs.length} เคส`);
-    renderBody();
-  }
-
   $('btn-hdr-cfg').onclick = () => { state.calibrating = !state.calibrating; renderBody(); };
   $('btn-min').onclick = () => { $('pct-panel').classList.add('hidden'); $('pct-fab').classList.remove('hidden'); };
   $('pct-fab').onclick = () => { $('pct-fab').classList.add('hidden'); $('pct-panel').classList.remove('hidden'); };
-  $('btn-logout').onclick = async () => { await sendBg({ type: 'PCT_LOGOUT' }); state.session = null; state.selectedJob = null; state.cols = []; renderBody(); };
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'PCT_TOGGLE_PANEL') {
@@ -647,10 +592,5 @@
     }
   });
 
-  (async function init() {
-    const st = await sendBg({ type: 'PCT_GET_STATE' });
-    state.session = st.session || null;
-    renderBody();
-    if (state.session) await loadJobs();
-  })();
+  renderBody();
 })();

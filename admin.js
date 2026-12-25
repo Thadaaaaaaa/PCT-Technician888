@@ -999,33 +999,57 @@
 
       ${buildFeishuQaPanelHtml(idx, j, f, photos, customRiskNote)}
 
-      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${(PCT.isManager() || (j.Review_Status !== 'INVOICED' && j.Review_Status !== 'VOID'))
-            ? `<button class="btn btn-warning btn-sm" onclick="AdminApp.openAdminEditJobModal(${idx})">✏️ แก้ไขใบงาน / รายการ / สต็อก</button>`
-            : ''}
-          ${PCT.isManager() ? (j.Review_Status !== 'VOID'
-            ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (VOID)</button>`
-            : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน</button>
-               <button class="btn btn-outline btn-sm" onclick="AdminApp.openAdminCreateJobModal(${idx})">📋 คัดลอกสร้าง Order ใหม่</button>`)
-            : ''}
-          <button class="btn btn-danger btn-sm" style="background:#991B1B;" onclick="AdminApp.deleteJob('${PCT.esc(j.Job_ID)}','${PCT.esc(j.SO_Number)}')">🗑️ ลบ Order ถาวร</button>
+      <div style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--border);padding-top:14px;margin-top:8px;">
+        <!-- ZONE 1: QA & CUSTOMER ACTIONS (Primary daily workflow) -->
+        <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:12px 14px;">
+          <div style="font-size:11.5px;font-weight:800;color:#475569;margin-bottom:8px;">1. ตรวจสอบ QA และข้อมูลลูกค้า</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-outline" onclick="AdminApp.downloadJobQuotation(${idx})">📥 ดาวน์โหลดใบเสนอราคา</button>
+              ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
+                <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า</button>
+              ` : ''}
+            </div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              ${j.Review_Status === 'PENDING_REVIEW' || j.Review_Status === 'QA_NOT_PASS' ? `
+                <button class="btn btn-primary" onclick="AdminApp.confirmJobQa(${idx})">✅ ยืนยันเคสถูกต้อง (QA Pass)</button>
+              ` : ''}
+              ${j.Review_Status !== 'VOID' && j.Review_Status !== 'CANCELLED' && j.Review_Status !== 'RESCHEDULED' ? `
+                <button class="btn btn-warning" style="background:#EA580C;color:#fff;" onclick="AdminApp.markJobQaNotPass(${idx})">⚠️ ไม่ผ่าน QA (Not Pass)</button>
+              ` : ''}
+            </div>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-outline" onclick="AdminApp.downloadJobQuotation(${idx})">📥 ดาวน์โหลดใบเสนอราคา</button>
-          ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
-            <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า (ยังไม่ยืนยัน)</button>
-          ` : ''}
-          ${j.Review_Status === 'PENDING_REVIEW' || j.Review_Status === 'QA_NOT_PASS' ? `
-            <button class="btn btn-primary" onclick="AdminApp.confirmJobQa(${idx})">✅ ยืนยันเคสถูกต้อง (QA Pass)</button>
-          ` : ''}
-          ${j.Review_Status !== 'VOID' && j.Review_Status !== 'CANCELLED' && j.Review_Status !== 'RESCHEDULED' ? `
-            <button class="btn btn-danger" onclick="AdminApp.markJobQaNotPass(${idx})">❌ ไม่ผ่าน QA (Not Pass)</button>
-          ` : ''}
-          ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
-            <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
-            <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">📄 ออกใบกำกับภาษี (INV)</button>
-          ` : ''}
+
+        <!-- ZONE 2: BILLING & EDITING -->
+        <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;padding:12px 14px;">
+          <div style="font-size:11.5px;font-weight:800;color:#166534;margin-bottom:8px;">2. ออกเอกสารบัญชี & แก้ไขใบงาน</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
+                <button class="btn btn-outline" style="background:#fff;" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
+                <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">📄 ออกใบกำกับภาษี (INV)</button>
+              ` : '<span style="font-size:12px;color:#475569;align-self:center;">ออกเอกสารแล้วหรือใบงานถูกยกเลิก</span>'}
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              ${(PCT.isManager() || (j.Review_Status !== 'INVOICED' && j.Review_Status !== 'VOID'))
+                ? `<button class="btn btn-warning" onclick="AdminApp.openAdminEditJobModal(${idx})">✏️ แก้ไขใบงาน / รายการ / สต็อก</button>`
+                : ''}
+            </div>
+          </div>
+        </div>
+
+        <!-- ZONE 3: DANGER ZONE (Isolated at bottom so it can never be misclicked) -->
+        <div style="background:#FEF2F2;border:1.5px dashed #FCA5A5;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div style="font-size:11.5px;font-weight:800;color:#991B1B;">⚠️ โซนจัดการยกเลิก / ลบใบงาน (Danger Zone)</div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;">
+            ${PCT.isManager() ? (j.Review_Status !== 'VOID'
+              ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (VOID)</button>`
+              : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน</button>
+                 <button class="btn btn-outline btn-sm" style="background:#fff;" onclick="AdminApp.openAdminCreateJobModal(${idx})">📋 คัดลอกสร้าง Order ใหม่</button>`)
+              : ''}
+            <button class="btn btn-danger btn-sm" style="background:#7F1D1D;" onclick="AdminApp.deleteJob('${PCT.esc(j.Job_ID)}','${PCT.esc(j.SO_Number)}')">🗑️ ลบ Order ถาวร</button>
+          </div>
         </div>
       </div>`;
     $('adm-modal').classList.remove('hidden');
@@ -2420,11 +2444,11 @@
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=380`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=381`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=380').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=381').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
