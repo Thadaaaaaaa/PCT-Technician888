@@ -14,6 +14,8 @@
 (function () {
   'use strict';
 
+  const PAGE_SIZE = 50;
+
   const state = {
     boot: null,
     page: 'dashboard',
@@ -22,13 +24,133 @@
     matrix: { warehouse: [], vanBalances: [] },
     transfers: [],
     ledger: [],
+    audits: [],
+    knowledge: { tab: 'ERROR', errors: [], specs: [], articles: [] },
     analytics: null,
     manualItems: [],
-    adminOrderItems: []
+    adminOrderItems: [],
+    editJobItems: [],
+    editJobMaterials: [],
+    editDocItems: [],
+    pagers: { jobs: 1, docs: 1, ledger: 1 },
+    globalLoaded: false
   };
 
   const $ = id => document.getElementById(id);
   const T = (k, p) => (window.PCT_I18N ? PCT_I18N.t(k, p) : k);
+
+  /* ============================================================
+   * DATE, PAGINATION & WORKBOOK DIRECTORY HELPERS (v3.7)
+   * ============================================================ */
+  function localIsoOffset(daysOffset) {
+    const d = new Date();
+    d.setDate(d.getDate() + (daysOffset || 0));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function normIsoDate(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const dmy = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
+    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    return s.slice(0, 10);
+  }
+
+  function computePresetDates(preset) {
+    const today = localIsoOffset(0);
+    if (preset === 'TODAY') return { from: today, to: today };
+    if (preset === 'YESTERDAY') {
+      const y = localIsoOffset(-1);
+      return { from: y, to: y };
+    }
+    if (preset === '7D') return { from: localIsoOffset(-6), to: today };
+    if (preset === 'MONTH') return { from: today.slice(0, 8) + '01', to: today };
+    return { from: '', to: '' };
+  }
+
+  function paginateList(list, key) {
+    const p = state.pagers[key] || 1;
+    if (p === 'ALL' || list.length <= PAGE_SIZE) {
+      return { slice: list, html: '' };
+    }
+    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    const safePage = Math.min(totalPages, Math.max(1, Number(p) || 1));
+    state.pagers[key] = safePage;
+    const start = (safePage - 1) * PAGE_SIZE;
+    const slice = list.slice(start, start + PAGE_SIZE);
+    const html = `
+      <div style="color:var(--muted);">แสดง <strong>${start + 1}–${Math.min(list.length, start + PAGE_SIZE)}</strong> จาก <strong>${list.length}</strong> รายการ</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn btn-ghost btn-sm" ${safePage <= 1 ? 'disabled' : ''} onclick="AdminApp.setPager('${key}', ${safePage - 1})">← ก่อนหน้า</button>
+        <span class="badge badge-blue">หน้า ${safePage} / ${totalPages}</span>
+        <button type="button" class="btn btn-ghost btn-sm" ${safePage >= totalPages ? 'disabled' : ''} onclick="AdminApp.setPager('${key}', ${safePage + 1})">ถัดไป →</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.setPager('${key}', 'ALL')">แสดงทั้งหมด (${list.length})</button>
+      </div>`;
+    return { slice, html };
+  }
+
+  function setPager(key, page) {
+    state.pagers[key] = page;
+    if (key === 'jobs') renderJobsTable(true);
+    else if (key === 'docs') renderDocumentsTable(true);
+    else if (key === 'ledger') renderLedgerTable(true);
+  }
+
+  function getWorkbookUrls() {
+    const s = (window.PCT_CONFIG && window.PCT_CONFIG.sheets) || {};
+    const c = (state.boot && state.boot.company) || {};
+    const w = (state.boot && state.boot.workbooks) || {};
+    const wb1 = (w.wb1 && w.wb1.url) || s.catalog || '';
+    const wb2 = (w.wb2 && w.wb2.url) || s.inventory || '';
+    const wb3 = (w.wb3 && w.wb3.url) || s.jobs || '';
+    const wb4 = (w.wb4 && w.wb4.url) || s.knowledge || '';
+    const wb5 = (w.wb5 && w.wb5.url) || c.taxInvoiceSheetUrl || (c.taxInvoiceSheetId ? `https://docs.google.com/spreadsheets/d/${c.taxInvoiceSheetId}/edit` : s.taxInvoices) || '';
+    const wb6 = (w.wb6 && w.wb6.url) || c.vanStockSheetUrl || (c.vanStockSheetId ? `https://docs.google.com/spreadsheets/d/${c.vanStockSheetId}/edit` : s.vanStock) || '';
+    const wb7 = (w.wb7 && w.wb7.url) || c.systemAuthSheetUrl || (c.systemAuthSheetId ? `https://docs.google.com/spreadsheets/d/${c.systemAuthSheetId}/edit` : s.systemAuth) || '';
+    return {
+      migrated7: Boolean(w.migrated7 || (wb6 && wb7)),
+      wb1, wb2, wb3, wb4, wb5,
+      wb6: wb6 || wb2,
+      wb6Dedicated: wb6,
+      wb7
+    };
+  }
+
+  function syncWorkbookLinkButtons() {
+    const urls = getWorkbookUrls();
+    const bind = (id, url, labelIfDedicated, labelFallback) => {
+      const el = $(id);
+      if (!el) return;
+      if (url) {
+        el.href = url;
+        el.classList.remove('hidden');
+        if (labelIfDedicated) el.textContent = urls.wb6Dedicated ? labelIfDedicated : (labelFallback || labelIfDedicated);
+      } else {
+        el.classList.add('hidden');
+      }
+    };
+    bind('btn-open-wb1', urls.wb1);
+    bind('btn-open-wb2', urls.wb2);
+    bind('btn-open-wb3', urls.wb3);
+    bind('btn-open-wb4', urls.wb4);
+    bind('btn-open-wb5', urls.wb5);
+    bind('btn-open-wb6', urls.wb6, '🚚 เปิดชีทสต็อกรถ (WB6)', '🚚 เปิดชีทสต็อกรถ (WB2)');
+    bind('btn-open-wb6-audit', urls.wb6, '🚚 เปิดชีท WB6', '🚚 เปิดชีท WB2');
+  }
+
+  function updateSidebarBadges(pendingJobs, pendingTfs) {
+    const bj = $('sb-badge-jobs');
+    const bt = $('sb-badge-tf');
+    if (bj && pendingJobs != null) {
+      bj.textContent = String(pendingJobs);
+      bj.classList.toggle('hidden', !(Number(pendingJobs) > 0));
+    }
+    if (bt && pendingTfs != null) {
+      bt.textContent = String(pendingTfs);
+      bt.classList.toggle('hidden', !(Number(pendingTfs) > 0));
+    }
+  }
 
   /* ============================================================
    * SIDEBAR TOGGLE (DESKTOP COLLAPSE + MOBILE/TABLET DRAWER)
@@ -101,8 +223,11 @@
     $('wh-search').addEventListener('input', renderWarehouseTable);
     $('van-matrix-plate').addEventListener('change', renderVansTable);
     $('van-matrix-search').addEventListener('input', renderVansTable);
-    $('tf-filter-plate').addEventListener('change', loadTransfers);
-    $('filter-job-search').addEventListener('input', renderJobsTable);
+    $('tf-filter-plate').addEventListener('change', () => renderTransfersTable());
+    $('filter-job-search').addEventListener('input', () => renderJobsTable());
+    if ($('filter-job-so')) $('filter-job-so').addEventListener('input', () => renderJobsTable());
+
+    initGlobalSearch();
 
     // Default Analytics month & Wipe date
     const now = new Date();
@@ -143,12 +268,14 @@
     $('admin-login-view').classList.add('hidden');
     $('admin-app').classList.remove('hidden');
     $('sb-user-name').innerHTML = `${PCT.esc(sess.fullName)} <span class="badge ${role === 'MANAGER' ? 'badge-amber' : 'badge-blue'}" style="margin-left:4px;">${role}</span>`;
-    $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • LIVE Sheets v3.4`;
+    const urls = getWorkbookUrls();
+    $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • ${urls.migrated7 ? '7-Sheets Ready' : 'LIVE Sheets'}`;
 
     // Enforce Manager-only UI locks cleanly across all static toolbar buttons
     const isMgr = role === 'MANAGER';
     document.querySelectorAll('.mgr-only').forEach(el => el.classList.toggle('hidden', !isMgr));
 
+    syncWorkbookLinkButtons();
     populatePlateSelects();
     goPage('dashboard');
   }
@@ -159,6 +286,7 @@
     const optsOnly = plates.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
     $('filter-job-plate').innerHTML = optsAll;
     $('tf-filter-plate').innerHTML = optsAll;
+    if ($('audit-hist-plate')) $('audit-hist-plate').innerHTML = optsAll;
     $('van-matrix-plate').innerHTML = optsOnly;
     $('audit-plate').innerHTML = optsOnly;
     $('led-loc').innerHTML = '<option value="">ทุกตำแหน่ง</option><option value="WH-BANGNA">WH-BANGNA (คลังกลาง)</option>' + optsOnly;
@@ -170,12 +298,13 @@
       analytics: 'adm.nav_analytics',
       jobs: 'adm.nav_jobs',
       documents: 'adm.nav_documents',
-      catalog: '🏷️ จัดการราคาสินค้า (Catalog)',
+      catalog: '🏷️ จัดการราคาสินค้า (Catalog WB1)',
       warehouse: 'adm.nav_warehouse',
       vans: 'adm.nav_vans',
       transfers: 'adm.nav_transfers',
       ledger: 'adm.nav_ledger',
       audit: 'adm.nav_audit',
+      knowledge: '📚 คู่มือช่าง, Error Code & ขนาดสินค้า (WB4)',
       settings: 'adm.nav_settings'
     };
     $('page-heading').textContent = map[state.page] && map[state.page].startsWith('adm.') ? T(map[state.page]) : (map[state.page] || T('adm.nav_dashboard'));
@@ -184,13 +313,14 @@
   function goPage(page) {
     state.page = page;
     document.querySelectorAll('.adm-page').forEach(s => s.classList.add('hidden'));
-    $('page-' + page).classList.remove('hidden');
+    if ($('page-' + page)) $('page-' + page).classList.remove('hidden');
     document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
     updatePageHeading();
     refreshCurrent();
   }
 
   async function refreshCurrent() {
+    syncWorkbookLinkButtons();
     if (state.page === 'dashboard') await loadDashboard();
     else if (state.page === 'analytics') await loadAnalytics();
     else if (state.page === 'jobs') await loadJobs();
@@ -200,7 +330,160 @@
     else if (state.page === 'transfers') await loadTransfers();
     else if (state.page === 'ledger') await loadLedger();
     else if (state.page === 'audit') { await loadMatrix(); loadAuditForm(); loadAuditsHistory(); }
+    else if (state.page === 'knowledge') await loadKnowledgeAdmin();
     else if (state.page === 'settings') renderSettings();
+  }
+
+  /* ============================================================
+   * GLOBAL QUICK SEARCH (Ctrl+K / /) — SO / DOC / TF / SKU
+   * ============================================================ */
+  function initGlobalSearch() {
+    const inp = $('adm-global-search');
+    const box = $('adm-global-results');
+    if (!inp || !box) return;
+
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inp.focus();
+        inp.select();
+      } else if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement && document.activeElement.tagName) || '')) {
+        e.preventDefault();
+        inp.focus();
+      } else if (e.key === 'Escape' && !box.classList.contains('hidden')) {
+        box.classList.add('hidden');
+      }
+    });
+
+    document.addEventListener('click', e => {
+      const wrap = $('adm-global-search-wrap');
+      if (wrap && !wrap.contains(e.target)) box.classList.add('hidden');
+    });
+
+    let timer = null;
+    inp.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = inp.value.trim();
+      if (q.length < 2) {
+        box.classList.add('hidden');
+        return;
+      }
+      timer = setTimeout(() => runGlobalSearch(q), 140);
+    });
+    inp.addEventListener('focus', () => {
+      if (inp.value.trim().length >= 2) runGlobalSearch(inp.value.trim());
+    });
+  }
+
+  async function ensureGlobalSearchCache() {
+    if (state.globalLoaded) return;
+    state.globalLoaded = true;
+    const tasks = [];
+    if (!state.jobs.length) tasks.push(PCT.api('getMyJobs', { limit: 600 }).then(r => { if (r.ok) state.jobs = r.jobs || []; }));
+    if (!state.docs.length) tasks.push(PCT.api('getDocuments').then(r => { if (r.ok) state.docs = r.documents || []; }));
+    if (!state.transfers.length) tasks.push(PCT.api('getTransfers', {}).then(r => { if (r.ok) state.transfers = r.transfers || []; }));
+    if (!(state.matrix.warehouse || []).length) tasks.push(PCT.api('getInventoryMatrix').then(r => { if (r.ok) state.matrix = r; }));
+    await Promise.all(tasks).catch(() => {});
+  }
+
+  async function runGlobalSearch(rawQ) {
+    const box = $('adm-global-results');
+    if (!box) return;
+    const q = String(rawQ || '').trim().toLowerCase();
+    if (q.length < 2) { box.classList.add('hidden'); return; }
+
+    if (!state.globalLoaded) {
+      box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--muted);">⏳ กำลังค้นหาข้อมูลทั้งระบบ...</div>';
+      box.classList.remove('hidden');
+      await ensureGlobalSearchCache();
+    }
+
+    const jobHits = (state.jobs || []).filter(j =>
+      `${j.SO_Number} ${j.Job_ID} ${j.Customer_Name} ${j.Customer_Phone || ''} ${j.Linked_Doc_No || ''} ${j.Plate_No}`.toLowerCase().includes(q)
+    ).slice(0, 6);
+
+    const docHits = (state.docs || []).filter(d =>
+      `${d.Doc_No} ${d.SO_Number || ''} ${d.Customer_Name} ${d.Customer_Tax_ID || ''}`.toLowerCase().includes(q)
+    ).slice(0, 5);
+
+    const tfHits = (state.transfers || []).filter(t =>
+      `${t.TF_No} ${t.Plate_No} ${t.Requester_Name || ''} ${t.Items_JSON || ''}`.toLowerCase().includes(q)
+    ).slice(0, 4);
+
+    const skuHits = (state.matrix.warehouse || []).filter(w =>
+      `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_EN || ''} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q)
+    ).slice(0, 5);
+
+    const sections = [];
+    if (jobHits.length) {
+      sections.push(`<div class="gs-group">📥 งานหน้างาน (WB3)</div>` + jobHits.map(j => `
+        <button type="button" class="gs-item" onclick="AdminApp.globalJumpJob('${PCT.esc(j.Job_ID)}')">
+          <div><strong>${PCT.esc(j.SO_Number)}</strong> <span style="color:var(--muted);">(${PCT.esc(j.Customer_Name || '-')})</span><div style="font-size:11px;color:var(--muted);">${PCT.esc(PCT.formatDateDMY(j.Service_Date))} • รถ ${PCT.esc(j.Plate_No)}</div></div>
+          <div>${jobStatusBadge(j.Review_Status)}</div>
+        </button>`).join(''));
+    }
+    if (docHits.length) {
+      sections.push(`<div class="gs-group">🧾 ใบกำกับภาษี / ใบเสร็จ (WB5)</div>` + docHits.map(d => `
+        <button type="button" class="gs-item" onclick="AdminApp.globalJumpDoc('${PCT.esc(d.Doc_No)}')">
+          <div><strong>${PCT.esc(d.Doc_No)}</strong> • ${PCT.esc(d.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">SO: ${PCT.esc(d.SO_Number || '-')} • ฿${PCT.fmtMoney(d.Grand_Total)}</div></div>
+          <span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span>
+        </button>`).join(''));
+    }
+    if (tfHits.length) {
+      sections.push(`<div class="gs-group">🔁 ใบเบิก / คืนของ (TF)</div>` + tfHits.map(t => `
+        <button type="button" class="gs-item" onclick="AdminApp.globalJumpTf('${PCT.esc(t.TF_No)}')">
+          <div><strong>${PCT.esc(t.TF_No)}</strong> • รถ ${PCT.esc(t.Plate_No)}<div style="font-size:11px;color:var(--muted);">${PCT.esc(t.Date)} • ${PCT.esc(t.Type)}</div></div>
+          <span class="badge ${t.Status === 'RECEIVED' ? 'badge-green' : 'badge-amber'}">${PCT.esc(t.Status)}</span>
+        </button>`).join(''));
+    }
+    if (skuHits.length) {
+      sections.push(`<div class="gs-group">🏭 คลังสินค้ากลาง (SKU)</div>` + skuHits.map(w => `
+        <button type="button" class="gs-item" onclick="AdminApp.globalJumpSku('${PCT.esc(w.Stock_SKU)}')">
+          <div><code>${PCT.esc(w.Stock_SKU)}</code> <strong>${PCT.esc(w.Item_Name_TH)}</strong></div>
+          <span class="badge badge-blue">คงเหลือ ${w.WH_On_Hand} ${PCT.esc(w.Unit)}</span>
+        </button>`).join(''));
+    }
+
+    box.innerHTML = sections.length
+      ? sections.join('')
+      : `<div style="padding:12px;text-align:center;color:var(--muted);font-size:12.5px;">ไม่พบข้อมูลที่ตรงกับ "${PCT.esc(rawQ)}"</div>`;
+    box.classList.remove('hidden');
+  }
+
+  async function globalJumpJob(jobId) {
+    $('adm-global-results').classList.add('hidden');
+    state.page = 'jobs';
+    document.querySelectorAll('.adm-page').forEach(s => s.classList.add('hidden'));
+    $('page-jobs').classList.remove('hidden');
+    document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === 'jobs'));
+    updatePageHeading();
+    if ($('filter-job-status')) $('filter-job-status').value = '';
+    if (!state.jobs.some(j => j.Job_ID === jobId)) await loadJobs();
+    else renderJobsTable();
+    const idx = state.jobs.findIndex(j => j.Job_ID === jobId);
+    if (idx >= 0) inspectJob(idx);
+  }
+
+  async function globalJumpDoc(docNo) {
+    $('adm-global-results').classList.add('hidden');
+    await goPage('documents');
+    if ($('filter-doc-search')) $('filter-doc-search').value = docNo;
+    renderDocumentsTable();
+  }
+
+  async function globalJumpTf(tfNo) {
+    $('adm-global-results').classList.add('hidden');
+    await goPage('transfers');
+    if ($('tf-search')) $('tf-search').value = tfNo;
+    renderTransfersTable();
+    openInspectTransferModal(tfNo);
+  }
+
+  async function globalJumpSku(sku) {
+    $('adm-global-results').classList.add('hidden');
+    await goPage('warehouse');
+    if ($('wh-search')) $('wh-search').value = sku;
+    renderWarehouseTable();
   }
 
   /* ============================================================
@@ -210,19 +493,20 @@
     const res = await PCT.api('getAdminDashboard');
     if (!res.ok) return PCT.toast(res.error || 'Dashboard error', 'error');
     const k = res.kpis || {};
+    updateSidebarBadges(k.pendingReviewJobs || 0, k.pendingTransfers || 0);
     $('dash-kpis').innerHTML = `
-      <div class="kpi-card amber"><div class="kpi-label">งานรอตรวจสลิป (Pending)</div><div class="kpi-value">${k.pendingReviewJobs || 0} งาน</div></div>
-      <div class="kpi-card"><div class="kpi-label">ใบเบิกรออนุมัติ (TF)</div><div class="kpi-value">${k.pendingTransfers || 0} ใบ</div></div>
+      <div class="kpi-card amber" style="cursor:pointer;" onclick="AdminApp.jumpToPendingJobs()"><div class="kpi-label">งานรอตรวจสลิป (Pending)</div><div class="kpi-value">${k.pendingReviewJobs || 0} งาน</div><div class="kpi-sub">คลิกเพื่อกรองงานรอตรวจ →</div></div>
+      <div class="kpi-card" style="cursor:pointer;" onclick="AdminApp.jumpToPendingTransfers()"><div class="kpi-label">ใบเบิกรออนุมัติ (TF)</div><div class="kpi-value">${k.pendingTransfers || 0} ใบ</div><div class="kpi-sub">คลิกเพื่อเปิดใบเบิก →</div></div>
       <div class="kpi-card green"><div class="kpi-label">ยอดเก็บเงินเดือนนี้</div><div class="kpi-value">฿${PCT.fmtMoney(k.monthRevenue || 0)}</div></div>
-      <div class="kpi-card ${(k.lowStockCount || 0) > 0 ? 'red' : 'green'}"><div class="kpi-label">สต็อกต่ำ / บิล WB5</div><div class="kpi-value">${k.lowStockCount || 0} SKU / ${k.issuedDocsCount || 0} บิล</div></div>`;
+      <div class="kpi-card ${(k.lowStockCount || 0) > 0 ? 'red' : 'green'}" style="cursor:pointer;" onclick="AdminApp.goPage('warehouse')"><div class="kpi-label">สต็อกต่ำ / บิล WB5</div><div class="kpi-value">${k.lowStockCount || 0} SKU / ${k.issuedDocsCount || 0} บิล</div></div>`;
 
     $('dash-recent-jobs').innerHTML = `
       <table class="data-table">
         <thead><tr><th>Order / Job</th><th>วันที่</th><th>รถ</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th></tr></thead>
         <tbody>
           ${(res.recentJobs || []).map(j => `
-            <tr>
-              <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Name || '-')}</div></td>
+            <tr style="cursor:pointer;" onclick="AdminApp.globalJumpJob('${PCT.esc(j.Job_ID)}')">
+              <td><strong style="color:var(--primary);">${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Customer_Name || '-')}</div></td>
               <td>${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</td>
               <td>${PCT.esc(j.Plate_No)}</td>
               <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
@@ -441,44 +725,128 @@
   }
 
   /* ============================================================
-   * 2. JOB INBOX, PRIVATE FEEDBACK, RESTORE VOID & CREATE ORDER
+   * 2. JOB INBOX (WB3): SO/DATE FILTERS, PAGINATION, FULL EDIT & RESTORE VOID
    * ============================================================ */
-  async function loadJobs() {
-    const status = $('filter-job-status').value;
-    const plate = $('filter-job-plate').value;
-    const res = await PCT.api('getMyJobs', { status, plate });
-    if (!res.ok) return PCT.toast(res.error, 'error');
-    state.jobs = res.jobs || [];
+  function jumpToPendingJobs() {
+    if ($('filter-job-status')) $('filter-job-status').value = 'PENDING_REVIEW';
+    goPage('jobs');
+  }
+
+  function jumpToPendingTransfers() {
+    if ($('tf-filter-status')) $('tf-filter-status').value = 'PENDING';
+    goPage('transfers');
+  }
+
+  function setJobDatePreset(preset) {
+    const r = computePresetDates(preset);
+    if ($('filter-job-from')) $('filter-job-from').value = r.from;
+    if ($('filter-job-to')) $('filter-job-to').value = r.to;
+    document.querySelectorAll('#job-date-pills .date-pill').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+    state.pagers.jobs = 1;
     renderJobsTable();
   }
 
-  function renderJobsTable() {
+  function onJobCustomDateChange() {
+    document.querySelectorAll('#job-date-pills .date-pill').forEach(b => b.classList.remove('active'));
+    state.pagers.jobs = 1;
+    renderJobsTable();
+  }
+
+  function onJobFilterChange() {
+    state.pagers.jobs = 1;
+    renderJobsTable();
+  }
+
+  function resetJobFilters() {
+    if ($('filter-job-so')) $('filter-job-so').value = '';
+    if ($('filter-job-search')) $('filter-job-search').value = '';
+    if ($('filter-job-status')) $('filter-job-status').value = '';
+    if ($('filter-job-cat')) $('filter-job-cat').value = '';
+    if ($('filter-job-plate')) $('filter-job-plate').value = '';
+    setJobDatePreset('ALL');
+  }
+
+  async function loadJobs() {
+    const res = await PCT.api('getMyJobs', { limit: 800 });
+    if (!res.ok) return PCT.toast(res.error, 'error');
+    state.jobs = res.jobs || [];
+    const pendingCnt = state.jobs.filter(j => j.Review_Status === 'PENDING_REVIEW').length;
+    updateSidebarBadges(pendingCnt, null);
+    renderJobsTable();
+  }
+
+  function getFilteredJobs() {
+    const soQ = ($('filter-job-so') ? $('filter-job-so').value.trim().toLowerCase() : '');
     const q = ($('filter-job-search') ? $('filter-job-search').value.trim().toLowerCase() : '');
-    const list = state.jobs.filter(j => !q || `${j.SO_Number} ${j.Job_ID} ${j.Customer_Name} ${j.Plate_No}`.toLowerCase().includes(q));
+    const st = ($('filter-job-status') ? $('filter-job-status').value : '');
+    const cat = ($('filter-job-cat') ? $('filter-job-cat').value.toLowerCase() : '');
+    const plate = ($('filter-job-plate') ? $('filter-job-plate').value : '');
+    const dFrom = ($('filter-job-from') ? $('filter-job-from').value : '');
+    const dTo = ($('filter-job-to') ? $('filter-job-to').value : '');
+
+    return (state.jobs || []).filter(j => {
+      if (st && j.Review_Status !== st) return false;
+      if (cat && String(j.Category || '').toLowerCase() !== cat) return false;
+      if (plate && j.Plate_No !== plate) return false;
+      const jd = normIsoDate(j.Service_Date);
+      if (dFrom && jd < dFrom) return false;
+      if (dTo && jd > dTo) return false;
+      if (soQ && !`${j.SO_Number || ''} ${j.Job_ID || ''} ${j.Linked_Doc_No || ''}`.toLowerCase().includes(soQ)) return false;
+      if (q && !`${j.SO_Number || ''} ${j.Job_ID || ''} ${j.Customer_Name || ''} ${j.Customer_Phone || ''} ${j.Tech_Name || ''} ${j.Plate_No || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderJobsTable(keepPage) {
+    if (!keepPage) state.pagers.jobs = 1;
+    const list = getFilteredJobs();
+    const isMgr = PCT.isManager();
+    const activeSum = list.filter(j => j.Review_Status !== 'VOID').reduce((s, j) => s + Number(j.Grand_Total || 0), 0);
+    const pendingInList = list.filter(j => j.Review_Status === 'PENDING_REVIEW').length;
+
+    if ($('jobs-summary-bar')) {
+      $('jobs-summary-bar').innerHTML = `
+        <div>พบใบงาน <strong>${list.length}</strong> รายการ (รอตรวจสลิป <strong style="color:var(--warning);">${pendingInList}</strong> งาน)</div>
+        <div>ยอดรวมสุทธิ (ไม่รวม VOID): <strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(activeSum)}</strong></div>`;
+    }
+
+    const pg = paginateList(list, 'jobs');
     $('jobs-table-wrap').innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>Order / Job</th><th>วันที่</th><th>ช่าง / รถ</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr>
+          <tr><th>Order (SO) / Job</th><th>วันที่บริการ</th><th>หมวด</th><th>ช่าง / รถ</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr>
         </thead>
         <tbody>
-          ${list.map(j => {
+          ${pg.slice.map(j => {
             const idx = state.jobs.indexOf(j);
+            const canEdit = isMgr || (j.Review_Status !== 'INVOICED' && j.Review_Status !== 'VOID');
             return `
               <tr>
                 <td><strong>${PCT.esc(j.SO_Number)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(j.Job_ID)}</div></td>
                 <td>${PCT.esc(PCT.formatDateDMY(j.Service_Date))}</td>
+                <td><span class="badge badge-gray">${PCT.esc(j.Category || 'air')}</span></td>
                 <td>${PCT.esc(j.Tech_Name)}<div style="font-size:11px;color:var(--primary);font-weight:600;">${PCT.esc(j.Plate_No)}</div></td>
                 <td>${PCT.esc(j.Customer_Name || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(PCT.fmtPhone(j.Customer_Phone) || '')}</div></td>
                 <td class="num"><strong>฿${PCT.fmtMoney(j.Grand_Total)}</strong></td>
                 <td>${jobStatusBadge(j.Review_Status)} ${j.Linked_Doc_No ? `<div style="font-size:11px;font-weight:700;color:var(--success);">${PCT.esc(j.Linked_Doc_No)}</div>` : ''}</td>
                 <td style="white-space:nowrap;">
                   <button class="btn btn-primary btn-sm" onclick="AdminApp.inspectJob(${idx})">🔍 ตรวจ</button>
-                  ${j.Review_Status === 'VOID' ? `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืน</button>` : ''}
+                  ${canEdit ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openAdminEditJobModal(${idx})">✏️ แก้ไข</button>` : ''}
+                  ${isMgr && j.Review_Status === 'VOID' ? `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืน</button>` : ''}
                 </td>
               </tr>`;
-          }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">ไม่พบใบงานตามเงื่อนไข</td></tr>'}
+          }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบใบงานตามเงื่อนไขที่กรอง</td></tr>'}
         </tbody>
       </table>`;
+    if ($('jobs-pager')) $('jobs-pager').innerHTML = pg.html;
+  }
+
+  function exportJobsCsv() {
+    const list = getFilteredJobs();
+    if (!list.length) return PCT.toast('ไม่มีข้อมูลใบงานสำหรับ Export', 'warning');
+    const headers = ['Job_ID', 'SO_Number', 'Service_Date', 'Category', 'Plate_No', 'Tech_Name', 'Customer_Name', 'Customer_Phone', 'Subtotal', 'Discount_Amount', 'VAT_Amount', 'Grand_Total', 'Payment_Method', 'Review_Status', 'Linked_Doc_No'];
+    const rows = list.map(j => headers.map(h => h === 'Customer_Phone' ? PCT.fmtPhone(j[h]) : (j[h] != null ? j[h] : '')));
+    PCT.exportCsv(`PCT_Jobs_${PCT.todayStr()}.csv`, headers, rows);
   }
 
   function inspectJob(idx) {
@@ -608,6 +976,9 @@
 
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${(PCT.isManager() || (j.Review_Status !== 'INVOICED' && j.Review_Status !== 'VOID'))
+            ? `<button class="btn btn-warning btn-sm" onclick="AdminApp.openAdminEditJobModal(${idx})">✏️ แก้ไขใบงาน / รายการ / สต็อก</button>`
+            : ''}
           ${PCT.isManager() ? (j.Review_Status !== 'VOID'
             ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidJob('${PCT.esc(j.Job_ID)}')">❌ ยกเลิกใบงาน (Manager)</button>`
             : `<button class="btn btn-success btn-sm" onclick="AdminApp.restoreVoidJob('${PCT.esc(j.Job_ID)}')">♻️ กู้คืนใบงาน (Manager)</button>
@@ -647,6 +1018,262 @@
     closeModal();
     PCT.toast('กู้คืนใบงานและตัดสต็อกรถเรียบร้อยแล้ว!', 'success');
     loadJobs();
+  }
+
+  /* ---- ADMIN & MANAGER FULL EDIT JOB MODAL (v3.7 — Auto Stock Reconciliation) ---- */
+  function openAdminEditJobModal(idx) {
+    const j = state.jobs[idx];
+    if (!j) return;
+    const isMgr = PCT.isManager();
+    if (!isMgr && (j.Review_Status === 'INVOICED' || j.Review_Status === 'VOID')) {
+      return PCT.toast('ใบงานที่ออกบิลแล้วหรือยกเลิกแล้ว แก้ไขได้เฉพาะ Manager เท่านั้น', 'error');
+    }
+
+    state.editJobIdx = idx;
+    state.editJobItems = (j.items || []).map(it => ({
+      itemId: String(it.Item_ID || 'CUSTOM'),
+      isCustom: String(it.Item_ID || '') === 'CUSTOM',
+      name: String(it.Item_Name || ''),
+      qty: Number(it.Qty || 1),
+      unit: String(it.Unit || 'ชิ้น'),
+      unitPrice: Number(it.Locked_Unit_Price || 0),
+      itemDiscountPct: Number(it.Item_Discount_Pct || 0),
+      stockSku: String(it.Stock_SKU || '')
+    }));
+
+    state.editJobMaterials = (j.materialUsage || []).map(u => ({
+      stockSku: String(u.Stock_SKU || ''),
+      itemName: String(u.Item_Name || u.Stock_SKU || ''),
+      unit: String(u.Unit || 'ชิ้น'),
+      freePkgQty: Number(u.Free_Package_Qty || 0),
+      billedQty: Number(u.Billed_Extra_Qty || 0),
+      actualQty: Number(u.Actual_Used_Qty || 0)
+    }));
+
+    const plates = (state.boot.vehicles || []).map(v => `<option value="${PCT.esc(v.Plate_No)}" ${j.Plate_No === v.Plate_No ? 'selected' : ''}>${PCT.esc(v.Plate_No)}</option>`).join('');
+    const catOpts = (state.boot.catalog || []).map(c => `<option value="${PCT.esc(c.id)}">[${PCT.esc(c.category)}] ${PCT.esc(c.nameTh)} (฿${PCT.fmtMoney(c.price || 0)}/${PCT.esc(c.unit)})</option>`).join('');
+    const rules = PCT.CONFIRMABLE_STOCK_RULES || {};
+    const matSkuOpts = Object.keys(rules).map(sku => `<option value="${PCT.esc(sku)}">${PCT.esc(sku)} — ${PCT.esc(rules[sku].labelTh)} (${PCT.esc(rules[sku].vanUnit)})</option>`).join('');
+
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <div>
+          <h3 style="margin:0;">✏️ แก้ไขใบงาน ${PCT.esc(j.SO_Number)} (${PCT.esc(j.Job_ID)})</h3>
+          <div style="font-size:12px;color:var(--muted);">ระบบจะคำนวณยอดเงินใหม่ และปรับคืน/ตัดสต็อกรถให้อัตโนมัติทันทีที่บันทึก</div>
+        </div>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>เลข Order (SO 18 หลัก) *</label>
+          <input id="ej-so" class="input" value="${PCT.esc(j.SO_Number || '')}" style="text-transform:uppercase;font-weight:700;" />
+        </div>
+        <div class="field">
+          <label>วันที่ให้บริการ *</label>
+          <input id="ej-date" type="date" class="input" value="${PCT.esc(normIsoDate(j.Service_Date) || PCT.todayStr())}" />
+        </div>
+        <div class="field">
+          <label>ทะเบียนรถ (หากเปลี่ยนคัน ระบบจะคืนสต็อกคันเดิมและตัดคันใหม่ให้อัตโนมัติ)</label>
+          <select id="ej-plate" class="input">${plates}</select>
+        </div>
+        <div class="field">
+          <label>หมวดสินค้า</label>
+          <select id="ej-cat" class="input">
+            ${['air','washer','fridge','tv','vacuum','oow'].map(c => `<option value="${c}" ${String(j.Category || 'air').toLowerCase() === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>ชื่อช่างผู้ปฏิบัติงาน</label><input id="ej-tech" class="input" value="${PCT.esc(j.Tech_Name || '')}" /></div>
+        <div class="field">
+          <label>วิธีชำระเงิน</label>
+          <select id="ej-pay" class="input">
+            <option value="TRANSFER" ${j.Payment_Method === 'TRANSFER' ? 'selected' : ''}>โอนเงิน QR K SHOP (TRANSFER)</option>
+            <option value="CASH" ${j.Payment_Method === 'CASH' ? 'selected' : ''}>เงินสด (CASH)</option>
+            <option value="NONE" ${j.Payment_Method === 'NONE' ? 'selected' : ''}>ไม่มีค่าใช้จ่าย (NONE)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px;margin:8px 0 12px;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--primary);">👤 ข้อมูลลูกค้า & ที่อยู่ใบกำกับภาษี</div>
+        <div class="form-grid">
+          <div class="field"><label>ชื่อลูกค้า / นิติบุคคล *</label><input id="ej-cname" class="input" value="${PCT.esc(j.Customer_Name || '')}" /></div>
+          <div class="field"><label>เบอร์โทรลูกค้า</label><input id="ej-cphone" class="input" value="${PCT.esc(PCT.fmtPhone(j.Customer_Phone) || '')}" /></div>
+          <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="ej-ctax" class="input" maxlength="13" value="${PCT.esc(String(j.Customer_Tax_ID || '').replace(/^'+/, ''))}" /></div>
+          <div class="field"><label>สาขา</label><input id="ej-cbranch" class="input" value="${PCT.esc(j.Customer_Branch || 'สำนักงานใหญ่')}" /></div>
+        </div>
+        <div class="field" style="margin-bottom:0;"><label>ที่อยู่</label><input id="ej-caddr" class="input" value="${PCT.esc(j.Customer_Address || '')}" /></div>
+      </div>
+
+      <div style="border:1px solid #BAE6FD;background:#F0F9FF;border-radius:10px;padding:12px;margin-bottom:12px;">
+        <div style="font-weight:800;font-size:13px;color:#0F4C81;margin-bottom:8px;">🧾 รายการอุปกรณ์/บริการที่คิดเงินลูกค้า (Customer Billing)</div>
+        <div class="toolbar">
+          <select id="ej-pick-cat" class="input" style="flex:1;"><option value="">-- เลือกเพิ่มรายการจาก Catalog (WB1) --</option>${catOpts}</select>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.addEditJobCatalogItem()">➕ เพิ่มจากราคากลาง</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="background:#fff;" onclick="AdminApp.addEditJobCustomItem()">➕ เพิ่มรายการพิมพ์เอง</button>
+        </div>
+        <div id="ej-items-wrap"></div>
+        <div class="form-grid" style="margin-top:8px;">
+          <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="ej-disc" type="number" min="0" step="0.01" class="input" value="${Number(j.Discount_Amount || 0)}" oninput="AdminApp.renderEditJobTotals()" /></div>
+          <div class="field"><label>หมายเหตุส่วนลด / เงื่อนไข</label><input id="ej-disc-note" class="input" value="${PCT.esc(j.Discount_Note || '')}" /></div>
+        </div>
+        <div id="ej-totals-preview" style="text-align:right;font-size:13px;font-weight:700;color:#0F4C81;"></div>
+      </div>
+
+      <div style="border:1px solid #86EFAC;background:#F0FDF4;border-radius:10px;padding:12px;margin-bottom:14px;">
+        <div style="font-weight:800;font-size:13px;color:#065F46;margin-bottom:6px;">📦 ยอดวัสดุใช้จริงสำหรับตัดสต็อกรถ (ในเซ็ตฟรี + ส่วนเกินคิดเงิน)</div>
+        <div class="toolbar">
+          <select id="ej-pick-mat" class="input" style="flex:1;"><option value="">-- เพิ่มวัสดุตัดสต็อกรถ (SKU) --</option>${matSkuOpts}</select>
+          <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="AdminApp.addEditJobMaterial()">➕ เพิ่มวัสดุตัดสต็อก</button>
+        </div>
+        <div id="ej-mats-wrap"></div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button type="button" class="btn btn-primary" onclick="AdminApp.submitAdminEditJob()">💾 บันทึกการแก้ไขใบงาน & ปรับสต็อกอัตโนมัติ</button>
+      </div>`;
+    renderEditJobItems();
+    renderEditJobMaterials();
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  function renderEditJobItems() {
+    const wrap = $('ej-items-wrap');
+    if (!wrap) return;
+    if (!state.editJobItems.length) {
+      wrap.innerHTML = '<div style="padding:8px;text-align:center;color:var(--muted);font-size:12px;background:#fff;border-radius:8px;">ไม่มีรายการคิดเงินเพิ่ม (0.00 บาท)</div>';
+      renderEditJobTotals();
+      return;
+    }
+    wrap.innerHTML = `
+      <div class="table-wrap" style="background:#fff;border-radius:8px;border:1px solid #E2E8F0;">
+        <table class="data-table">
+          <thead><tr><th>รายการ</th><th style="width:82px;">จำนวน</th><th style="width:74px;">หน่วย</th><th style="width:105px;">ราคา/หน่วย</th><th style="width:76px;">ลด (%)</th><th class="num">รวม</th><th></th></tr></thead>
+          <tbody>
+            ${state.editJobItems.map((it, i) => {
+              const gross = PCT.round2(Number(it.qty || 0) * Number(it.unitPrice || 0));
+              const disc = PCT.round2(gross * (Number(it.itemDiscountPct || 0) / 100));
+              const net = PCT.round2(Math.max(0, gross - disc));
+              return `
+                <tr>
+                  <td><input class="input" style="width:100%;min-width:150px;" value="${PCT.esc(it.name)}" oninput="AdminApp.setEditJobItemField(${i},'name',this.value)" /></td>
+                  <td><input type="number" step="0.5" min="0" class="input" style="width:76px;" value="${it.qty}" oninput="AdminApp.setEditJobItemField(${i},'qty',Number(this.value))" /></td>
+                  <td><input class="input" style="width:68px;" value="${PCT.esc(it.unit)}" oninput="AdminApp.setEditJobItemField(${i},'unit',this.value)" /></td>
+                  <td><input type="number" step="0.01" min="0" class="input" style="width:98px;" value="${it.unitPrice}" oninput="AdminApp.setEditJobItemField(${i},'unitPrice',Number(this.value))" /></td>
+                  <td><input type="number" step="1" min="0" max="100" class="input" style="width:68px;" value="${it.itemDiscountPct || 0}" oninput="AdminApp.setEditJobItemField(${i},'itemDiscountPct',Number(this.value))" /></td>
+                  <td class="num"><strong id="ej-line-net-${i}">฿${PCT.fmtMoney(net)}</strong></td>
+                  <td><button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeEditJobItem(${i})">✕</button></td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+    renderEditJobTotals();
+  }
+
+  function renderEditJobTotals() {
+    const el = $('ej-totals-preview');
+    if (!el) return;
+    const sub = PCT.round2(state.editJobItems.reduce((s, it) => {
+      const gross = PCT.round2(Number(it.qty || 0) * Number(it.unitPrice || 0));
+      const disc = PCT.round2(gross * (Number(it.itemDiscountPct || 0) / 100));
+      return s + Math.max(0, gross - disc);
+    }, 0));
+    const extraDisc = Math.min(sub, Math.max(0, Number(($('ej-disc') && $('ej-disc').value) || 0)));
+    const beforeVat = PCT.round2(sub - extraDisc);
+    const vat = PCT.round2(beforeVat * 0.07);
+    const grand = PCT.round2(beforeVat + vat);
+    el.innerHTML = `รวมก่อนลด: ฿${PCT.fmtMoney(sub)} | หลังหักส่วนลด: ฿${PCT.fmtMoney(beforeVat)} | VAT 7%: ฿${PCT.fmtMoney(vat)} | <span style="font-size:15px;color:#059669;">สุทธิ: ฿${PCT.fmtMoney(grand)}</span>`;
+  }
+
+  function setEditJobItemField(i, k, v) {
+    if (!state.editJobItems[i]) return;
+    state.editJobItems[i][k] = v;
+    const it = state.editJobItems[i];
+    const gross = PCT.round2(Number(it.qty || 0) * Number(it.unitPrice || 0));
+    const disc = PCT.round2(gross * (Number(it.itemDiscountPct || 0) / 100));
+    const netEl = $('ej-line-net-' + i);
+    if (netEl) netEl.textContent = '฿' + PCT.fmtMoney(Math.max(0, gross - disc));
+    renderEditJobTotals();
+  }
+
+  function renderEditJobMaterials() {
+    const wrap = $('ej-mats-wrap');
+    if (!wrap) return;
+    if (!state.editJobMaterials.length) {
+      wrap.innerHTML = '<div style="padding:8px;text-align:center;color:var(--muted);font-size:12px;background:#fff;border-radius:8px;">ไม่ได้ระบุตารางวัสดุยืนยันหลังจบงาน (ระบบจะตัดสต็อกตาม SKU ของรายการคิดเงินอัตโนมัติ)</div>';
+      return;
+    }
+    wrap.innerHTML = `
+      <div class="table-wrap" style="background:#fff;border-radius:8px;border:1px solid #BBF7D0;">
+        <table class="data-table">
+          <thead><tr><th>SKU</th><th>ชื่อวัสดุ</th><th style="width:95px;">ในเซ็ตฟรี</th><th style="width:95px;">คิดเงินเพิ่ม</th><th style="width:105px;">ใช้จริงรวม (ตัดรถ)</th><th></th></tr></thead>
+          <tbody>
+            ${state.editJobMaterials.map((m, i) => `
+              <tr>
+                <td><code>${PCT.esc(m.stockSku)}</code></td>
+                <td>${PCT.esc(m.itemName)} <span style="color:var(--muted);font-size:11px;">(${PCT.esc(m.unit)})</span></td>
+                <td><input type="number" step="0.5" min="0" class="input" style="width:86px;" value="${m.freePkgQty}" oninput="AdminApp.setEditJobMatField(${i},'freePkgQty',Number(this.value))" /></td>
+                <td><input type="number" step="0.5" min="0" class="input" style="width:86px;" value="${m.billedQty}" oninput="AdminApp.setEditJobMatField(${i},'billedQty',Number(this.value))" /></td>
+                <td><input type="number" step="0.5" min="0" id="ej-mat-act-${i}" class="input" style="width:92px;font-weight:800;background:#ECFDF5;" value="${m.actualQty}" oninput="AdminApp.setEditJobMatField(${i},'actualQty',Number(this.value))" /></td>
+                <td><button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeEditJobMat(${i})">✕</button></td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function setEditJobMatField(i, k, v) {
+    const m = state.editJobMaterials[i];
+    if (!m) return;
+    m[k] = Math.max(0, Number(v || 0));
+    if (k === 'freePkgQty' || k === 'billedQty') {
+      m.actualQty = PCT.round2(Number(m.freePkgQty || 0) + Number(m.billedQty || 0));
+      if ($('ej-mat-act-' + i)) $('ej-mat-act-' + i).value = m.actualQty;
+    }
+  }
+
+  async function submitAdminEditJob() {
+    const j = state.jobs[state.editJobIdx];
+    if (!j) return;
+    const check = PCT.validateOrderNumber($('ej-so').value, state.boot && state.boot.company);
+    if (!check.valid) {
+      return PCT.toast(`เลข Order ต้องขึ้นต้นด้วย ${check.rule.prefixes.join('/')} และครบ ${check.rule.length} หลัก`, 'error');
+    }
+    const cname = $('ej-cname').value.trim();
+    if (!cname) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
+
+    const payload = {
+      jobId: j.Job_ID,
+      soNumber: check.normalized,
+      serviceDate: $('ej-date').value || PCT.todayStr(),
+      plateNo: $('ej-plate').value,
+      category: $('ej-cat').value,
+      techName: $('ej-tech').value.trim(),
+      paymentMethod: $('ej-pay').value,
+      customerName: cname,
+      customerPhone: PCT.fmtPhone($('ej-cphone').value.trim()),
+      customerTaxId: $('ej-ctax').value.trim(),
+      customerBranch: $('ej-cbranch').value.trim() || 'สำนักงานใหญ่',
+      customerAddress: $('ej-caddr').value.trim(),
+      extraDiscount: Number($('ej-disc').value || 0),
+      discountNote: $('ej-disc-note').value.trim(),
+      items: state.editJobItems.filter(it => it.name && Number(it.qty) > 0),
+      actualMaterials: state.editJobMaterials.filter(m => m.stockSku && Number(m.actualQty) > 0),
+      useActualMaterials: state.editJobMaterials.length > 0
+    };
+
+    const res = await PCT.api('adminUpdateJob', payload);
+    if (!res.ok) {
+      if (String(res.error || '').toLowerCase().includes('unknown action')) {
+        return PCT.toast('กรุณาอัปเดตโค้ดไฟล์ apps-script/Code.gs (v3.7) บน Google Apps Script ก่อนใช้งานแก้ไขใบงานเต็มรูปแบบ', 'warning');
+      }
+      return PCT.toast(res.error || 'บันทึกการแก้ไขไม่สำเร็จ', 'error');
+    }
+    closeModal();
+    PCT.toast(`✅ บันทึกการแก้ไขใบงาน ${res.soNumber} (ยอดสุทธิ ฿${PCT.fmtMoney(res.grandTotal)}) และปรับสต็อกรถเรียบร้อยแล้ว!`, 'success');
+    await loadJobs();
   }
 
   /* ---- ADMIN CREATE NEW ORDER MODAL (Admin #4) ---- */
@@ -806,40 +1433,110 @@
   }
 
   /* ============================================================
-   * 3. DOCUMENTS (WB5 SEPARATE TAX INVOICE SHEET)
+   * 3. DOCUMENTS (WB5 SEPARATE TAX INVOICE SHEET — DATE/SO FILTER & FULL EDIT)
    * ============================================================ */
+  function setDocDatePreset(preset) {
+    const r = computePresetDates(preset);
+    if ($('filter-doc-from')) $('filter-doc-from').value = r.from;
+    if ($('filter-doc-to')) $('filter-doc-to').value = r.to;
+    document.querySelectorAll('#doc-date-pills .date-pill').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+    state.pagers.docs = 1;
+    renderDocumentsTable();
+  }
+
+  function onDocCustomDateChange() {
+    document.querySelectorAll('#doc-date-pills .date-pill').forEach(b => b.classList.remove('active'));
+    state.pagers.docs = 1;
+    renderDocumentsTable();
+  }
+
+  function resetDocFilters() {
+    if ($('filter-doc-search')) $('filter-doc-search').value = '';
+    if ($('filter-doc-type')) $('filter-doc-type').value = '';
+    if ($('filter-doc-status')) $('filter-doc-status').value = '';
+    setDocDatePreset('ALL');
+  }
+
   async function loadDocuments() {
-    const wb5 = (state.boot && state.boot.company && state.boot.company.taxInvoiceSheetUrl) || window.PCT_CONFIG.sheets.taxInvoices;
-    const btnWb5 = $('btn-open-wb5');
-    if (btnWb5) {
-      if (wb5) { btnWb5.href = wb5; btnWb5.classList.remove('hidden'); }
-      else btnWb5.classList.add('hidden');
-    }
+    syncWorkbookLinkButtons();
     const res = await PCT.api('getDocuments');
     if (!res.ok) return PCT.toast(res.error, 'error');
     state.docs = res.documents || [];
+    renderDocumentsTable();
+  }
+
+  function getFilteredDocs() {
+    const q = ($('filter-doc-search') ? $('filter-doc-search').value.trim().toLowerCase() : '');
+    const dtype = ($('filter-doc-type') ? $('filter-doc-type').value : '');
+    const dst = ($('filter-doc-status') ? $('filter-doc-status').value : '');
+    const dFrom = ($('filter-doc-from') ? $('filter-doc-from').value : '');
+    const dTo = ($('filter-doc-to') ? $('filter-doc-to').value : '');
+
+    return (state.docs || []).filter(d => {
+      const st = d.Payment_Status === 'VOID' ? 'VOID' : 'ACTIVE';
+      if (dtype && d.Doc_Type !== dtype) return false;
+      if (dst && st !== dst) return false;
+      const dd = normIsoDate(d.Doc_Date);
+      if (dFrom && dd < dFrom) return false;
+      if (dTo && dd > dTo) return false;
+      if (q && !`${d.Doc_No || ''} ${d.SO_Number || ''} ${d.Customer_Name || ''} ${d.Customer_Tax_ID || ''} ${d.Customer_Phone || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderDocumentsTable(keepPage) {
+    if (!keepPage) state.pagers.docs = 1;
+    const list = getFilteredDocs();
+    const activeDocs = list.filter(d => d.Payment_Status !== 'VOID');
+    const sumBeforeVat = activeDocs.reduce((s, d) => s + Number(d.Before_VAT != null ? d.Before_VAT : (Number(d.Subtotal || 0) - Number(d.Discount_Amount || 0))), 0);
+    const sumVat = activeDocs.reduce((s, d) => s + Number(d.VAT_Amount || 0), 0);
+    const sumGrand = activeDocs.reduce((s, d) => s + Number(d.Grand_Total || 0), 0);
+
+    if ($('docs-summary-bar')) {
+      $('docs-summary-bar').innerHTML = `
+        <div>พบเอกสาร <strong>${list.length}</strong> ฉบับ (ปกติ <strong>${activeDocs.length}</strong> ฉบับ)</div>
+        <div>ก่อนภาษี: <strong>฿${PCT.fmtMoney(sumBeforeVat)}</strong> • VAT 7%: <strong>฿${PCT.fmtMoney(sumVat)}</strong> • สุทธิรวม: <strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(sumGrand)}</strong></div>`;
+    }
+
+    const pg = paginateList(list, 'docs');
     $('docs-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เลขที่เอกสาร</th><th>ประเภท</th><th>วันที่</th><th>Order</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
+        <thead><tr><th>เลขที่เอกสาร</th><th>ประเภท</th><th>วันที่</th><th>Order (SO)</th><th>ลูกค้า</th><th class="num">ยอดสุทธิ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
         <tbody>
-          ${state.docs.map((d, idx) => `
-            <tr>
-              <td><strong>${PCT.esc(d.Doc_No)}</strong></td>
-              <td>${PCT.esc(d.Doc_Type)}</td>
-              <td>${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</td>
-              <td>${PCT.esc(d.SO_Number || '-')}</td>
-              <td>${PCT.esc(d.Customer_Name)}</td>
-              <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
-              <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
-              <td style="white-space:nowrap;">
-                ${PCT.isManager() && d.Payment_Status !== 'VOID' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openEditDocCustomerModal(${idx})">✏️ แก้ลูกค้า/ที่อยู่</button>` : ''}
-                <button class="btn btn-success btn-sm" onclick="AdminApp.downloadDocXlsxByIdx(${idx})">📊 Excel</button>
-                <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4/PDF</button>
-                ${PCT.isManager() && d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
-              </td>
-            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีใบกำกับภาษี/ใบเสร็จใน WB5</td></tr>'}
+          ${pg.slice.map(d => {
+            const idx = state.docs.indexOf(d);
+            return `
+              <tr>
+                <td><strong>${PCT.esc(d.Doc_No)}</strong></td>
+                <td><span class="badge ${d.Doc_Type === 'RECEIPT' ? 'badge-blue' : 'badge-purple'}">${d.Doc_Type === 'RECEIPT' ? 'RE (ใบเสร็จ)' : 'INV (ใบกำกับ)'}</span></td>
+                <td>${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</td>
+                <td>${PCT.esc(d.SO_Number || '-')}</td>
+                <td>${PCT.esc(d.Customer_Name)}${d.Customer_Tax_ID ? `<div style="font-size:11px;color:var(--muted);">Tax: ${PCT.esc(String(d.Customer_Tax_ID).replace(/^'+/, ''))}</div>` : ''}</td>
+                <td class="num"><strong>฿${PCT.fmtMoney(d.Grand_Total)}</strong></td>
+                <td><span class="badge ${d.Payment_Status === 'VOID' ? 'badge-red' : 'badge-green'}">${PCT.esc(d.Payment_Status || 'ACTIVE')}</span></td>
+                <td style="white-space:nowrap;">
+                  ${d.Payment_Status !== 'VOID' ? `<button class="btn btn-outline btn-sm" onclick="AdminApp.openEditDocCustomerModal(${idx})">✏️ แก้ไขบิล</button>` : ''}
+                  <button class="btn btn-success btn-sm" onclick="AdminApp.downloadDocXlsxByIdx(${idx})">📊 Excel</button>
+                  <button class="btn btn-outline btn-sm" onclick="AdminApp.printDocByIdx(${idx})">🖨️ A4/PDF</button>
+                  ${PCT.isManager() && d.Payment_Status !== 'VOID' ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.voidDoc('${PCT.esc(d.Doc_No)}')">Void</button>` : ''}
+                </td>
+              </tr>`;
+          }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบใบกำกับภาษี/ใบเสร็จตามเงื่อนไขที่กรอง</td></tr>'}
         </tbody>
       </table>`;
+    if ($('docs-pager')) $('docs-pager').innerHTML = pg.html;
+  }
+
+  function exportDocsCsv() {
+    const list = getFilteredDocs();
+    if (!list.length) return PCT.toast('ไม่มีข้อมูลเอกสารสำหรับ Export', 'warning');
+    const headers = ['Doc_No', 'Doc_Type', 'Doc_Date', 'SO_Number', 'Customer_Name', 'Customer_Tax_ID', 'Branch_Code', 'Customer_Phone', 'Subtotal', 'Discount_Amount', 'Before_VAT', 'VAT_Amount', 'Grand_Total', 'Payment_Status', 'Note'];
+    const rows = list.map(d => headers.map(h => {
+      if (h === 'Customer_Tax_ID') return String(d[h] || '').replace(/^'+/, '');
+      if (h === 'Customer_Phone') return PCT.fmtPhone(d[h]);
+      return d[h] != null ? d[h] : '';
+    }));
+    PCT.exportCsv(`PCT_WB5_TaxInvoices_${PCT.todayStr()}.csv`, headers, rows);
   }
 
   function openManualDocModal() {
@@ -909,40 +1606,122 @@
   function openEditDocCustomerModal(idx) {
     const d = state.docs[idx];
     if (!d) return;
+    let parsedItems = [];
+    try { parsedItems = typeof d.Items_JSON === 'string' ? JSON.parse(d.Items_JSON || '[]') : (d.items || []); } catch (_) { parsedItems = []; }
+    state.editDocItems = parsedItems.map(it => ({
+      code: String(it.code || ''),
+      name: String(it.name || ''),
+      qty: Number(it.qty || 1),
+      unit: String(it.unit || 'งาน'),
+      unitPrice: Number(it.unitPrice || 0),
+      discount: Number(it.discountAmount != null ? it.discountAmount : (it.discount || 0))
+    }));
+    if (!state.editDocItems.length) {
+      state.editDocItems = [{ code: '', name: 'ค่าบริการติดตั้ง/อุปกรณ์', qty: 1, unit: 'งาน', unitPrice: Number(d.Before_VAT || d.Subtotal || 0), discount: 0 }];
+    }
+    const catOpts = ((state.boot && state.boot.catalog) || []).map(c => `<option value="${PCT.esc(c.id)}">${PCT.esc(c.nameTh)} (฿${PCT.fmtMoney(c.price || 0)})</option>`).join('');
+
     $('adm-modal-body').innerHTML = `
-      <h3 style="margin:0 0 10px;">✏️ แก้ไขข้อมูลลูกค้า / เพิ่มที่อยู่ใบกำกับภาษี (${PCT.esc(d.Doc_No)})</h3>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Order: <strong>${PCT.esc(d.SO_Number || '-')}</strong> • วันที่: ${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</div>
+      <div class="adm-modal-top">
+        <div>
+          <h3 style="margin:0;">✏️ แก้ไขเอกสารใบกำกับภาษี / ใบเสร็จ (${PCT.esc(d.Doc_No)})</h3>
+          <div style="font-size:12px;color:var(--muted);">แก้ไขข้อมูลลูกค้า ที่อยู่ วันที่ เลข SO และรายการบรรทัดในบิลได้ครบในหน้าเดียว (Admin & Manager)</div>
+        </div>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
       <div class="form-grid">
+        <div class="field"><label>วันที่เอกสาร *</label><input id="eddoc-date" type="date" class="input" value="${PCT.esc(normIsoDate(d.Doc_Date) || PCT.todayStr())}" /></div>
+        <div class="field"><label>เลข Order อ้างอิง (SO)</label><input id="eddoc-so" class="input" value="${PCT.esc(d.SO_Number || '')}" style="text-transform:uppercase;font-weight:700;" /></div>
         <div class="field"><label>ชื่อลูกค้า / นิติบุคคล *</label><input id="eddoc-name" class="input" value="${PCT.esc(d.Customer_Name || '')}" /></div>
         <div class="field"><label>เบอร์โทรลูกค้า</label><input id="eddoc-phone" class="input" value="${PCT.esc(PCT.fmtPhone(d.Customer_Phone) || '')}" placeholder="08x-xxx-xxxx" /></div>
         <div class="field"><label>เลขประจำตัวผู้เสียภาษี (13 หลัก)</label><input id="eddoc-tax" class="input" maxlength="13" value="${PCT.esc(String(d.Customer_Tax_ID || '').replace(/^'+/, ''))}" /></div>
         <div class="field"><label>สาขา</label><input id="eddoc-branch" class="input" value="${PCT.esc(d.Branch_Code || 'สำนักงานใหญ่')}" /></div>
       </div>
-      <div class="field"><label>ที่อยู่สำหรับออกใบกำกับภาษี</label><textarea id="eddoc-addr" class="input" rows="3" placeholder="บ้านเลขที่ หมู่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์">${PCT.esc(d.Customer_Address || '')}</textarea></div>
-      <div class="field"><label>หมายเหตุบนเอกสาร (ถ้ามี)</label><input id="eddoc-note" class="input" value="${PCT.esc(d.Note || '')}" /></div>
+      <div class="field"><label>ที่อยู่สำหรับออกใบกำกับภาษี</label><textarea id="eddoc-addr" class="input" rows="2" placeholder="บ้านเลขที่ หมู่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์">${PCT.esc(d.Customer_Address || '')}</textarea></div>
+
+      <div style="border:1px solid #BAE6FD;background:#F0F9FF;border-radius:10px;padding:12px;margin:10px 0;">
+        <div style="font-weight:800;font-size:13px;color:#0F4C81;margin-bottom:8px;">🧾 รายการสินค้า / บริการในเอกสาร</div>
+        <div class="toolbar">
+          <select id="eddoc-pick-cat" class="input" style="flex:1;">${catOpts}</select>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.addEditDocFromCatalog()">➕ เพิ่มจากราคากลาง</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="background:#fff;" onclick="AdminApp.addEditDocBlank()">➕ เพิ่มแถวเปล่า</button>
+        </div>
+        <div id="eddoc-lines-wrap"></div>
+        <div class="form-grid" style="margin-top:8px;">
+          <div class="field"><label>ส่วนลดท้ายบิล (บาท)</label><input id="eddoc-disc" type="number" step="0.01" min="0" class="input" value="${Number(d.Discount_Amount || 0)}" oninput="AdminApp.renderEditDocTotals()" /></div>
+          <div class="field"><label>หมายเหตุบนเอกสาร</label><input id="eddoc-note" class="input" value="${PCT.esc(d.Note || '')}" /></div>
+        </div>
+        <div id="eddoc-totals-preview" style="text-align:right;font-size:13px;font-weight:700;color:#0F4C81;"></div>
+      </div>
+
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
-        <button class="btn btn-primary" onclick="AdminApp.submitEditDocCustomer('${PCT.esc(d.Doc_No)}', ${idx})">💾 บันทึกข้อมูลลูกค้า</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitEditDocCustomer('${PCT.esc(d.Doc_No)}', ${idx})">💾 บันทึกการแก้ไขเอกสาร</button>
       </div>`;
+    renderEditDocLines();
     $('adm-modal').classList.remove('hidden');
+  }
+
+  function renderEditDocLines() {
+    const wrap = $('eddoc-lines-wrap');
+    if (!wrap) return;
+    wrap.innerHTML = state.editDocItems.map((it, i) => `
+      <div style="display:grid;grid-template-columns:2fr .65fr .65fr .95fr .8fr auto;gap:6px;margin-bottom:6px;align-items:center;">
+        <input class="input" value="${PCT.esc(it.name)}" placeholder="รายการ" oninput="AdminApp.setEditDocField(${i},'name',this.value)" />
+        <input class="input" type="number" step="0.5" min="0" value="${it.qty}" title="จำนวน" oninput="AdminApp.setEditDocField(${i},'qty',Number(this.value))" />
+        <input class="input" value="${PCT.esc(it.unit)}" placeholder="หน่วย" oninput="AdminApp.setEditDocField(${i},'unit',this.value)" />
+        <input class="input" type="number" step="0.01" min="0" value="${it.unitPrice}" title="ราคา/หน่วย" oninput="AdminApp.setEditDocField(${i},'unitPrice',Number(this.value))" />
+        <input class="input" type="number" step="0.01" min="0" value="${it.discount || 0}" placeholder="ส่วนลด(฿)" title="ส่วนลดบรรทัดนี้ (บาท)" oninput="AdminApp.setEditDocField(${i},'discount',Number(this.value))" />
+        <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeEditDocLine(${i})">✕</button>
+      </div>`).join('');
+    renderEditDocTotals();
+  }
+
+  function renderEditDocTotals() {
+    const el = $('eddoc-totals-preview');
+    if (!el) return;
+    const sub = PCT.round2(state.editDocItems.reduce((s, it) => s + Math.max(0, Number(it.qty || 0) * Number(it.unitPrice || 0) - Number(it.discount || 0)), 0));
+    const disc = Math.min(sub, Math.max(0, Number(($('eddoc-disc') && $('eddoc-disc').value) || 0)));
+    const beforeVat = PCT.round2(sub - disc);
+    const vat = PCT.round2(beforeVat * 0.07);
+    const grand = PCT.round2(beforeVat + vat);
+    el.innerHTML = `รวมเป็นเงิน: ฿${PCT.fmtMoney(sub)} | มูลค่าก่อนภาษี: ฿${PCT.fmtMoney(beforeVat)} | VAT 7%: ฿${PCT.fmtMoney(vat)} | <span style="font-size:15px;color:#059669;">ยอดสุทธิ: ฿${PCT.fmtMoney(grand)}</span>`;
   }
 
   async function submitEditDocCustomer(docNo, idx) {
     const customerName = $('eddoc-name').value.trim();
     if (!customerName) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
+    const items = state.editDocItems.filter(it => it.name && Number(it.qty) > 0).map(it => ({
+      code: it.code || '',
+      name: it.name.trim(),
+      qty: Number(it.qty || 0),
+      unit: it.unit || 'งาน',
+      unitPrice: Number(it.unitPrice || 0),
+      discountAmount: Number(it.discount || 0),
+      discount: Number(it.discount || 0)
+    }));
+    if (!items.length) return PCT.toast('ต้องมีรายการอย่างน้อย 1 บรรทัด', 'error');
+
     const payload = {
       docNo,
+      docDate: $('eddoc-date').value || PCT.todayStr(),
+      soNumber: $('eddoc-so').value.trim().toUpperCase(),
       customerName,
       customerPhone: PCT.fmtPhone($('eddoc-phone').value.trim()),
       customerTaxId: $('eddoc-tax').value.trim(),
       branchCode: $('eddoc-branch').value.trim() || 'สำนักงานใหญ่',
       customerAddress: $('eddoc-addr').value.trim(),
-      note: $('eddoc-note').value.trim()
+      discountAmount: Number($('eddoc-disc').value || 0),
+      note: $('eddoc-note').value.trim(),
+      items
     };
-    const res = await PCT.api('updateDocumentCustomer', payload);
+    let res = await PCT.api('updateDocumentFull', payload);
+    if (!res.ok && String(res.error || '').toLowerCase().includes('unknown action')) {
+      res = await PCT.api('updateDocumentCustomer', payload);
+    }
     if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่สำเร็จ', 'error');
     closeModal();
-    PCT.toast(`อัปเดตข้อมูลลูกค้า/ที่อยู่ของ ${docNo} เรียบร้อยแล้ว!`, 'success');
+    PCT.toast(`✅ อัปเดตเอกสาร ${docNo} เรียบร้อยแล้ว!`, 'success');
     await loadDocuments();
     if (state.currentPrintDoc && state.currentPrintDoc.Doc_No === docNo) {
       const updated = state.docs.find(x => x.Doc_No === docNo);
@@ -1757,11 +2536,30 @@
   }
 
   function renderWarehouseTable() {
-    const q = ($('wh-search').value || '').trim().toLowerCase();
-    const list = (state.matrix.warehouse || []).filter(w => !q || `${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_EN || ''} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q));
+    const q = (($('wh-search') && $('wh-search').value) || '').trim().toLowerCase();
+    const stFilter = ($('wh-filter-status') && $('wh-filter-status').value) || '';
+    const isMgr = PCT.isManager();
+    const allWh = state.matrix.warehouse || [];
+    const lowTotal = allWh.filter(w => Number(w.WH_On_Hand) <= Number(w.Min_Reorder_Qty)).length;
+    const totalWhValue = allWh.reduce((s, w) => s + Number(w.WH_On_Hand || 0) * Number(w.WH_Unit_Cost || 0), 0);
+
+    const list = allWh.filter(w => {
+      const low = Number(w.WH_On_Hand) <= Number(w.Min_Reorder_Qty);
+      if (stFilter === 'LOW' && !low) return false;
+      if (stFilter === 'NORMAL' && low) return false;
+      if (q && !`${w.Stock_SKU} ${w.Item_Name_TH} ${w.Item_Name_EN || ''} ${w.Item_Name_ZH || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if ($('wh-summary-bar')) {
+      $('wh-summary-bar').innerHTML = `
+        <div>แสดง <strong>${list.length}</strong> จาก <strong>${allWh.length}</strong> SKU (ของใกล้หมด <strong style="color:var(--danger);">${lowTotal}</strong> รายการ)</div>
+        <div>มูลค่าสต็อกคลังกลางรวม: <strong style="color:var(--primary);">฿${PCT.fmtMoney(totalWhValue)}</strong></div>`;
+    }
+
     $('wh-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>SKU</th><th>ชื่อสินค้า (TH / EN / ZH)</th><th>หน่วยคลัง → รถ</th><th class="num">ทุนคลัง / ทุนรถ</th><th class="num">คงเหลือคลัง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>SKU</th><th>ชื่อสินค้า (TH / EN / ZH)</th><th>หน่วยคลัง → รถ</th><th class="num">ทุนคลัง / ทุนรถ</th><th class="num">คงเหลือคลัง</th><th class="num">จุดสั่งซื้อ</th><th>สถานะ</th>${isMgr ? '<th>จัดการ</th>' : ''}</tr></thead>
         <tbody>
           ${list.map(w => {
             const low = Number(w.WH_On_Hand) <= Number(w.Min_Reorder_Qty);
@@ -1777,10 +2575,82 @@
                 <td class="num"><strong>${w.WH_On_Hand}</strong> ${PCT.esc(w.Unit)}</td>
                 <td class="num">${w.Min_Reorder_Qty}</td>
                 <td><span class="badge ${low ? 'badge-red' : 'badge-green'}">${low ? 'ใกล้หมด' : 'ปกติ'}</span></td>
+                ${isMgr ? `<td><button class="btn btn-outline btn-sm" onclick="AdminApp.openEditSkuModal('${PCT.esc(w.Stock_SKU)}')">✏️ แก้ไข</button></td>` : ''}
               </tr>`;
-          }).join('')}
+          }).join('') || `<tr><td colspan="${isMgr ? 8 : 7}" style="text-align:center;color:var(--muted);">ไม่พบรายการ SKU</td></tr>`}
         </tbody>
       </table>`;
+  }
+
+  function exportWarehouseCsv() {
+    const list = state.matrix.warehouse || [];
+    if (!list.length) return;
+    const headers = ['Stock_SKU', 'Item_Name_TH', 'Item_Name_EN', 'Item_Name_ZH', 'Unit', 'Conversion_Factor', 'Van_Unit', 'WH_Unit_Cost', 'Van_Unit_Cost', 'WH_On_Hand', 'Min_Reorder_Qty', 'Status'];
+    PCT.exportCsv(`PCT_WB2_Warehouse_${PCT.todayStr()}.csv`, headers, list.map(w => headers.map(h => w[h] != null ? w[h] : '')));
+  }
+
+  function openEditSkuModal(sku) {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    const w = (state.matrix.warehouse || []).find(x => String(x.Stock_SKU).toUpperCase() === String(sku).toUpperCase());
+    if (!w) return;
+    const conv = Number(w.Conversion_Factor || 1);
+    const whCost = Number(w.WH_Unit_Cost || 0);
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <h3 style="margin:0;">✏️ แก้ไขข้อมูล SKU คลังกลาง: ${PCT.esc(w.Stock_SKU)} (Manager Only)</h3>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>รหัส SKU</label><input id="es-sku" class="input" value="${PCT.esc(w.Stock_SKU)}" readonly /></div>
+        <div class="field"><label>ชื่อสินค้า (ภาษาไทย) *</label><input id="es-th" class="input" value="${PCT.esc(w.Item_Name_TH || '')}" /></div>
+        <div class="field"><label>ชื่อสินค้า (English)</label><input id="es-en" class="input" value="${PCT.esc(w.Item_Name_EN || '')}" /></div>
+        <div class="field"><label>ชื่อสินค้า (中文)</label><input id="es-zh" class="input" value="${PCT.esc(w.Item_Name_ZH || '')}" /></div>
+        <div class="field"><label>หน่วยคลังกลาง (Unit)</label><input id="es-unit" class="input" value="${PCT.esc(w.Unit || 'ชิ้น')}" /></div>
+        <div class="field"><label>ตัวแปลงหน่วย (1 หน่วยคลัง = ? หน่วยรถ)</label><input id="es-conv" type="number" step="0.1" min="0.1" class="input" value="${conv}" oninput="AdminApp.previewEditSkuVanCost()" /></div>
+        <div class="field"><label>หน่วยบนรถ (Van Unit)</label><input id="es-vunit" class="input" value="${PCT.esc(w.Van_Unit || w.Unit || 'ชิ้น')}" /></div>
+        <div class="field">
+          <label>ราคาทุนต่อหน่วยคลัง (฿)</label>
+          <input id="es-cost" type="number" step="0.01" min="0" class="input" value="${whCost}" oninput="AdminApp.previewEditSkuVanCost()" />
+          <span id="es-vcost-preview" style="font-size:11px;color:var(--primary);font-weight:700;">ทุนต่อหน่วยบนรถ: ฿${PCT.fmtMoney(whCost / Math.max(0.001, conv))}</span>
+        </div>
+        <div class="field"><label>จุดแจ้งเตือนสต็อกต่ำ (Min Reorder)</label><input id="es-min" type="number" min="0" class="input" value="${Number(w.Min_Reorder_Qty || 0)}" /></div>
+        <div class="field"><label>ยอดคงเหลือคลังกลาง (หากแก้ ระบบจะบันทึก Stock Card อัตโนมัติ)</label><input id="es-qty" type="number" step="0.5" class="input" value="${Number(w.WH_On_Hand || 0)}" style="background:#FEF9C3;font-weight:700;" /></div>
+      </div>
+      <div class="field"><label>หมายเหตุการปรับแก้ (บันทึกลง Stock Card & Audit Log)</label><input id="es-reason" class="input" placeholder="เช่น ปรับราคาทุนล็อตใหม่ / ปรับยอดตรวจนับคลังกลาง" /></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitEditSku()">💾 บันทึกข้อมูล SKU</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  function previewEditSkuVanCost() {
+    const c = Number(($('es-cost') && $('es-cost').value) || 0);
+    const conv = Math.max(0.001, Number(($('es-conv') && $('es-conv').value) || 1));
+    if ($('es-vcost-preview')) $('es-vcost-preview').textContent = `ทุนต่อหน่วยบนรถ: ฿${PCT.fmtMoney(c / conv)}`;
+  }
+
+  async function submitEditSku() {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    const payload = {
+      sku: $('es-sku').value.trim().toUpperCase(),
+      nameTh: $('es-th').value.trim(),
+      nameEn: $('es-en').value.trim(),
+      nameZh: $('es-zh').value.trim(),
+      unit: $('es-unit').value.trim() || 'ชิ้น',
+      conversionFactor: Number($('es-conv').value || 1),
+      vanUnit: $('es-vunit').value.trim() || 'ชิ้น',
+      whUnitCost: Number($('es-cost').value || 0),
+      minReorderQty: Number($('es-min').value || 0),
+      whOnHand: Number($('es-qty').value || 0),
+      adjustReason: $('es-reason').value.trim()
+    };
+    if (!payload.nameTh) return PCT.toast('กรุณากรอกชื่อสินค้าภาษาไทย', 'error');
+    const res = await PCT.api('updateWarehouseSku', payload);
+    if (!res.ok) return PCT.toast(res.error || 'บันทึก SKU ไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`✅ อัปเดตข้อมูล SKU ${payload.sku} เรียบร้อยแล้ว!`, 'success');
+    loadMatrix();
   }
 
   function openCreateSkuModal() {
@@ -1869,10 +2739,18 @@
 
   function renderVansTable() {
     const plate = $('van-matrix-plate').value;
-    const q = ($('van-matrix-search').value || '').trim().toLowerCase();
+    const q = (($('van-matrix-search') && $('van-matrix-search').value) || '').trim().toLowerCase();
+    const grpFilter = ($('van-filter-group') && $('van-filter-group').value) || '';
+    const stkFilter = ($('van-filter-stock') && $('van-filter-stock').value) || '';
     const list = (state.matrix.vanBalances || [])
       .filter(r => r.Plate_No === plate && (!q || `${r.Stock_SKU} ${r.Item_Name}`.toLowerCase().includes(q)))
       .map(r => Object.assign({}, r, { _meta: getWhMetaForSku(r.Stock_SKU) }))
+      .filter(r => {
+        if (grpFilter && String(r._meta.grpOrder) !== grpFilter) return false;
+        if (stkFilter === 'HAS_STOCK' && !(Number(r.Current_On_Van || 0) > 0)) return false;
+        if (stkFilter === 'NEED_REFILL' && !(Number(r.Current_On_Van || 0) < Number(r.Max_Cap || 0))) return false;
+        return true;
+      })
       .sort((a, b) => a._meta.grpOrder - b._meta.grpOrder || String(a.Stock_SKU).localeCompare(String(b.Stock_SKU)));
     $('vans-table-wrap').innerHTML = `
       <table class="data-table">
@@ -1897,18 +2775,20 @@
   }
 
   async function syncVanStockSheets(targetPlate) {
-    PCT.toast('⏳ กำลังสร้าง/อัปเดตแท็บชีทแยกตามทะเบียนรถใน WB2...', 'info');
+    const wbTag = getWorkbookUrls().wb6Dedicated ? 'WB6' : 'WB2';
+    PCT.toast(`⏳ กำลังสร้าง/อัปเดตแท็บชีทแยกตามทะเบียนรถใน ${wbTag}...`, 'info');
     const res = await PCT.api('syncVanStockSheets', { plate: targetPlate || 'ALL' });
-    if (!res.ok) return PCT.toast(res.error || 'ซิงก์แท็บชีทไม่สำเร็จ (กรุณาอัปเดต Code.gs เป็น v3.5 ก่อน)', 'error');
-    PCT.toast(`✅ สร้าง/อัปเดตแท็บชีทรายคันสำเร็จ (${res.count || 0} คัน)! เปิดดูและพิมพ์ยอดนับจริงใน WB2 ได้เลย`, 'success');
+    if (!res.ok) return PCT.toast(res.error || 'ซิงก์แท็บชีทไม่สำเร็จ', 'error');
+    PCT.toast(`✅ สร้าง/อัปเดตแท็บชีทรายคันสำเร็จ (${res.count || 0} คัน)! เปิดดูและพิมพ์ยอดนับจริงใน ${wbTag} ได้เลย`, 'success');
   }
 
   async function importVanSheetAudit(targetPlate) {
+    const wbTag = getWorkbookUrls().wb6Dedicated ? 'WB6' : 'WB2';
     const label = (!targetPlate || targetPlate === 'ALL') ? 'รถทุกคัน' : `รถทะเบียน ${targetPlate}`;
-    if (!confirm(`ดึงตัวเลขช่อง "ยอดนับจริง (คอลัมน์ K)" ที่พิมพ์ไว้ในแท็บชีท WB2 ของ ${label} มาบันทึกผลตรวจนับและปรับสต็อกระบบทันทีหรือไม่?`)) return;
-    PCT.toast(`⏳ กำลังดึงยอดนับจริงจากชีท WB2 (${label})...`, 'info');
+    if (!confirm(`ดึงตัวเลขช่อง "ยอดนับจริง (คอลัมน์ K)" ที่พิมพ์ไว้ในแท็บชีท ${wbTag} ของ ${label} มาบันทึกผลตรวจนับและปรับสต็อกระบบทันทีหรือไม่?`)) return;
+    PCT.toast(`⏳ กำลังดึงยอดนับจริงจากชีท ${wbTag} (${label})...`, 'info');
     const res = await PCT.api('importVanSheetAudit', { plate: targetPlate || 'ALL' });
-    if (!res.ok) return PCT.toast(res.error || 'ดึงยอดนับจริงไม่สำเร็จ (กรุณาอัปเดต Code.gs เป็น v3.5 ก่อน)', 'error');
+    if (!res.ok) return PCT.toast(res.error || 'ดึงยอดนับจริงไม่สำเร็จ', 'error');
     if (!res.totalChecked) {
       return PCT.toast(`ยังไม่มีตัวเลขกรอกไว้ในช่องสีเหลือง "ยอดนับจริง (คอลัมน์ K)" ของ ${label}`, 'warning');
     }
@@ -2001,60 +2881,236 @@
   }
 
   /* ============================================================
-   * 6-8. TRANSFERS, LEDGER & AUDIT
+   * 6-8. TRANSFERS (INSPECT & ADJUST), LEDGER & AUDIT
    * ============================================================ */
+  function parseTfItems(t) {
+    try { return JSON.parse(t.Items_JSON || '[]') || []; } catch (_) { return []; }
+  }
+
+  function resetTransferFilters() {
+    if ($('tf-search')) $('tf-search').value = '';
+    if ($('tf-filter-status')) $('tf-filter-status').value = '';
+    if ($('tf-filter-type')) $('tf-filter-type').value = '';
+    if ($('tf-filter-plate')) $('tf-filter-plate').value = '';
+    if ($('tf-date-from')) $('tf-date-from').value = '';
+    if ($('tf-date-to')) $('tf-date-to').value = '';
+    renderTransfersTable();
+  }
+
   async function loadTransfers() {
-    const res = await PCT.api('getTransfers', { plate: $('tf-filter-plate').value });
+    const res = await PCT.api('getTransfers', {});
     if (!res.ok) return;
     state.transfers = res.transfers || [];
+    const pendingCnt = state.transfers.filter(t => t.Status === 'PENDING').length;
+    updateSidebarBadges(null, pendingCnt);
+    renderTransfersTable();
+  }
+
+  function renderTransfersTable() {
+    const q = (($('tf-search') && $('tf-search').value) || '').trim().toLowerCase();
+    const st = ($('tf-filter-status') && $('tf-filter-status').value) || '';
+    const tp = ($('tf-filter-type') && $('tf-filter-type').value) || '';
+    const pl = ($('tf-filter-plate') && $('tf-filter-plate').value) || '';
+    const dFrom = ($('tf-date-from') && $('tf-date-from').value) || '';
+    const dTo = ($('tf-date-to') && $('tf-date-to').value) || '';
+
+    const list = (state.transfers || []).filter(t => {
+      if (st && t.Status !== st) return false;
+      if (tp && String(t.Type || '').toUpperCase() !== tp) return false;
+      if (pl && t.Plate_No !== pl) return false;
+      const td = normIsoDate(t.Date);
+      if (dFrom && td < dFrom) return false;
+      if (dTo && td > dTo) return false;
+      if (q && !`${t.TF_No} ${t.Plate_No} ${t.Requester_Name || ''} ${t.Items_JSON || ''} ${t.Note || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if ($('tf-summary-bar')) {
+      const pend = list.filter(t => t.Status === 'PENDING').length;
+      $('tf-summary-bar').innerHTML = `<div>พบใบเบิก/คืน <strong>${list.length}</strong> ใบ (รออนุมัติ <strong style="color:var(--warning);">${pend}</strong> ใบ)</div>`;
+    }
+
     $('tf-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เลข TF</th><th>วันที่</th><th>ประเภท</th><th>ทะเบียนรถ</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
+        <thead><tr><th>เลข TF</th><th>วันที่</th><th>ประเภท</th><th>ทะเบียนรถ / ผู้เบิก</th><th>สรุปรายการอะไหล่</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
         <tbody>
-          ${state.transfers.map(t => `
-            <tr>
-              <td><strong>${PCT.esc(t.TF_No)}</strong></td><td>${PCT.esc(t.Date)}</td><td>${PCT.esc(t.Type)}</td><td>${PCT.esc(t.Plate_No)}</td>
-              <td><span class="badge ${t.Status === 'RECEIVED' ? 'badge-green' : 'badge-amber'}">${PCT.esc(t.Status)}</span></td>
-              <td style="white-space:nowrap;">
-                ${t.Status === 'PENDING' ? (PCT.isManager() ? `
-                  <button class="btn btn-success btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',true)">✅ อนุมัติ+รับของ</button>
-                  <button class="btn btn-danger btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">✕ ปฏิเสธ</button>
-                ` : '<span class="badge badge-gray">🔒 เฉพาะ Manager</span>') : '-'}
-              </td>
-            </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ไม่มีใบเบิก/คืน</td></tr>'}
+          ${list.map(t => {
+            const items = parseTfItems(t);
+            const preview = items.slice(0, 3).map(it => `${PCT.esc(it.sku)} × ${it.qty}`).join(', ') + (items.length > 3 ? ` (+${items.length - 3})` : '');
+            const stBadge = t.Status === 'RECEIVED' ? 'badge-green' : (t.Status === 'REJECTED' ? 'badge-red' : 'badge-amber');
+            return `
+              <tr>
+                <td><strong>${PCT.esc(t.TF_No)}</strong></td>
+                <td>${PCT.esc(PCT.formatDateDMY(t.Date))}</td>
+                <td><span class="badge ${t.Type === 'RETURN' ? 'badge-purple' : 'badge-blue'}">${t.Type === 'RETURN' ? '↩️ คืนคลัง' : '📦 เบิกขึ้นรถ'}</span></td>
+                <td><strong>${PCT.esc(t.Plate_No)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(t.Requester_Name || t.Requester_ID || '')}</div></td>
+                <td style="font-size:12px;">${preview || '-'}</td>
+                <td><span class="badge ${stBadge}">${PCT.esc(t.Status)}</span></td>
+                <td style="white-space:nowrap;">
+                  <button class="btn btn-outline btn-sm" onclick="AdminApp.openInspectTransferModal('${PCT.esc(t.TF_No)}')">🔍 ดูรายการ${t.Status === 'PENDING' && PCT.isManager() ? '/ปรับยอด' : ''}</button>
+                  ${t.Status === 'PENDING' && PCT.isManager() ? `
+                    <button class="btn btn-success btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','APPROVE',true)">✅ อนุมัติทันที</button>
+                    <button class="btn btn-danger btn-sm" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">✕</button>
+                  ` : ''}
+                </td>
+              </tr>`;
+          }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);">ไม่พบใบเบิก/คืนตามเงื่อนไข</td></tr>'}
         </tbody>
       </table>`;
   }
 
+  async function openInspectTransferModal(tfNo) {
+    const t = (state.transfers || []).find(x => x.TF_No === tfNo);
+    if (!t) return;
+    if (!(state.matrix.warehouse || []).length) {
+      const m = await PCT.api('getInventoryMatrix');
+      if (m.ok) state.matrix = m;
+    }
+    const whMap = {};
+    (state.matrix.warehouse || []).forEach(w => { whMap[String(w.Stock_SKU).toUpperCase()] = w; });
+    const items = parseTfItems(t);
+    const canEdit = t.Status === 'PENDING' && PCT.isManager();
+
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <div>
+          <h3 style="margin:0;">🔁 รายละเอียดใบเบิก/คืน: ${PCT.esc(t.TF_No)} (${t.Type === 'RETURN' ? 'คืนคลังกลาง' : 'เบิกขึ้นรถ'})</h3>
+          <div style="font-size:12px;color:var(--muted);">รถทะเบียน: <strong>${PCT.esc(t.Plate_No)}</strong> • ผู้ขอ: ${PCT.esc(t.Requester_Name || '-')} • วันที่: ${PCT.esc(PCT.formatDateDMY(t.Date))}</div>
+        </div>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+      ${t.Note ? `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px;">📝 หมายเหตุ: ${PCT.esc(t.Note)}</div>` : ''}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>SKU</th><th>รายการอะไหล่</th><th class="num">คงเหลือคลังกลาง</th><th class="num">${canEdit ? 'ยอดอนุมัติจริง (แก้ไขได้)' : 'จำนวน'}</th><th>หน่วยรถ</th></tr></thead>
+          <tbody>
+            ${items.map((it, idx) => {
+              const sku = String(it.sku || '').toUpperCase();
+              const w = whMap[sku] || {};
+              const unit = it.unit || w.Van_Unit || w.Unit || 'ชิ้น';
+              return `
+                <tr>
+                  <td><code>${PCT.esc(sku)}</code></td>
+                  <td><strong>${PCT.esc(it.name || w.Item_Name_TH || sku)}</strong></td>
+                  <td class="num">${w.WH_On_Hand != null ? `${w.WH_On_Hand} ${PCT.esc(w.Unit || '')}` : '-'}</td>
+                  <td class="num">
+                    ${canEdit
+                      ? `<input type="number" step="0.5" min="0" class="input tf-adj-qty" data-idx="${idx}" data-sku="${PCT.esc(sku)}" data-name="${PCT.esc(it.name || w.Item_Name_TH || sku)}" data-unit="${PCT.esc(unit)}" value="${Number(it.qty || 0)}" style="width:96px;font-weight:800;background:#FEF9C3;text-align:right;" />`
+                      : `<strong>${it.qty}</strong>`}
+                  </td>
+                  <td>${PCT.esc(unit)}</td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ไม่มีรายการในใบ TF นี้</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+      ${canEdit ? `
+        <div class="field" style="margin-top:10px;"><label>หมายเหตุผู้อนุมัติ (ถ้ามีการปรับลด/เพิ่มจำนวน)</label><input id="tf-mgr-note" class="input" placeholder="เช่น ปรับยอดจ่ายจริงตามของในคลัง" /></div>
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap;">
+          <button class="btn btn-danger" onclick="AdminApp.decideTransfer('${PCT.esc(t.TF_No)}','REJECT',false)">✕ ปฏิเสธใบเบิกนี้</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ปิด</button>
+            <button class="btn btn-success" onclick="AdminApp.submitAdjustedTransfer('${PCT.esc(t.TF_No)}')">✅ อนุมัติตามยอดนี้ & ตัดสต็อกทันที</button>
+          </div>
+        </div>
+      ` : ''}`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function submitAdjustedTransfer(tfNo) {
+    const adjustedItems = [];
+    document.querySelectorAll('.tf-adj-qty').forEach(inp => {
+      const q = Number(inp.value || 0);
+      if (q > 0) {
+        adjustedItems.push({
+          sku: inp.dataset.sku,
+          name: inp.dataset.name,
+          unit: inp.dataset.unit,
+          qty: q
+        });
+      }
+    });
+    if (!adjustedItems.length) return PCT.toast('ต้องมียอดอนุมัติมากกว่า 0 อย่างน้อย 1 รายการ (หรือกดปฏิเสธใบเบิก)', 'error');
+    const adminNote = ($('tf-mgr-note') && $('tf-mgr-note').value.trim()) || '';
+    const res = await PCT.api('approveTransfer', { tfNo, decision: 'APPROVE', instantReceive: true, adjustedItems, adminNote });
+    if (!res.ok) return PCT.toast(res.error, 'error');
+    closeModal();
+    PCT.toast(`✅ อนุมัติใบเบิก ${tfNo} และตัดสต็อกเรียบร้อยแล้ว!`, 'success');
+    loadTransfers();
+  }
+
   async function decideTransfer(tfNo, decision, instantReceive) {
+    if (decision === 'REJECT' && !confirm(`ยืนยันปฏิเสธใบเบิก ${tfNo}?`)) return;
     const res = await PCT.api('approveTransfer', { tfNo, decision, instantReceive });
     if (!res.ok) return PCT.toast(res.error, 'error');
+    closeModal();
     PCT.toast('อัปเดตใบเบิกเรียบร้อย', 'success');
     loadTransfers();
   }
 
+  function resetLedgerFilters() {
+    if ($('led-loc')) $('led-loc').value = '';
+    if ($('led-type')) $('led-type').value = '';
+    if ($('led-date-from')) $('led-date-from').value = '';
+    if ($('led-date-to')) $('led-date-to').value = '';
+    if ($('led-sku')) $('led-sku').value = '';
+    loadLedger();
+  }
+
   async function loadLedger() {
-    const res = await PCT.api('getStockLedger', { location: $('led-loc').value, sku: $('led-sku').value.trim() });
+    const res = await PCT.api('getStockLedger', { location: $('led-loc').value });
     if (!res.ok) return;
     state.ledger = res.ledger || [];
+    renderLedgerTable();
+  }
+
+  function getFilteredLedger() {
+    const tp = ($('led-type') && $('led-type').value) || '';
+    const dFrom = ($('led-date-from') && $('led-date-from').value) || '';
+    const dTo = ($('led-date-to') && $('led-date-to').value) || '';
+    const q = (($('led-sku') && $('led-sku').value) || '').trim().toLowerCase();
+
+    return (state.ledger || []).filter(r => {
+      if (tp && r.Move_Type !== tp) return false;
+      const rd = String(r.Timestamp || '').slice(0, 10);
+      if (dFrom && rd < dFrom) return false;
+      if (dTo && rd > dTo) return false;
+      if (q && !`${r.Stock_SKU || ''} ${r.Item_Name || ''} ${r.Ref_Doc_No || ''} ${r.Note || ''} ${r.Actor_ID || ''} ${r.Location || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderLedgerTable(keepPage) {
+    if (!keepPage) state.pagers.ledger = 1;
+    const list = getFilteredLedger();
+    if ($('ledger-summary-bar')) {
+      $('ledger-summary-bar').innerHTML = `<div>พบรายการเคลื่อนไหวสต็อก <strong>${list.length}</strong> รายการ</div>`;
+    }
+    const pg = paginateList(list, 'ledger');
     $('ledger-table-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>เวลา</th><th>ตำแหน่ง</th><th>SKU</th><th>สินค้า</th><th>ประเภท</th><th class="num">จำนวน</th><th>อ้างอิง</th><th>ผู้ทำ</th></tr></thead>
+        <thead><tr><th>เวลา</th><th>ตำแหน่ง</th><th>SKU</th><th>สินค้า</th><th>ประเภท</th><th class="num">จำนวน</th><th>อ้างอิง (Job/TF/PO)</th><th>หมายเหตุ / ผู้ทำ</th></tr></thead>
         <tbody>
-          ${state.ledger.slice(0, 150).map(r => `
+          ${pg.slice.map(r => `
             <tr>
-              <td>${PCT.esc(String(r.Timestamp || '').slice(0, 16))}</td><td>${PCT.esc(r.Location)}</td><td><code>${PCT.esc(r.Stock_SKU)}</code></td>
-              <td>${PCT.esc(r.Item_Name)}</td><td>${PCT.esc(r.Move_Type)}</td>
-              <td class="num" style="font-weight:700;color:${Number(r.Qty_Delta) < 0 ? 'var(--danger)' : 'var(--success)'};">${r.Qty_Delta}</td>
-              <td>${PCT.esc(r.Ref_Doc_No)}</td><td>${PCT.esc(r.Actor_ID)}</td>
-            </tr>`).join('')}
+              <td style="white-space:nowrap;">${PCT.esc(String(r.Timestamp || '').slice(0, 16).replace('T', ' '))}</td>
+              <td><strong>${PCT.esc(r.Location)}</strong></td>
+              <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
+              <td>${PCT.esc(r.Item_Name)}</td>
+              <td><span class="badge badge-gray">${PCT.esc(r.Move_Type)}</span></td>
+              <td class="num" style="font-weight:700;color:${Number(r.Qty_Delta) < 0 ? 'var(--danger)' : 'var(--success)'};">${Number(r.Qty_Delta) > 0 ? '+' : ''}${r.Qty_Delta}</td>
+              <td><strong>${PCT.esc(r.Ref_Doc_No || '-')}</strong></td>
+              <td style="font-size:11.5px;color:var(--muted);">${PCT.esc(r.Note || '')} (${PCT.esc(r.Actor_ID || '-')})</td>
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบประวัติเคลื่อนไหวตามเงื่อนไข</td></tr>'}
         </tbody>
       </table>`;
+    if ($('ledger-pager')) $('ledger-pager').innerHTML = pg.html;
   }
 
   function exportLedgerCsv() {
+    const list = getFilteredLedger();
     const headers = ['Ledger_ID', 'Timestamp', 'Location', 'Stock_SKU', 'Item_Name', 'Unit', 'Move_Type', 'Qty_Delta', 'Ref_Doc_No', 'Actor_ID', 'Note'];
-    PCT.exportCsv('PCT_Stock_Ledger.csv', headers, state.ledger.map(r => headers.map(h => r[h] || '')));
+    PCT.exportCsv(`PCT_Stock_Ledger_${PCT.todayStr()}.csv`, headers, list.map(r => headers.map(h => r[h] || '')));
   }
 
   function loadAuditForm() {
@@ -2069,7 +3125,7 @@
           <thead><tr><th>SKU</th><th>กลุ่ม</th><th>อุปกรณ์</th><th class="num">ระบบ</th><th>แปลงหน่วยนับง่าย</th><th>นับจริง (หน่วยย่อย)</th><th class="num">ส่วนต่าง</th><th>หมายเหตุ</th></tr></thead>
           <tbody>
             ${rows.map(r => `
-              <tr>
+              <tr class="aud-form-row" data-search="${PCT.esc(`${r.Stock_SKU} ${r.Item_Name}`.toLowerCase())}">
                 <td><code>${PCT.esc(r.Stock_SKU)}</code></td>
                 <td>${r._meta.grpBadge}</td>
                 <td><strong>${PCT.esc(r.Item_Name)}</strong></td>
@@ -2083,14 +3139,22 @@
         </table>
       </div>
       <div style="text-align:right;margin-top:10px;">
-        ${PCT.isManager() ? `<button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ & ปรับสต็อกรถ + อัปเดตแท็บชีท</button>` : '<span class="badge badge-gray">🔒 บันทึกผลตรวจนับผ่านหน้าเว็บเฉพาะ Manager (หรือพิมพ์ในชีท WB2 แล้วให้ Admin กดซิงก์ได้)</span>'}
+        ${PCT.isManager() ? `<button class="btn btn-primary" onclick="AdminApp.submitAudit('${PCT.esc(plate)}')">✅ บันทึกผลตรวจนับ & ปรับสต็อกรถ + อัปเดตแท็บชีท</button>` : '<span class="badge badge-gray">🔒 บันทึกผลตรวจนับผ่านหน้าเว็บเฉพาะ Manager (หรือพิมพ์ในชีทสต็อกรถ WB6 แล้วให้ Admin กดซิงก์ได้)</span>'}
       </div>`;
+    filterAuditFormRows();
+  }
+
+  function filterAuditFormRows() {
+    const q = (($('audit-form-search') && $('audit-form-search').value) || '').trim().toLowerCase();
+    document.querySelectorAll('.aud-form-row').forEach(tr => {
+      tr.classList.toggle('hidden', Boolean(q && !String(tr.dataset.search || '').includes(q)));
+    });
   }
 
   function recalcAuditRow(inp) {
     const diff = PCT.round2(Number(inp.value || 0) - Number(inp.dataset.sys || 0));
     const td = document.querySelector(`.aud-var[data-sku="${inp.dataset.sku}"]`);
-    if (td) { td.textContent = diff; td.style.color = diff < 0 ? 'var(--danger)' : 'var(--success)'; }
+    if (td) { td.textContent = diff > 0 ? `+${diff}` : diff; td.style.color = diff < 0 ? 'var(--danger)' : 'var(--success)'; }
   }
 
   async function submitAudit(plate) {
@@ -2110,19 +3174,321 @@
   async function loadAuditsHistory() {
     const res = await PCT.api('getAudits');
     if (!res.ok) return;
+    state.audits = res.audits || [];
+    renderAuditsHistory();
+  }
+
+  function renderAuditsHistory() {
+    const pl = ($('audit-hist-plate') && $('audit-hist-plate').value) || '';
+    const st = ($('audit-hist-status') && $('audit-hist-status').value) || '';
+    const dFrom = ($('audit-hist-from') && $('audit-hist-from').value) || '';
+    const dTo = ($('audit-hist-to') && $('audit-hist-to').value) || '';
+    const q = (($('audit-hist-search') && $('audit-hist-search').value) || '').trim().toLowerCase();
+
+    const list = (state.audits || []).filter(a => {
+      if (pl && a.Plate_No !== pl) return false;
+      const hasDiff = Number(a.Variance || 0) !== 0;
+      if (st === 'DIFF' && !hasDiff) return false;
+      if (st === 'MATCH' && hasDiff) return false;
+      const ad = normIsoDate(a.Audit_Date);
+      if (dFrom && ad < dFrom) return false;
+      if (dTo && ad > dTo) return false;
+      if (q && !`${a.Audit_ID} ${a.Plate_No} ${a.Stock_SKU || ''} ${a.Item_Name} ${a.Note || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
     $('audit-history-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>Audit ID</th><th>วันที่</th><th>รถ</th><th>สินค้า</th><th class="num">ระบบ</th><th class="num">นับจริง</th><th class="num">ส่วนต่าง</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>Audit ID</th><th>วันที่</th><th>รถ</th><th>SKU / สินค้า</th><th class="num">ระบบ</th><th class="num">นับจริง</th><th class="num">ส่วนต่าง</th><th>สถานะ</th></tr></thead>
         <tbody>
-          ${(res.audits || []).map(a => `
+          ${list.slice(0, 150).map(a => `
             <tr>
-              <td>${PCT.esc(a.Audit_ID)}</td><td>${PCT.esc(a.Audit_Date)}</td><td><strong>${PCT.esc(a.Plate_No)}</strong></td>
-              <td>${PCT.esc(a.Item_Name)}</td><td class="num">${a.System_Qty}</td><td class="num">${a.Physical_Count}</td>
-              <td class="num" style="font-weight:700;color:${Number(a.Variance) < 0 ? 'var(--danger)' : 'var(--success)'};">${a.Variance}</td>
+              <td>${PCT.esc(a.Audit_ID)}</td><td>${PCT.esc(PCT.formatDateDMY(a.Audit_Date))}</td><td><strong>${PCT.esc(a.Plate_No)}</strong></td>
+              <td>${a.Stock_SKU ? `<code>${PCT.esc(a.Stock_SKU)}</code> ` : ''}${PCT.esc(a.Item_Name)}</td><td class="num">${a.System_Qty}</td><td class="num">${a.Physical_Count}</td>
+              <td class="num" style="font-weight:700;color:${Number(a.Variance) < 0 ? 'var(--danger)' : 'var(--success)'};">${Number(a.Variance) > 0 ? '+' : ''}${a.Variance}</td>
               <td><span class="badge ${a.Status === 'ตรงยอด' ? 'badge-green' : 'badge-red'}">${PCT.esc(a.Status)}</span></td>
-            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ยังไม่มีประวัติ</td></tr>'}
+            </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบประวัติการตรวจนับตามเงื่อนไข</td></tr>'}
         </tbody>
       </table>`;
+  }
+
+  /* ============================================================
+   * 8B. KNOWLEDGE BASE & PRODUCT SPECS MANAGER (WB4 — ADMIN + MANAGER)
+   * ============================================================ */
+  async function loadKnowledgeAdmin() {
+    syncWorkbookLinkButtons();
+    let res = await PCT.api('getKnowledgeAdmin');
+    if (!res.ok) {
+      // Fallback to public getKnowledgeBase if Code.gs v3.7 isn't deployed yet
+      const pub = await PCT.api('getKnowledgeBase');
+      if (!pub.ok) return PCT.toast(res.error || 'โหลดข้อมูล WB4 ไม่สำเร็จ', 'error');
+      res = { ok: true, errors: pub.errors || [], specs: pub.productSpecs || [], articles: pub.articles || [] };
+    }
+    state.knowledge.errors = res.errors || [];
+    state.knowledge.specs = res.specs || [];
+    state.knowledge.articles = res.articles || [];
+    renderKnowledgeAdmin();
+  }
+
+  function setKnowledgeTab(kind) {
+    state.knowledge.tab = kind;
+    document.querySelectorAll('#kb-adm-tabs .sub-tab').forEach(b => b.classList.toggle('active', b.dataset.kind === kind));
+    renderKnowledgeAdmin();
+  }
+
+  function renderKnowledgeAdmin() {
+    const kind = state.knowledge.tab || 'ERROR';
+    const cat = (($('kb-adm-cat') && $('kb-adm-cat').value) || '').toLowerCase();
+    const q = (($('kb-adm-search') && $('kb-adm-search').value) || '').trim().toLowerCase();
+
+    if (kind === 'ERROR') {
+      const list = (state.knowledge.errors || []).filter(e => {
+        if (cat && String(e.product || '').toLowerCase() !== cat) return false;
+        if (q && !`${e.code} ${e.meaning} ${e.rootCause} ${e.steps} ${e.keywords}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if ($('kb-adm-summary')) $('kb-adm-summary').innerHTML = `<div>พบรายการ Error Code <strong>${list.length}</strong> รายการ</div>`;
+      $('kb-adm-table-wrap').innerHTML = `
+        <table class="data-table">
+          <thead><tr><th>หมวด</th><th>รหัส Error</th><th>ความหมาย / อาการ</th><th>สาเหตุ & ขั้นตอนแก้ไข</th><th>ความรุนแรง</th><th>จัดการ</th></tr></thead>
+          <tbody>
+            ${list.map(e => {
+              const idx = state.knowledge.errors.indexOf(e);
+              return `
+                <tr>
+                  <td><span class="badge badge-blue">${PCT.esc(e.product)}</span></td>
+                  <td><strong style="font-size:14px;color:var(--danger);">${PCT.esc(e.code)}</strong></td>
+                  <td><strong>${PCT.esc(e.meaning)}</strong>${e.keywords ? `<div style="font-size:11px;color:var(--muted);">คำค้น: ${PCT.esc(e.keywords)}</div>` : ''}</td>
+                  <td style="font-size:12px;max-width:360px;"><div style="color:#334155;"><strong>สาเหตุ:</strong> ${PCT.esc(e.rootCause || '-')}</div><div style="color:#065F46;margin-top:2px;"><strong>วิธีแก้:</strong> ${PCT.esc(e.steps || '-')}</div></td>
+                  <td><span class="badge ${e.severity === 'critical' ? 'badge-red' : 'badge-amber'}">${PCT.esc(e.severity || 'standard')}</span></td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-outline btn-sm" onclick="AdminApp.openKnowledgeEditModal(${idx})">✏️ แก้ไข</button>
+                    <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.deleteKnowledgeItem(${idx})">🗑️</button>
+                  </td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ไม่พบรหัส Error Code ตามเงื่อนไข</td></tr>'}
+          </tbody>
+        </table>`;
+      return;
+    }
+
+    if (kind === 'SPEC') {
+      const list = (state.knowledge.specs || []).filter(s => {
+        if (cat && String(s.category || '').toLowerCase() !== cat) return false;
+        if (q && !`${s.modelCode} ${s.nameTh} ${s.nameEn || ''} ${s.mainDims || ''} ${s.vesa || ''} ${s.keywords || ''}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if ($('kb-adm-summary')) $('kb-adm-summary').innerHTML = `<div>พบรุ่นสินค้า (Product Specs) <strong>${list.length}</strong> รุ่น</div>`;
+      $('kb-adm-table-wrap').innerHTML = `
+        <table class="data-table">
+          <thead><tr><th>หมวด</th><th>รุ่นสินค้า (Model)</th><th>ขนาดหลัก / ย่อย</th><th>น้ำหนัก / VESA</th><th>ระยะเว้นติดตั้ง (Clearance)</th><th>จัดการ</th></tr></thead>
+          <tbody>
+            ${list.map(s => {
+              const idx = state.knowledge.specs.indexOf(s);
+              return `
+                <tr>
+                  <td><span class="badge badge-purple">${PCT.esc(s.category)}</span></td>
+                  <td><strong>${PCT.esc(s.nameTh || s.modelCode)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(s.modelCode)}</div></td>
+                  <td style="font-size:12px;">${PCT.esc(s.mainDims || '-')}<div style="color:var(--muted);">${PCT.esc(s.subDims || '')}</div></td>
+                  <td style="font-size:12px;">${PCT.esc(s.weight || '-')}${s.vesa ? `<div class="badge badge-gray">VESA ${PCT.esc(s.vesa)}</div>` : ''}</td>
+                  <td style="font-size:12px;max-width:290px;">${PCT.esc(s.clearanceTh || '-')}</td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-outline btn-sm" onclick="AdminApp.openKnowledgeEditModal(${idx})">✏️ แก้ไข</button>
+                    <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.deleteKnowledgeItem(${idx})">🗑️</button>
+                  </td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">ไม่พบรุ่นสินค้า</td></tr>'}
+          </tbody>
+        </table>`;
+      return;
+    }
+
+    // QA Articles
+    const list = (state.knowledge.articles || []).filter(a => {
+      if (cat && String(a.product || '').toLowerCase() !== cat) return false;
+      if (q && !`${a.title} ${a.content} ${a.type}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if ($('kb-adm-summary')) $('kb-adm-summary').innerHTML = `<div>พบบทความคู่มือ & Q&A <strong>${list.length}</strong> รายการ</div>`;
+    $('kb-adm-table-wrap').innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>หมวด</th><th>ประเภท</th><th>หัวข้อ / คำถาม</th><th>รายละเอียด / คำตอบ</th><th>จัดการ</th></tr></thead>
+        <tbody>
+          ${list.map(a => {
+            const idx = state.knowledge.articles.indexOf(a);
+            return `
+              <tr>
+                <td><span class="badge badge-green">${PCT.esc(a.product)}</span></td>
+                <td>${PCT.esc(a.type)}</td>
+                <td><strong>${PCT.esc(a.title)}</strong></td>
+                <td style="font-size:12px;max-width:420px;white-space:pre-line;">${PCT.esc(a.content)}</td>
+                <td style="white-space:nowrap;">
+                  <button class="btn btn-outline btn-sm" onclick="AdminApp.openKnowledgeEditModal(${idx})">✏️ แก้ไข</button>
+                  <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.deleteKnowledgeItem(${idx})">🗑️</button>
+                </td>
+              </tr>`;
+          }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ไม่พบบทความคู่มือ</td></tr>'}
+        </tbody>
+      </table>`;
+  }
+
+  function openKnowledgeEditModal(idx) {
+    const kind = state.knowledge.tab || 'ERROR';
+    const prodOpts = sel => ['ac','washer','fridge','tv','vacuum'].map(c => `<option value="${c}" ${sel === c ? 'selected' : ''}>${c.toUpperCase()}</option>`).join('');
+
+    if (kind === 'ERROR') {
+      const e = idx != null ? state.knowledge.errors[idx] : null;
+      $('adm-modal-body').innerHTML = `
+        <div class="adm-modal-top">
+          <h3 style="margin:0;">🧰 ${e ? `แก้ไขรหัส Error: ${PCT.esc(e.code)}` : 'เพิ่มรหัส Error Code ใหม่ (WB4)'}</h3>
+          <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label>หมวดเครื่องใช้ไฟฟ้า *</label><select id="kb-e-prod" class="input">${prodOpts(e ? e.product : 'ac')}</select></div>
+          <div class="field"><label>รหัส Error Code *</label><input id="kb-e-code" class="input" value="${PCT.esc(e ? e.code : '')}" placeholder="เช่น E1, F3, H6" style="font-weight:800;" /></div>
+          <div class="field"><label>ความหมาย / อาการ *</label><input id="kb-e-mean" class="input" value="${PCT.esc(e ? e.meaning : '')}" /></div>
+          <div class="field"><label>ระดับความรุนแรง</label>
+            <select id="kb-e-sev" class="input">
+              <option value="standard" ${!e || e.severity !== 'critical' ? 'selected' : ''}>standard (ทั่วไป)</option>
+              <option value="critical" ${e && e.severity === 'critical' ? 'selected' : ''}>critical (รุนแรง/ห้ามฝืนเปิด)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>สาเหตุที่เป็นไปได้</label><textarea id="kb-e-cause" class="input" rows="2">${PCT.esc(e ? e.rootCause : '')}</textarea></div>
+        <div class="field"><label>ขั้นตอนตรวจสอบและแก้ไขหน้างาน</label><textarea id="kb-e-steps" class="input" rows="3">${PCT.esc(e ? e.steps : '')}</textarea></div>
+        <div class="field"><label>คำค้นหาเพิ่มเติม (คั่นด้วยลูกน้ำ)</label><input id="kb-e-kw" class="input" value="${PCT.esc(e ? e.keywords : '')}" /></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+          <button class="btn btn-primary" onclick="AdminApp.submitKnowledgeItem(${idx != null ? idx : 'null'})">💾 บันทึกลงชีท WB4</button>
+        </div>`;
+      $('adm-modal').classList.remove('hidden');
+      return;
+    }
+
+    if (kind === 'SPEC') {
+      const s = idx != null ? state.knowledge.specs[idx] : null;
+      $('adm-modal-body').innerHTML = `
+        <div class="adm-modal-top">
+          <h3 style="margin:0;">📐 ${s ? `แก้ไขขนาดสินค้า: ${PCT.esc(s.modelCode)}` : 'เพิ่มรุ่นขนาดสินค้า Xiaomi ใหม่ (WB4)'}</h3>
+          <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label>หมวดสินค้า *</label><select id="kb-s-cat" class="input">${prodOpts(s ? s.category : 'ac')}</select></div>
+          <div class="field"><label>รหัสรุ่น / Model Code *</label><input id="kb-s-code" class="input" value="${PCT.esc(s ? s.modelCode : '')}" placeholder="เช่น Mijia AC Pro Eco 1.5HP" /></div>
+          <div class="field"><label>ชื่อภาษาไทย *</label><input id="kb-s-th" class="input" value="${PCT.esc(s ? s.nameTh : '')}" /></div>
+          <div class="field"><label>ชื่อภาษาอังกฤษ</label><input id="kb-s-en" class="input" value="${PCT.esc(s ? s.nameEn : '')}" /></div>
+          <div class="field"><label>ขนาดตัวเครื่องหลัก (Main Dims)</label><input id="kb-s-main" class="input" value="${PCT.esc(s ? s.mainDims : '')}" placeholder="เช่น 840 × 200 × 311 มม." /></div>
+          <div class="field"><label>ขนาดคอยล์ร้อน/กล่อง/แท่น (Sub Dims)</label><input id="kb-s-sub" class="input" value="${PCT.esc(s ? s.subDims : '')}" /></div>
+          <div class="field"><label>น้ำหนักสุทธิ</label><input id="kb-s-wt" class="input" value="${PCT.esc(s ? s.weight : '')}" /></div>
+          <div class="field"><label>มาตรฐานรูยึด VESA (สำหรับทีวี)</label><input id="kb-s-vesa" class="input" value="${PCT.esc(s ? s.vesa : '')}" placeholder="เช่น 200 × 200 มม." /></div>
+        </div>
+        <div class="field"><label>ข้อกำหนดระยะเว้นติดตั้ง / เบรกเกอร์ / ข้อควรระวัง (ภาษาไทย)</label><textarea id="kb-s-clr" class="input" rows="2">${PCT.esc(s ? s.clearanceTh : '')}</textarea></div>
+        <div class="field"><label>คำค้นหา (Keywords)</label><input id="kb-s-kw" class="input" value="${PCT.esc(s ? s.keywords : '')}" /></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+          <button class="btn btn-primary" onclick="AdminApp.submitKnowledgeItem(${idx != null ? idx : 'null'})">💾 บันทึกขนาดสินค้าลง WB4</button>
+        </div>`;
+      $('adm-modal').classList.remove('hidden');
+      return;
+    }
+
+    const a = idx != null ? state.knowledge.articles[idx] : null;
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <h3 style="margin:0;">📋 ${a ? 'แก้ไขคู่มือ & Q&A' : 'เพิ่มหัวข้อคู่มือ & Q&A ใหม่ (WB4)'}</h3>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>หมวดสินค้า</label><select id="kb-q-prod" class="input">${prodOpts(a ? a.product : 'ac')}</select></div>
+        <div class="field"><label>ประเภทหัวข้อ</label><input id="kb-q-type" class="input" value="${PCT.esc(a ? a.type : 'แนวทางหน้างาน')}" /></div>
+      </div>
+      <div class="field"><label>หัวข้อ / คำถาม *</label><input id="kb-q-title" class="input" value="${PCT.esc(a ? a.title : '')}" /></div>
+      <div class="field"><label>รายละเอียด / คำตอบ *</label><textarea id="kb-q-content" class="input" rows="4">${PCT.esc(a ? a.content : '')}</textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitKnowledgeItem(${idx != null ? idx : 'null'})">💾 บันทึกคู่มือลง WB4</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function submitKnowledgeItem(idx) {
+    const kind = state.knowledge.tab || 'ERROR';
+    let payload = { kind };
+    if (kind === 'ERROR') {
+      const old = idx != null ? state.knowledge.errors[idx] : null;
+      payload = {
+        kind: 'ERROR',
+        product: $('kb-e-prod').value,
+        code: $('kb-e-code').value.trim(),
+        meaning: $('kb-e-mean').value.trim(),
+        severity: $('kb-e-sev').value,
+        rootCause: $('kb-e-cause').value.trim(),
+        steps: $('kb-e-steps').value.trim(),
+        keywords: $('kb-e-kw').value.trim(),
+        oldProduct: old ? old.product : '',
+        oldCode: old ? old.code : ''
+      };
+    } else if (kind === 'SPEC') {
+      const old = idx != null ? state.knowledge.specs[idx] : null;
+      payload = {
+        kind: 'SPEC',
+        id: old ? old.id : '',
+        oldId: old ? old.id : '',
+        category: $('kb-s-cat').value,
+        modelCode: $('kb-s-code').value.trim(),
+        nameTh: $('kb-s-th').value.trim(),
+        nameEn: $('kb-s-en').value.trim(),
+        mainDims: $('kb-s-main').value.trim(),
+        subDims: $('kb-s-sub').value.trim(),
+        weight: $('kb-s-wt').value.trim(),
+        vesa: $('kb-s-vesa').value.trim(),
+        clearanceTh: $('kb-s-clr').value.trim(),
+        keywords: $('kb-s-kw').value.trim()
+      };
+    } else {
+      const old = idx != null ? state.knowledge.articles[idx] : null;
+      payload = {
+        kind: 'QA',
+        product: $('kb-q-prod').value,
+        type: $('kb-q-type').value.trim(),
+        title: $('kb-q-title').value.trim(),
+        content: $('kb-q-content').value.trim(),
+        oldTitle: old ? old.title : ''
+      };
+    }
+
+    const res = await PCT.api('saveKnowledgeItem', payload);
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่สำเร็จ (กรุณาอัปเดต Code.gs v3.7)', 'error');
+    closeModal();
+    PCT.toast('✅ บันทึกข้อมูลคลังความรู้ (WB4) เรียบร้อยแล้ว!', 'success');
+    loadKnowledgeAdmin();
+  }
+
+  async function deleteKnowledgeItem(idx) {
+    const kind = state.knowledge.tab || 'ERROR';
+    let payload = { kind };
+    let label = '';
+    if (kind === 'ERROR') {
+      const e = state.knowledge.errors[idx];
+      if (!e) return;
+      label = `${e.product.toUpperCase()} — ${e.code}`;
+      payload = { kind: 'ERROR', product: e.product, code: e.code };
+    } else if (kind === 'SPEC') {
+      const s = state.knowledge.specs[idx];
+      if (!s) return;
+      label = s.modelCode;
+      payload = { kind: 'SPEC', id: s.id };
+    } else {
+      const a = state.knowledge.articles[idx];
+      if (!a) return;
+      label = a.title;
+      payload = { kind: 'QA', product: a.product, title: a.title };
+    }
+    if (!confirm(`ยืนยันลบรายการ "${label}" ออกจากชีท WB4?`)) return;
+    const res = await PCT.api('deleteKnowledgeItem', payload);
+    if (!res.ok) return PCT.toast(res.error || 'ลบไม่สำเร็จ', 'error');
+    PCT.toast('ลบรายการออกจาก WB4 เรียบร้อยแล้ว', 'success');
+    loadKnowledgeAdmin();
   }
 
   /* ============================================================
@@ -2154,28 +3520,75 @@
         : `<div class="badge badge-amber">${T('adm.manager_only')}</div>`}`;
 
     $('set-api-url').value = PCT.getApiUrl();
-    const s = window.PCT_CONFIG.sheets;
-    const wb5Url = c.taxInvoiceSheetUrl || (c.taxInvoiceSheetId ? `https://docs.google.com/spreadsheets/d/${c.taxInvoiceSheetId}/edit` : s.taxInvoices);
-    $('sheet-links-box').innerHTML = `
-      <a href="${s.catalog}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📗 WB1: ราคากลางและประวัติ (Master Catalog)</a>
-      <a href="${s.inventory}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📘 WB2: สต็อกคลังกลางและรายรถ (Inventory)</a>
-      <a href="${s.jobs}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📙 WB3: ใบงาน, ผู้ใช้ และ Feedback ลับ (Jobs)</a>
-      <a href="${s.knowledge}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;justify-content:flex-start;">📕 WB4: คลังความรู้และขนาดสินค้า Xiaomi (KB)</a>
-      ${wb5Url
-        ? `<a href="${PCT.esc(wb5Url)}" target="_blank" class="btn btn-success btn-sm" style="text-decoration:none;justify-content:flex-start;">🧾 WB5: ชีทใบกำกับภาษีแยกต่างหาก (Tax Invoices)</a>`
-        : `<div style="font-size:12px;color:var(--warning);font-weight:600;">⚠️ ยังไม่ได้ผูก WB5 ID — กรอกในช่อง "ID ไฟล์ชีทใบกำกับภาษี (WB5)" ด้านซ้าย (หรือให้ Code.gs v2 สร้างให้อัตโนมัติ)</div>`}`;
+    const urls = getWorkbookUrls();
+    if ($('wb7-arch-status')) {
+      $('wb7-arch-status').innerHTML = urls.migrated7
+        ? '<span class="badge badge-green">✅ จัดระเบียบแยกครบ 7 ไฟล์ตามแผนกแล้ว (WB1–WB7)</span>'
+        : '<span class="badge badge-amber">⚡ พร้อมอัปเกรดเป็น 7 ชีทแยกตามแผนก — กดปุ่มสีเขียวด้านขวาเพื่อสร้าง WB6 & WB7 อัตโนมัติ</span>';
+    }
+    if ($('btn-migrate-7wb')) {
+      $('btn-migrate-7wb').textContent = urls.migrated7
+        ? '🔄 ซิงก์สรุปรายเดือน & ตรวจโครงสร้าง 7 ชีท'
+        : '🗂️ สร้าง & จัดระเบียบครบ 7 ชีท (WB1–WB7)';
+      $('btn-migrate-7wb').classList.toggle('hidden', !isMgr);
+    }
+
+    const wbCard = (tag, colorBg, colorFg, title, sub, url, mgrLock) => {
+      if (mgrLock && !isMgr) {
+        return `<div class="wb-card-link" style="opacity:.65;cursor:not-allowed;"><div><strong>${PCT.esc(title)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(sub)}</div></div><span class="badge badge-gray">🔒 Manager Only</span></div>`;
+      }
+      if (!url) {
+        return `<div class="wb-card-link" style="border-style:dashed;"><div><strong>${PCT.esc(title)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(sub)}</div></div><span class="badge badge-amber">รอสร้างอัตโนมัติ</span></div>`;
+      }
+      return `
+        <a href="${PCT.esc(url)}" target="_blank" class="wb-card-link">
+          <div>
+            <div><span class="wb-tag" style="background:${colorBg};color:${colorFg};margin-right:6px;">${tag}</span><strong>${PCT.esc(title)}</strong></div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${PCT.esc(sub)}</div>
+          </div>
+          <span style="font-size:12px;font-weight:700;color:var(--primary);">เปิดชีท ↗</span>
+        </a>`;
+    };
+
+    $('sheet-links-box').innerHTML = [
+      wbCard('WB1', '#DCFCE7', '#166534', 'ราคากลางและแพ็กเกจ (Master Catalog)', 'ฝ่ายราคาสินค้า: ราคาและประวัติ, แพ็กเกจมาตรฐาน', urls.wb1, false),
+      wbCard('WB2', '#DBEAFE', '#1E40AF', 'คลังสินค้ากลาง & ต้นทุน (Main Warehouse)', 'ฝ่ายคลังกลาง: Warehouse_Stock, PO, TF, Stock_Ledger', urls.wb2, false),
+      wbCard('WB3', '#FEF3C7', '#92400E', 'ใบงานหน้างาน, QA & สรุปรายเดือน (Field Jobs)', 'ฝ่ายตรวจงาน/QA: Jobs_Header, Job_Items, Feishu_QA, สรุปรายเดือน', urls.wb3, false),
+      wbCard('WB4', '#FCE7F3', '#9D174D', 'คลังความรู้, Error Code & ขนาดสินค้า (Knowledge)', 'ฝ่ายเทคนิคช่าง: Error Code 5 หมวด, Product_Specs, คู่มือ QA', urls.wb4, false),
+      wbCard('WB5', '#E0E7FF', '#3730A3', 'ใบกำกับภาษี / ใบเสร็จ & สรุปภาษีรายเดือน (Accounting)', 'ฝ่ายบัญชี: Documents_INV_RE, Tax_Invoice_Lines, Tax_Monthly_Summary', urls.wb5, false),
+      wbCard('WB6', '#CCFBF1', '#115E59', 'สต็อกรายรถ & แท็บตรวจนับรายคัน (Van Stock & Audit)', 'ฝ่ายนับสต็อกรถ: แยกจากราคาทุนคลังกลาง พร้อมแท็บทะเบียนรถทุกคัน', urls.wb6Dedicated, false),
+      wbCard('WB7', '#FEE2E2', '#991B1B', 'ผู้ใช้งาน, รหัสผ่าน & ประวัติระบบ (System Auth)', 'เฉพาะ Manager: Users_Auth, Company_Config, Audit_Log', urls.wb7, true)
+    ].join('');
 
     // RBAC User Management Guard (ONLY MANAGER / ADMIN01!)
     $('btn-open-user-modal').classList.toggle('hidden', !isMgr);
     $('user-rbac-hint').textContent = isMgr
-      ? '✅ คุณเข้าสู่ระบบด้วยสิทธิ์ MANAGER (ADMIN01) — สามารถเพิ่ม ID และเปลี่ยนรหัสผ่านได้ทุกคน'
+      ? '✅ คุณเข้าสู่ระบบด้วยสิทธิ์ MANAGER (ADMIN01) — สามารถเพิ่ม/แก้ไขผู้ใช้ รีเซ็ตรหัสผ่าน และแก้ไขทะเบียนรถได้'
       : T('adm.manager_only');
+
+    renderUsersTable();
+    renderVehiclesTable();
+    loadDriveCleanup();
+  }
+
+  function renderUsersTable() {
+    const isMgr = PCT.isManager();
+    const q = (($('user-search') && $('user-search').value) || '').trim().toLowerCase();
+    const rf = ($('user-role-filter') && $('user-role-filter').value) || '';
+    const all = state.boot.users || [];
+    const list = all.filter(u => {
+      const r = String(u.userId).toUpperCase() === 'ADMIN01' ? 'MANAGER' : (u.role || 'TECHNICIAN');
+      if (rf && r !== rf) return false;
+      if (q && !`${u.userId} ${u.fullName} ${u.defaultPlate || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
 
     $('settings-users-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>ID</th><th>ชื่อ-สกุล</th><th>สิทธิ์</th><th>รถประจำ</th><th>สถานะ</th>${isMgr ? '<th>จัดการรหัส</th>' : ''}</tr></thead>
+        <thead><tr><th>ID</th><th>ชื่อ-สกุล</th><th>สิทธิ์</th><th>รถประจำ</th><th>สถานะ</th>${isMgr ? '<th>จัดการ</th>' : ''}</tr></thead>
         <tbody>
-          ${(state.boot.users || []).map((u, idx) => {
+          ${list.map(u => {
+            const idx = all.indexOf(u);
             const r = String(u.userId).toUpperCase() === 'ADMIN01' ? 'MANAGER' : (u.role || 'TECHNICIAN');
             const badge = r === 'MANAGER' ? 'badge-amber' : (r === 'ADMIN' ? 'badge-blue' : 'badge-gray');
             return `
@@ -2184,23 +3597,57 @@
                 <td>${PCT.esc(u.fullName)}</td>
                 <td><span class="badge ${badge}">${PCT.esc(r)}</span></td>
                 <td>${PCT.esc(u.defaultPlate || '-')}</td>
-                <td>${PCT.esc(u.active)}</td>
-                ${isMgr ? `<td><button class="btn btn-outline btn-sm" onclick="AdminApp.openUserModal(${idx})">🔑 แก้/รีเซ็ตรหัส</button></td>` : ''}
+                <td><span class="badge ${u.active === 'ไม่' ? 'badge-red' : 'badge-green'}">${PCT.esc(u.active)}</span></td>
+                ${isMgr ? `<td><button class="btn btn-outline btn-sm" onclick="AdminApp.openUserModal(${idx})">✏️ แก้ไข / รหัส</button></td>` : ''}
               </tr>`;
-          }).join('')}
+          }).join('') || `<tr><td colspan="${isMgr ? 6 : 5}" style="text-align:center;color:var(--muted);">ไม่พบผู้ใช้งาน</td></tr>`}
         </tbody>
       </table>`;
+  }
+
+  function renderVehiclesTable() {
+    const isMgr = PCT.isManager();
+    const q = (($('veh-search') && $('veh-search').value) || '').trim().toLowerCase();
+    const all = state.boot.vehicles || [];
+    const list = all.filter(v => !q || `${v.Vehicle_ID || ''} ${v.Plate_No || ''} ${v.Driver_Name || ''} ${v.Site || ''}`.toLowerCase().includes(q));
 
     $('settings-vehicles-wrap').innerHTML = `
       <table class="data-table">
-        <thead><tr><th>รหัส</th><th>ทะเบียนรถ</th><th>สาขา</th><th>สถานะ</th></tr></thead>
+        <thead><tr><th>รหัส</th><th>ทะเบียนรถ</th><th>คนขับ / ทีม</th><th>สาขา</th><th>สถานะ</th>${isMgr ? '<th>จัดการ</th>' : ''}</tr></thead>
         <tbody>
-          ${(state.boot.vehicles || []).map(v => `
-            <tr><td>${PCT.esc(v.Vehicle_ID)}</td><td><strong>${PCT.esc(v.Plate_No)}</strong></td><td>${PCT.esc(v.Site)}</td><td>${PCT.esc(v.Status)}</td></tr>`).join('')}
+          ${list.map(v => {
+            const idx = all.indexOf(v);
+            return `
+              <tr>
+                <td>${PCT.esc(v.Vehicle_ID || '-')}</td>
+                <td><strong>${PCT.esc(v.Plate_No)}</strong></td>
+                <td>${PCT.esc(v.Driver_Name || '-')}${v.Phone ? `<div style="font-size:11px;color:var(--muted);">${PCT.esc(PCT.fmtPhone(v.Phone))}</div>` : ''}</td>
+                <td>${PCT.esc(v.Site || 'Bangna 邦纳')}</td>
+                <td><span class="badge ${v.Status === 'งดใช้' ? 'badge-red' : 'badge-green'}">${PCT.esc(v.Status || 'ใช้งาน')}</span></td>
+                ${isMgr ? `<td><button class="btn btn-outline btn-sm" onclick="AdminApp.openVehicleModal(${idx})">✏️ แก้ไข</button></td>` : ''}
+              </tr>`;
+          }).join('') || `<tr><td colspan="${isMgr ? 6 : 5}" style="text-align:center;color:var(--muted);">ไม่พบทะเบียนรถ</td></tr>`}
         </tbody>
       </table>`;
+  }
 
-    loadDriveCleanup();
+  async function migrateTo7Workbooks() {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    if (!confirm('ยืนยันสร้างและจัดระเบียบ Google Sheets ครบ 7 ไฟล์ตามแผนก (WB1–WB7)?\n\n• คัดลอกสต็อกรายรถและแท็บนับสต็อกไปไว้ใน WB6 (แยกจากราคาทุนคลังกลาง)\n• คัดลอกบัญชีผู้ใช้ รหัสผ่าน และ Audit Log ไปไว้ใน WB7 (เฉพาะ Manager)\n• สร้างแท็บสรุปยอดรายเดือนอัตโนมัติใน WB3 และ WB5\n• ข้อมูลเดิมปลอดภัย 100% และแอปช่างใช้งานต่อได้ทันทีโดยไม่สะดุด')) return;
+
+    PCT.toast('⏳ กำลังสร้างและจัดระเบียบ Google Sheets ทั้ง 7 ไฟล์ (ใช้เวลาประมาณ 10–25 วินาที)...', 'info');
+    const res = await PCT.api('migrateTo7Workbooks', {});
+    if (!res.ok) {
+      if (String(res.error || '').toLowerCase().includes('unknown action')) {
+        return PCT.toast('กรุณาคัดลอกไฟล์ apps-script/Code.gs (v3.7) ไปวางและกด Deploy New Version บน Google Apps Script ก่อนกดปุ่มนี้ครับ', 'warning');
+      }
+      return PCT.toast(res.error || 'จัดระเบียบ 7 ชีทไม่สำเร็จ', 'error');
+    }
+    const b = await PCT.api('bootstrap');
+    if (b.ok) state.boot = b;
+    syncWorkbookLinkButtons();
+    renderSettings();
+    PCT.toast(`🎉 จัดระเบียบครบ 7 ชีท (WB1–WB7) สำเร็จ! ซิงก์แท็บรถ ${res.syncedVanTabs || 0} คันเรียบร้อย`, 'success');
   }
 
   async function loadDriveCleanup() {
@@ -2339,15 +3786,57 @@
     PCT.toast('บันทึกข้อมูลผู้ใช้งานและรหัสผ่านเรียบร้อย!', 'success');
   }
 
-  function openAddVehicleModal() {
-    const plate = prompt('กรอกทะเบียนรถใหม่ที่ต้องการเพิ่ม:');
-    if (!plate || !plate.trim()) return;
-    PCT.api('saveVehicle', { plate: plate.trim() }).then(async res => {
-      if (!res.ok) return PCT.toast(res.error, 'error');
-      const b = await PCT.api('bootstrap');
-      if (b.ok) { state.boot = b; populatePlateSelects(); renderSettings(); }
-      PCT.toast(`เพิ่มรถทะเบียน ${res.plate} เรียบร้อยแล้ว`, 'success');
+  function openVehicleModal(editIdx) {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    const v = (editIdx != null && state.boot.vehicles[editIdx]) ? state.boot.vehicles[editIdx] : null;
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <h3 style="margin:0;">🚚 ${v ? `แก้ไขข้อมูลรถทะเบียน: ${PCT.esc(v.Plate_No)}` : 'เพิ่มรถใหม่เข้าระบบ'}</h3>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>ทะเบียนรถ *</label><input id="veh-plate" class="input" value="${PCT.esc(v ? v.Plate_No : '')}" placeholder="เช่น 4ฒฌ3421" style="font-weight:800;" /></div>
+        <div class="field"><label>สาขา (Site)</label><input id="veh-site" class="input" value="${PCT.esc(v ? (v.Site || 'Bangna 邦纳') : 'Bangna 邦纳')}" /></div>
+        <div class="field"><label>ชื่อคนขับ / หัวหน้าทีม</label><input id="veh-driver" class="input" value="${PCT.esc(v ? (v.Driver_Name || '') : '')}" /></div>
+        <div class="field"><label>เบอร์โทรประจำรถ</label><input id="veh-phone" class="input" value="${PCT.esc(v ? PCT.fmtPhone(v.Phone || '') : '')}" /></div>
+        <div class="field"><label>สถานะรถ</label>
+          <select id="veh-status" class="input">
+            <option value="ใช้งาน" ${!v || v.Status !== 'งดใช้' ? 'selected' : ''}>ใช้งานปกติ</option>
+            <option value="งดใช้" ${v && v.Status === 'งดใช้' ? 'selected' : ''}>ซ่อมบำรุง / งดใช้</option>
+          </select>
+        </div>
+        <div class="field"><label>หมายเหตุ</label><input id="veh-note" class="input" value="${PCT.esc(v ? (v.Note || '') : '')}" /></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button class="btn btn-primary" onclick="AdminApp.submitVehicle('${PCT.esc(v ? (v.Vehicle_ID || '') : '')}', '${PCT.esc(v ? (v.Plate_No || '') : '')}')">💾 บันทึกข้อมูลรถ</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function submitVehicle(vehicleId, oldPlate) {
+    if (!PCT.isManager()) return PCT.toast(T('adm.manager_only'), 'error');
+    const plate = $('veh-plate').value.trim();
+    if (!plate) return PCT.toast('กรุณากรอกทะเบียนรถ', 'error');
+    const res = await PCT.api('saveVehicle', {
+      vehicleId,
+      oldPlate,
+      plate,
+      site: $('veh-site').value.trim() || 'Bangna 邦纳',
+      driverName: $('veh-driver').value.trim(),
+      phone: PCT.fmtPhone($('veh-phone').value.trim()),
+      status: $('veh-status').value,
+      note: $('veh-note').value.trim()
     });
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกข้อมูลรถไม่สำเร็จ', 'error');
+    closeModal();
+    const b = await PCT.api('bootstrap');
+    if (b.ok) { state.boot = b; populatePlateSelects(); renderSettings(); }
+    PCT.toast(`✅ บันทึกข้อมูลรถทะเบียน ${res.plate} เรียบร้อยแล้ว`, 'success');
+  }
+
+  function openAddVehicleModal() {
+    openVehicleModal();
   }
 
   function promptApiUrl() {
@@ -2367,9 +3856,12 @@
 
   function renderCatalogTable() {
     const grp = ($('cat-filter-group') && $('cat-filter-group').value) || '';
+    const act = ($('cat-filter-active') && $('cat-filter-active').value) || '';
     const q = ($('cat-search') && $('cat-search').value.trim().toLowerCase()) || '';
     const list = (state.catalogAdmin || []).filter(it => {
       if (grp && it.category !== grp) return false;
+      const isAct = it.active === 'ไม่' ? 'ไม่' : 'ใช่';
+      if (act && isAct !== act) return false;
       if (q && !`${it.id} ${it.nameTh} ${it.nameEn} ${it.nameZh} ${it.stockSku}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -2452,9 +3944,47 @@
   function closePrint() { $('print-overlay').classList.add('hidden'); }
 
   window.AdminApp = {
-    toggleSidebar, closeMobileSidebar, goPage, refreshCurrent,
+    toggleSidebar, closeMobileSidebar, goPage, refreshCurrent, setPager,
+    globalJumpJob, globalJumpDoc, globalJumpTf, globalJumpSku,
+    jumpToPendingJobs, jumpToPendingTransfers,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
-    loadJobs, inspectJob, saveJobCustomerDraft, confirmJobQa, voidJob, restoreVoidJob, convertJobToDoc,
+    setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv,
+    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, voidJob, restoreVoidJob, convertJobToDoc,
+    openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
+    addEditJobCatalogItem() {
+      const id = $('ej-pick-cat').value;
+      if (!id) return;
+      const c = (state.boot.catalog || []).find(x => x.id === id);
+      if (!c) return;
+      state.editJobItems.push({
+        itemId: c.id, isCustom: false, name: c.nameTh, qty: 1, unit: c.unit || 'ชิ้น',
+        unitPrice: Number(c.price || 0), itemDiscountPct: 0, stockSku: c.stockSku || ''
+      });
+      $('ej-pick-cat').value = '';
+      renderEditJobItems();
+    },
+    addEditJobCustomItem() {
+      state.editJobItems.push({ itemId: 'CUSTOM', isCustom: true, name: '', qty: 1, unit: 'งาน', unitPrice: 0, itemDiscountPct: 0, stockSku: '' });
+      renderEditJobItems();
+    },
+    removeEditJobItem(i) { state.editJobItems.splice(i, 1); renderEditJobItems(); },
+    addEditJobMaterial() {
+      const sku = $('ej-pick-mat').value;
+      if (!sku) return;
+      if (state.editJobMaterials.some(m => m.stockSku === sku)) return PCT.toast('มี SKU นี้อยู่ในรายการแล้ว', 'warning');
+      const rule = (PCT.CONFIRMABLE_STOCK_RULES || {})[sku] || {};
+      state.editJobMaterials.push({
+        stockSku: sku,
+        itemName: rule.labelTh || sku,
+        unit: rule.vanUnit || 'ชิ้น',
+        freePkgQty: 0,
+        billedQty: 0,
+        actualQty: 1
+      });
+      $('ej-pick-mat').value = '';
+      renderEditJobMaterials();
+    },
+    removeEditJobMat(i) { state.editJobMaterials.splice(i, 1); renderEditJobMaterials(); },
     loadCatalogAdmin, renderCatalogTable, openCatalogEditModal, submitCatalogItem,
     openAdminCreateJobModal, submitAdminCreateJob,
     addAdminOrderItem() {
@@ -2474,8 +4004,26 @@
       PCT.toast('New Edit Code: ' + res.editCode, 'success');
       loadJobs();
     },
+    setDocDatePreset, onDocCustomDateChange, resetDocFilters, renderDocumentsTable, exportDocsCsv,
     openManualDocModal, renderManualLines, submitManualDoc, voidDoc,
-    openEditDocCustomerModal, submitEditDocCustomer,
+    openEditDocCustomerModal, renderEditDocLines, renderEditDocTotals, submitEditDocCustomer,
+    addEditDocFromCatalog() {
+      const c = (state.boot.catalog || []).find(x => x.id === $('eddoc-pick-cat').value);
+      if (!c) return;
+      state.editDocItems.push({ code: c.id, name: c.nameTh, qty: 1, unit: c.unit || 'ชิ้น', unitPrice: Number(c.price || 0), discount: 0 });
+      renderEditDocLines();
+    },
+    addEditDocBlank() {
+      state.editDocItems.push({ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discount: 0 });
+      renderEditDocLines();
+    },
+    setEditDocField(i, k, v) {
+      if (state.editDocItems[i]) {
+        state.editDocItems[i][k] = v;
+        renderEditDocTotals();
+      }
+    },
+    removeEditDocLine(i) { state.editDocItems.splice(i, 1); renderEditDocLines(); },
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
     copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, downloadChromeExtensionZip, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
@@ -2490,9 +4038,15 @@
     addManualBlank() { state.manualItems.push({ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discount: 0 }); renderManualLines(); },
     setManualField(i, k, v) { state.manualItems[i][k] = v; },
     removeManualLine(i) { state.manualItems.splice(i, 1); renderManualLines(); },
+    renderWarehouseTable, renderVansTable, exportWarehouseCsv,
+    openEditSkuModal, previewEditSkuVanCost, submitEditSku,
     openCreateSkuModal, previewSkuVanCost, submitCreateSku,
     openStockInModal, submitStockIn, openEditCapModal, saveVehicleCap,
-    decideTransfer, loadLedger, exportLedgerCsv, loadAuditForm, recalcAuditRow, submitAudit,
+    resetTransferFilters, renderTransfersTable, openInspectTransferModal, submitAdjustedTransfer, decideTransfer,
+    resetLedgerFilters, loadLedger, renderLedgerTable, exportLedgerCsv,
+    loadAuditForm, filterAuditFormRows, recalcAuditRow, submitAudit, renderAuditsHistory,
+    loadKnowledgeAdmin, setKnowledgeTab, renderKnowledgeAdmin, openKnowledgeEditModal, submitKnowledgeItem, deleteKnowledgeItem,
+    migrateTo7Workbooks, renderUsersTable, renderVehiclesTable, openVehicleModal, submitVehicle,
     saveCompanyConfig, openUserModal, saveUser, openAddVehicleModal, saveApiUrl,
     loadDriveCleanup, cleanupDrive, wipeApprovedDailyMedia, closeModal, closePrint
   };

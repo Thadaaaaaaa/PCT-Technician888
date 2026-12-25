@@ -1,6 +1,6 @@
 window.PCT_CONFIG = {
   appName: 'PCT v3',
-  version: '3.5.0',
+  version: '3.7.0',
   apiMode: 'gas', // 'gas' (Google Apps Script) | future: 'supabase'
   apiUrl: 'https://script.google.com/macros/s/AKfycbz3NNqb8zRf_3xv-7ulNCYhPNufI-Ju_g96s6y-GiTJI0e7Vui3X1InccYWxbXaREje/exec',
 
@@ -9,7 +9,9 @@ window.PCT_CONFIG = {
     inventory:   'https://docs.google.com/spreadsheets/d/1z-4PJbWGgiffqCafRkF9vahrPIRPpA-udJBMnGO8fJ0/edit',
     jobs:        'https://docs.google.com/spreadsheets/d/15AfnDARQLZN-wMPfk6Fdg6crAvsBFB1Ez0gJtmYMcRo/edit',
     knowledge:   'https://docs.google.com/spreadsheets/d/19u1BqX6yKBDqzm1xsRH5S_FRA8MQKRzmegcHvim6ns8/edit',
-    taxInvoices: 'https://docs.google.com/spreadsheets/d/1U_CLRcYbNUtSEDzZpQ3shZi4XhQsz0vtCRyCelsW1VQ/edit' // Workbook 5: แยกไฟล์ใบกำกับภาษีเฉพาะบัญชี
+    taxInvoices: 'https://docs.google.com/spreadsheets/d/1U_CLRcYbNUtSEDzZpQ3shZi4XhQsz0vtCRyCelsW1VQ/edit', // Workbook 5: แยกไฟล์ใบกำกับภาษีเฉพาะบัญชี
+    vanStock:    '', // Workbook 6: สต็อกรายรถและตรวจนับ (สร้างอัตโนมัติเมื่อกดแยก 7 ชีท)
+    systemAuth:  ''  // Workbook 7: ผู้ใช้งาน รหัสผ่าน & ตั้งค่าระบบ (เฉพาะ Manager)
   },
 
   drive: {
