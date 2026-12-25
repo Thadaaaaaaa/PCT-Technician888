@@ -537,8 +537,11 @@
     const m = {
       PRE_INSTALL: '<span class="badge badge-purple">ความเสี่ยงล่วงหน้า</span>',
       PENDING_REVIEW: '<span class="badge badge-amber">รอตรวจสลิป</span>',
-      APPROVED: '<span class="badge badge-blue">ตรวจผ่านแล้ว</span>',
+      APPROVED: '<span class="badge badge-blue">QA ผ่าน</span>',
+      QA_NOT_PASS: '<span class="badge badge-red">❌ ไม่ผ่าน QA</span>',
       INVOICED: '<span class="badge badge-green">ออกบิลแล้ว</span>',
+      CANCELLED: '<span class="badge badge-red">🚫 ยกเลิกหน้างาน</span>',
+      RESCHEDULED: '<span class="badge badge-amber">📅 เลื่อนนัด</span>',
       VOID: '<span class="badge badge-red">ยกเลิก (VOID)</span>'
     };
     return m[st] || `<span class="badge badge-gray">${PCT.esc(st)}</span>`;
@@ -882,6 +885,24 @@
         <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิดหน้าต่าง</button>
       </div>
 
+      ${String(j.Category || '').toLowerCase() === 'air' ? `
+        <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
+          <span>❄️ <strong>Old Unit from Cx:</strong> <span class="badge badge-blue">${PCT.esc(f.Old_Unit_Cx || j.Old_Unit_Cx || 'No have')}</span></span>
+          ${f.Survey_Cx_Not_Home === 'ใช่' ? '<span>🏠 <strong>Satisfaction:</strong> <span class="badge badge-amber">CX not at home</span></span>' : ''}
+        </div>` : (f.Survey_Cx_Not_Home === 'ใช่' ? `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;">🏠 <strong>แบบประเมิน:</strong> <span class="badge badge-amber">CX not at home</span></div>` : '')}
+
+      ${(j.Review_Status === 'QA_NOT_PASS' || j.QA_Result === 'Not Pass') ? `
+        <div style="background:#FEF2F2;border:1.5px solid #EF4444;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:800;color:#991B1B;">❌ เคสไม่ผ่าน QA (Not Pass) — แสดงแจ้งเตือนบนหน้าช่างแล้ว</div>
+          <div style="font-size:13px;color:#7F1D1D;margin-top:3px;">เหตุผล: ${PCT.esc(j.QA_Not_Pass_Reason || '-')}</div>
+        </div>` : ''}
+
+      ${(j.Review_Status === 'CANCELLED' || j.Review_Status === 'RESCHEDULED') ? `
+        <div style="background:#FFF7ED;border:1.5px solid #FB923C;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:800;color:#9A3412;">${j.Review_Status === 'CANCELLED' ? '🚫 งานถูกยกเลิกหน้างาน (CANCELLED)' : '📅 งานขอเลื่อนนัด (RESCHEDULED)'}</div>
+          <div style="font-size:13px;color:#7C2D12;margin-top:3px;">เหตุผล: ${PCT.esc(f.Cancel_Reason || customRiskNote || '-')}</div>
+        </div>` : ''}
+
       ${String(j.Category || '').toLowerCase() === 'washer' ? `
         <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
           <span>⚡ <strong>Wire and plug in (WM):</strong> <span class="badge ${f.WM_Wire_Plug === 'Yes' ? 'badge-green' : 'badge-gray'}">${PCT.esc(f.WM_Wire_Plug || 'No')}</span></span>
@@ -995,8 +1016,11 @@
           ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
             <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า (ยังไม่ยืนยัน)</button>
           ` : ''}
-          ${j.Review_Status === 'PENDING_REVIEW' ? `
-            <button class="btn btn-primary" onclick="AdminApp.confirmJobQa(${idx})">✅ ยืนยันเคสถูกต้อง (QA ผ่าน)</button>
+          ${j.Review_Status === 'PENDING_REVIEW' || j.Review_Status === 'QA_NOT_PASS' ? `
+            <button class="btn btn-primary" onclick="AdminApp.confirmJobQa(${idx})">✅ ยืนยันเคสถูกต้อง (QA Pass)</button>
+          ` : ''}
+          ${j.Review_Status !== 'VOID' && j.Review_Status !== 'CANCELLED' && j.Review_Status !== 'RESCHEDULED' ? `
+            <button class="btn btn-danger" onclick="AdminApp.markJobQaNotPass(${idx})">❌ ไม่ผ่าน QA (Not Pass)</button>
           ` : ''}
           ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
             <button class="btn btn-outline" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
@@ -1423,10 +1447,12 @@
   async function confirmJobQa(idx) {
     const j = state.jobs[idx];
     if (!j) return;
-    if (!confirm(`ยืนยันว่าตรวจสอบข้อมูลและรูปหลักฐานของ ${j.SO_Number} ครบถ้วนถูกต้องแล้ว (เปลี่ยนสถานะเป็น APPROVED)?`)) return;
+    if (!confirm(`ยืนยันว่าตรวจสอบข้อมูลและรูปหลักฐานของ ${j.SO_Number} ครบถ้วนถูกต้องแล้ว (QA Pass)?`)) return;
     const res = await PCT.api('reviewJob', {
       jobId: j.Job_ID,
       status: 'APPROVED',
+      qaResult: 'Pass',
+      qaNotPassReason: '',
       customerName: $('rev-cname').value.trim() || j.Customer_Name,
       customerPhone: PCT.fmtPhone($('rev-cphone').value.trim()),
       customerTaxId: $('rev-ctax').value.trim(),
@@ -1435,7 +1461,25 @@
     });
     if (!res.ok) return PCT.toast(res.error || 'ยืนยันเคสไม่สำเร็จ', 'error');
     closeModal();
-    PCT.toast(`✅ ยืนยันเคส ${j.SO_Number} ถูกต้อง (QA ผ่าน) เรียบร้อยแล้ว!`, 'success');
+    PCT.toast(`✅ ยืนยันเคส ${j.SO_Number} ถูกต้อง (QA Pass) และบันทึกพร้อมส่ง Feishu แล้ว!`, 'success');
+    loadJobs();
+  }
+
+  async function markJobQaNotPass(idx) {
+    const j = state.jobs[idx];
+    if (!j) return;
+    const reason = prompt(`❌ ระบุเหตุผลที่ไม่ผ่าน QA สำหรับ Order ${j.SO_Number}\n(เหตุผลนี้จะแสดงในหน้า ID ทีมช่าง และส่งลง Feishu ช่อง QA Not Pass Reason):`, j.QA_Not_Pass_Reason || '');
+    if (reason === null) return;
+    if (!reason.trim()) return PCT.toast('กรุณาระบุเหตุผลที่ไม่ผ่าน QA', 'warning');
+    const res = await PCT.api('reviewJob', {
+      jobId: j.Job_ID,
+      status: 'QA_NOT_PASS',
+      qaResult: 'Not Pass',
+      qaNotPassReason: reason.trim()
+    });
+    if (!res.ok) return PCT.toast(res.error || 'บันทึกไม่ผ่าน QA ไม่สำเร็จ', 'error');
+    closeModal();
+    PCT.toast(`❌ บันทึกเคส ${j.SO_Number} เป็น "Not Pass" แล้ว (แสดงบนหน้าช่าง + พร้อมวาง Feishu)`, 'warning');
     loadJobs();
   }
 
@@ -2001,14 +2045,27 @@
     }
     if (/time\s*consuming|耗时/.test(hl)) return skipCol('timeConsuming');
     if (/reason\s*for\s*overtime|超时原因/.test(hl)) return skipCol('overtimeReason');
-    if (/old\s*unit\s*from\s*cx/.test(hl)) return skipCol('oldUnitCx');
-    if (/qa\s*not\s*pass|不通过原因/.test(hl)) return skipCol('qaNotPassReason');
-    if (/qa\s*result|质检结果/.test(hl)) return skipCol('qaResult');
+    if (/old\s*unit\s*from\s*cx/.test(hl)) {
+      return textCol('oldUnitCx', (f && f.Old_Unit_Cx) || (j && j.Old_Unit_Cx) || 'No have');
+    }
+    if (/qa\s*not\s*pass|不通过原因/.test(hl)) {
+      const qaR = String((j && j.QA_Result) || '').trim();
+      const reason = String((j && j.QA_Not_Pass_Reason) || '').trim();
+      if (qaR === 'Not Pass' || reason) return textCol('qaNotPassReason', reason || 'No');
+      return skipCol('qaNotPassReason');
+    }
+    if (/qa\s*result|质检结果/.test(hl)) {
+      const qaR = String((j && j.QA_Result) || ((j && (j.Review_Status === 'APPROVED' || j.Review_Status === 'INVOICED')) ? 'Pass' : (j && j.Review_Status === 'QA_NOT_PASS' ? 'Not Pass' : ''))).trim();
+      return qaR ? textCol('qaResult', qaR) : skipCol('qaResult');
+    }
 
     if (/mi\s*home|是否连接米家/.test(hl)) {
       return fileCol('miHome', byTag.MI_HOME_APP, 'MiHome');
     }
     if (/satisfaction|服务满意表/.test(hl)) {
+      if (f && (f.Survey_Cx_Not_Home === 'ใช่' || f.Survey_Cx_Not_Home === true || f.Survey_Cx_Not_Home === 'CX not at home')) {
+        return textCol('satisfaction', 'CX not at home');
+      }
       const sv = byTag.SURVEY_PHOTO || (f && f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL, label: 'SatisfactionForm' } : null);
       return fileCol('satisfaction', sv, 'SatisfactionForm');
     }
@@ -2363,11 +2420,11 @@
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=361`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=380`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=361').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=380').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -4040,7 +4097,7 @@
     jumpToPendingJobs, jumpToPendingTransfers,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
     setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv,
-    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc,
+    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc,
     openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
     addEditJobCatalogItem() {
       const id = $('ej-pick-cat').value;

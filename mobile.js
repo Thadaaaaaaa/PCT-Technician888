@@ -128,6 +128,7 @@
 
   const PRODUCT_PHOTO_SLOTS = {
     air: [
+      { tag: 'OLD_UNIT_SPOT', kind: 'image', required: true, filePrefix: 'จุดแอร์เก่า', label: { th: '📷 รูปจุดติดตั้ง / จุดแอร์เก่า (บังคับทุกงานแอร์)', en: 'Installation Spot / Old AC Unit Area (Mandatory)', zh: '旧空调/安装位置现场照（必填）' } },
       { tag: 'IDU_16C',     kind: 'image', label: { th: 'รูปคอยล์เย็น (IDU) ภาพกว้าง 16°C / สายไฟ / ท่อ', en: 'Indoor Unit (IDU) Wide Shot 16°C / Pipes', zh: '室内机 (IDU) 16°C 全景/管线照' } },
       { tag: 'ODU_WIDE',    kind: 'image', label: { th: 'รูปคอยล์ร้อน (ODU) ภาพกว้าง / สายไฟ / ท่อ', en: 'Outdoor Unit (ODU) Wide Shot / Pipes', zh: '室外机 (ODU) 全景/管线照' } },
       { tag: 'VACUUM_APP',  kind: 'image', label: { th: 'ภาพแวคคั่มสำเร็จผ่านแอป', en: 'Vacuum Completed Proof (App)', zh: 'App 抽真空完成截图/照片' } },
@@ -190,6 +191,10 @@
     extraMaterialSkus: [],
     materialUsageConfirmed: false,
     wmFrontCheck: { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' },
+    oldUnitCx: 'No have',
+    surveyCxNotHome: false,
+    jobOutcome: 'NORMAL',
+    cancelPhotos: [],
     checklist: {},
     riskWaiver: {},
     survey: {},
@@ -610,10 +615,13 @@
         document.querySelectorAll('#survey-mode-tabs .cat-tab').forEach(x => x.classList.remove('active'));
         b.classList.add('active');
         state.surveyMode = b.dataset.smode;
+        state.surveyCxNotHome = (state.surveyMode === 'not_home');
+        if (state.surveyCxNotHome) state.surveyCompleted = true;
         $('survey-device-box').classList.toggle('hidden', state.surveyMode !== 'device' || state.surveyLocked);
         $('survey-online-box').classList.toggle('hidden', state.surveyMode !== 'online');
+        if ($('survey-not-home-box')) $('survey-not-home-box').classList.toggle('hidden', state.surveyMode !== 'not_home');
         if (state.surveyMode === 'online') renderOnlineSurveyQr();
-        else if (!state.surveyLocked && state.sigs.survey) setTimeout(() => state.sigs.survey.resize(true), 60);
+        else if (state.surveyMode === 'device' && !state.surveyLocked && state.sigs.survey) setTimeout(() => state.sigs.survey.resize(true), 60);
         scheduleAutoSave();
       });
     });
@@ -985,7 +993,99 @@
     }
   }
 
+  function setJobOutcome(mode) {
+    state.jobOutcome = mode || 'NORMAL';
+    document.querySelectorAll('#job-outcome-tabs .survey-opt').forEach(b => b.classList.toggle('selected', b.dataset.outcome === state.jobOutcome));
+    const isQuick = state.jobOutcome === 'CANCELLED' || state.jobOutcome === 'RESCHEDULED';
+    if ($('quick-cancel-box')) $('quick-cancel-box').classList.toggle('hidden', !isQuick);
+    if ($('step1-normal-actions')) $('step1-normal-actions').classList.toggle('hidden', isQuick);
+  }
+
+  async function onCancelPhotosSelected(input) {
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+    if (!Array.isArray(state.cancelPhotos)) state.cancelPhotos = [];
+    for (const file of files) {
+      try {
+        const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
+        state.cancelPhotos.push({ id: 'CN_' + Date.now() + '_' + state.cancelPhotos.length, dataUrl: compressed });
+      } catch (e) { PCT.toast('Image error: ' + e.message, 'error'); }
+    }
+    input.value = '';
+    renderCancelPhotosPreview();
+  }
+
+  function removeCancelPhoto(idx) {
+    if (!Array.isArray(state.cancelPhotos)) return;
+    state.cancelPhotos.splice(idx, 1);
+    renderCancelPhotosPreview();
+  }
+
+  function renderCancelPhotosPreview() {
+    const box = $('cancel-photos-preview');
+    if (!box) return;
+    box.innerHTML = (state.cancelPhotos || []).map((p, i) => `
+      <div style="position:relative;width:82px;height:82px;border-radius:8px;overflow:hidden;border:1px solid #CBD5E1;">
+        <img src="${p.dataUrl}" style="width:100%;height:100%;object-fit:cover;" />
+        <button type="button" onclick="MobileApp.removeCancelPhoto(${i})" style="position:absolute;top:2px;right:2px;background:#DC2626;color:#fff;border:none;border-radius:99px;width:20px;height:20px;font-size:11px;cursor:pointer;">✕</button>
+      </div>`).join('');
+  }
+
+  async function submitQuickCancelOrReschedule() {
+    const check = checkOrderInput(true);
+    if (!check.valid) return;
+    const reason = ($('j-cancel-reason') && $('j-cancel-reason').value.trim()) || '';
+    if (!reason) return PCT.toast('กรุณาระบุเหตุผลการยกเลิก / เลื่อนนัด', 'error');
+    if (!state.cancelPhotos || !state.cancelPhotos.length) {
+      return PCT.toast('กรุณาถ่ายหรือแนบรูปหน้างานอย่างน้อย 1 รูป', 'error');
+    }
+    const btn = $('btn-submit-quick-cancel');
+    if (btn) btn.disabled = true;
+    try {
+      PCT.toast('⏳ กำลังอัปโหลดรูปและบันทึกสถานะงาน...', 'info');
+      const mediaList = state.cancelPhotos.map((p, i) => ({
+        tag: `CANCEL_PHOTO_${i + 1}`,
+        label: `${state.jobOutcome}_${i + 1}`,
+        type: 'image',
+        fileName: `${state.jobOutcome}_${check.normalized}_${i + 1}.jpg`,
+        dataUrl: p.dataUrl
+      }));
+      const payload = {
+        soNumber: check.normalized,
+        serviceDate: $('j-date').value || PCT.todayStr(),
+        plateNo: $('j-plate').value,
+        category: $('j-category').value,
+        customerName: $('j-cust-name').value.trim() || '-',
+        customerPhone: $('j-cust-phone').value.trim(),
+        items: [],
+        actualMaterials: [],
+        materialUsageConfirmed: false,
+        jobOutcome: state.jobOutcome,
+        cancelReason: reason,
+        customRiskNote: reason,
+        oldUnitCx: 'No have',
+        surveyCxNotHome: false
+      };
+      const res = await executeJobUploadAndSubmit(payload, mediaList);
+      if (res && res.ok) {
+        PCT.toast(`✅ บันทึก${state.jobOutcome === 'CANCELLED' ? 'ยกเลิกงาน' : 'เลื่อนนัด'} ${check.normalized} เรียบร้อยแล้ว!`, 'success');
+        startFreshDraft();
+      } else {
+        PCT.toast('บันทึกไม่สำเร็จ กรุณาลองใหม่', 'error');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function setOldUnitCx(val) {
+    state.oldUnitCx = val || 'No have';
+    document.querySelectorAll('#old-unit-opts .survey-opt').forEach(b => b.classList.toggle('selected', b.dataset.oldunit === state.oldUnitCx));
+    scheduleAutoSave();
+  }
+
   function renderWmFrontCheck() {
+    if ($('old-unit-cx-box')) $('old-unit-cx-box').classList.toggle('hidden', ($('j-category') && $('j-category').value) !== 'air');
     const box = $('wm-front-checklist-box');
     if (!box) return;
     const isWm = ($('j-category') && $('j-category').value) === 'washer';
@@ -2340,6 +2440,10 @@
     const plate = $('j-plate').value;
     const custName = $('j-cust-name').value.trim();
     if (!custName) { goStep(1); return PCT.toast('Please enter customer name', 'error'); }
+    if ($('j-category').value === 'air' && !state.photos.OLD_UNIT_SPOT) {
+      goStep(7);
+      return PCT.toast('📷 บังคับถ่ายรูป "จุดติดตั้ง / จุดแอร์เก่า" ทุกงานแอร์ก่อนปิดงาน', 'warning');
+    }
     if (!state.materialUsageConfirmed) {
       goStep(8);
       setTimeout(() => {
@@ -2373,7 +2477,8 @@
           });
         }
       } else if (state.photos[s.tag]) {
-        mediaList.push({ tag: s.tag, label: L(s.label), type: 'image', dataUrl: state.photos[s.tag] });
+        const customName = s.filePrefix ? `${s.filePrefix}_${so}.jpg` : undefined;
+        mediaList.push({ tag: s.tag, label: L(s.label), type: 'image', fileName: customName, dataUrl: state.photos[s.tag] });
       }
     });
     if (state.sigs.cust && !state.sigs.cust.isEmpty()) mediaList.push({ tag: 'SIG_CUST', label: 'Cust Sig', type: 'image', dataUrl: state.sigs.cust.toDataURL() });
@@ -2412,6 +2517,9 @@
       wmWaterSystem: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.waterSystem) || 'Yes') : '',
       wmInletPipe: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.inletPipe) || 'No') : '',
       wmDrainPipe: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.drainPipe) || 'No') : '',
+      oldUnitCx: ($('j-category').value === 'air') ? (state.oldUnitCx || 'No have') : 'No have',
+      surveyCxNotHome: Boolean(state.surveyCxNotHome || state.surveyMode === 'not_home'),
+      jobOutcome: 'NORMAL',
       surveyCategory: ($('j-category') && $('j-category').value) || 'air',
       surveyMode: state.surveyMode
     };
@@ -2743,6 +2851,9 @@
       PENDING_REVIEW: ['badge-amber', 'PENDING_REVIEW'],
       APPROVED: ['badge-blue', 'APPROVED'],
       INVOICED: ['badge-green', 'INVOICED'],
+      QA_NOT_PASS: ['badge-red', '❌ ไม่ผ่าน QA'],
+      CANCELLED: ['badge-red', '🚫 ยกเลิกงาน'],
+      RESCHEDULED: ['badge-amber', '📅 เลื่อนนัด'],
       VOID: ['badge-red', 'VOID']
     };
     const groups = groupByDate(filteredJobs, j => j.Service_Date);
@@ -2755,15 +2866,24 @@
         const realIdx = state.myJobs.indexOf(j);
         const st = stMap[j.Review_Status] || ['badge-gray', j.Review_Status];
         const canEdit = j.Review_Status === 'PENDING_REVIEW' || j.Review_Status === 'APPROVED';
+        const isQaFail = j.Review_Status === 'QA_NOT_PASS' || String(j.QA_Result || '') === 'Not Pass';
+        const isQaPass = String(j.QA_Result || '') === 'Pass' || j.Review_Status === 'APPROVED' || j.Review_Status === 'INVOICED';
         return `
-          <div class="line-card">
+          <div class="line-card" ${isQaFail ? 'style="border:1.5px solid #EF4444;background:#FEF2F2;"' : ''}>
             <div class="line-head">
               <div>
                 <strong>${PCT.esc(j.SO_Number)}</strong> <span style="font-size:11px;color:var(--muted);">(${PCT.esc(j.Job_ID)})</span><br/>
                 <span style="font-size:12px;">${PCT.esc(j.Customer_Name || '-')} • ${PCT.esc(j.Plate_No)}</span>
               </div>
-              <span class="badge ${st[0]}">${st[1]}</span>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+                ${isQaPass && !isQaFail ? '<span class="badge badge-green">✅ QA Pass</span>' : ''}
+                <span class="badge ${st[0]}">${st[1]}</span>
+              </div>
             </div>
+            ${isQaFail ? `
+              <div style="margin-top:8px;background:#FEE2E2;border:1px solid #FCA5A5;border-radius:8px;padding:8px 10px;font-size:12px;color:#991B1B;">
+                <strong>❌ ไม่ผ่าน QA (แจ้งเพื่อปรับปรุงในเคสถัดไป):</strong> ${PCT.esc(j.QA_Not_Pass_Reason || 'กรุณาตรวจสอบมาตรฐานงานกับหัวหน้าทีม')}
+              </div>` : ''}
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px;">
               <span>${(j.items || []).length} items ${j.Linked_Doc_No ? `• <strong>${PCT.esc(j.Linked_Doc_No)}</strong>` : ''}</span>
               <strong style="color:var(--primary);font-size:15px;">฿${PCT.fmtMoney(j.Grand_Total)}</strong>
@@ -3458,7 +3578,7 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, proceedFromStep6, setWmFrontCheck, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
+    goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {

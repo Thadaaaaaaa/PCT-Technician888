@@ -235,9 +235,12 @@
                   <option value="">ทุกสถานะ</option>
                   <option value="PENDING_REVIEW">⏳ รอตรวจสอบ (PENDING_REVIEW)</option>
                   <option value="PRE_INSTALL">⚠️ ความเสี่ยงล่วงหน้า (PRE_INSTALL)</option>
-                  <option value="APPROVED">✅ อนุมัติแล้ว (APPROVED)</option>
+                  <option value="APPROVED">✅ QA ผ่าน (APPROVED)</option>
+                  <option value="QA_NOT_PASS">❌ ไม่ผ่าน QA (QA_NOT_PASS)</option>
                   <option value="INVOICED">🧾 ออกบิลแล้ว (INVOICED)</option>
-                  <option value="VOID">❌ ยกเลิกแล้ว (VOID)</option>
+                  <option value="CANCELLED">🚫 ยกเลิกงานหน้างาน (CANCELLED)</option>
+                  <option value="RESCHEDULED">📅 เลื่อนนัด (RESCHEDULED)</option>
+                  <option value="VOID">❌ ยกเลิกบิล (VOID)</option>
                 </select>
                 <select id="filter-job-cat" class="input" onchange="AdminApp.renderJobsTable()">
                   <option value="">ทุกหมวดสินค้า</option>
@@ -652,12 +655,12 @@
     <div id="print-pages"></div>
   </div>
 
-  <script src="./vendor/pct-export.js?v=370"></script>
-  <script src="./config.js?v=370"></script>
-  <script src="./i18n.js?v=370"></script>
-  <script src="./db.js?v=370"></script>
-  <script src="./catalog-seed.js?v=370"></script>
-  <script src="./shared.js?v=370"></script>
-  <script src="./admin.js?v=370"></script>
+  <script src="./vendor/pct-export.js?v=380"></script>
+  <script src="./config.js?v=380"></script>
+  <script src="./i18n.js?v=380"></script>
+  <script src="./db.js?v=380"></script>
+  <script src="./catalog-seed.js?v=380"></script>
+  <script src="./shared.js?v=380"></script>
+  <script src="./admin.js?v=380"></script>
 </body>
 </html>

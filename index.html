@@ -193,7 +193,38 @@
               <textarea id="j-cust-addr" rows="2" placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์"></textarea>
             </div>
           </div>
-          <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
+          <!-- QUICK CANCEL / RESCHEDULE MODE (Skip full workflow -> Reason + Unlimited Timestamped Photos) -->
+          <div style="background:#FFF7ED;border:1.5px solid #FDBA74;border-radius:12px;padding:10px 12px;margin:10px 0;">
+            <div style="font-size:12.5px;font-weight:800;color:#9A3412;margin-bottom:6px;">📋 ประเภทการบันทึกหน้างาน</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="job-outcome-tabs">
+              <button type="button" class="survey-opt selected" data-outcome="NORMAL" onclick="MobileApp.setJobOutcome('NORMAL')">✅ ปิดงานปกติ</button>
+              <button type="button" class="survey-opt" data-outcome="CANCELLED" onclick="MobileApp.setJobOutcome('CANCELLED')">🚫 ยกเลิกงาน</button>
+              <button type="button" class="survey-opt" data-outcome="RESCHEDULED" onclick="MobileApp.setJobOutcome('RESCHEDULED')">📅 เลื่อนนัด</button>
+            </div>
+            <div id="quick-cancel-box" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px dashed #FDBA74;">
+              <div class="field">
+                <label style="color:#9A3412;font-weight:700;">เหตุผลการยกเลิก / เลื่อนนัด *</label>
+                <textarea id="j-cancel-reason" rows="3" placeholder="ระบุเหตุผล เช่น ลูกค้าไม่อยู่บ้าน / หน้างานไม่พร้อม / ลูกค้าขอเลื่อนวัน..."></textarea>
+              </div>
+              <div class="field">
+                <label style="color:#9A3412;font-weight:700;">📷 รูปประกอบหน้างาน (กดเพิ่มได้เรื่อยๆ มีเวลา Timestamp)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                    📸 ถ่ายรูปเพิ่ม
+                    <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onCancelPhotosSelected(this)" />
+                  </label>
+                  <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
+                    🖼️ เลือกรูปจากเครื่อง (หลายรูป)
+                    <input type="file" accept="image/*" multiple style="display:none;" onchange="MobileApp.onCancelPhotosSelected(this)" />
+                  </label>
+                </div>
+                <div id="cancel-photos-preview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
+              </div>
+              <button type="button" id="btn-submit-quick-cancel" class="btn btn-danger btn-block" onclick="MobileApp.submitQuickCancelOrReschedule()">📤 ส่งบันทึกยกเลิก / เลื่อนนัดทันที (ไม่ตัดสต็อก)</button>
+            </div>
+          </div>
+
+          <div class="btn-row" id="step1-normal-actions" style="margin-top:12px;justify-content:space-between;">
             <button type="button" class="btn btn-outline" onclick="MobileApp.preSaveCase()" data-i18n="s1.save_sync">💾 บันทึกข้อมูล & ซิงก์</button>
             <button class="btn btn-primary" onclick="MobileApp.goStep(2)" data-i18n="s1.next">ถัดไป: ใบความเสี่ยงก่อนติดตั้ง →</button>
           </div>
@@ -359,6 +390,18 @@
             <tbody id="cust-items-tbody"></tbody>
           </table>
           <div class="totals-box" id="cust-totals-box"></div>
+
+          <!-- OLD UNIT FROM CX (Air jobs -> Feishu "Old Unit from Cx") -->
+          <div id="old-unit-cx-box" style="margin-top:10px;background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:10px;padding:10px 12px;">
+            <div style="font-size:12.5px;font-weight:800;color:#0F4C81;margin-bottom:6px;">❄️ แอร์เก่าของลูกค้า (Old Unit from Cx — บันทึกลง Feishu)</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="old-unit-opts">
+              <button type="button" class="survey-opt selected" data-oldunit="No have" onclick="MobileApp.setOldUnitCx('No have')">ไม่มี (No have)</button>
+              <button type="button" class="survey-opt" data-oldunit="Dismantle Service Charged" onclick="MobileApp.setOldUnitCx('Dismantle Service Charged')">ชำระค่าบริการถอดแอร์</button>
+              <button type="button" class="survey-opt" data-oldunit="Give the Old Unit to us" onclick="MobileApp.setOldUnitCx('Give the Old Unit to us')">เทิร์นแอร์</button>
+            </div>
+            <div style="font-size:11px;color:#475569;margin-top:5px;">* ทุกงานแอร์ต้องถ่ายรูปจุดติดตั้ง/จุดแอร์เก่าในหน้า 7 ด้วย</div>
+          </div>
+
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.downloadCurrentQuotation()">📥 ดาวน์โหลดใบเสนอราคา (แนบให้ลูกค้า)</button>
           </div>
@@ -406,6 +449,16 @@
           <div class="cat-tabs" id="survey-mode-tabs">
             <button type="button" class="cat-tab active" data-smode="device" data-i18n="s5.mode_device">📱 ประเมินบนหน้าจอนี้ (บังคับเซ็น)</button>
             <button type="button" class="cat-tab" data-smode="online" data-i18n="s5.mode_online">🔗 ลูกค้าสแกนประเมินเอง (ออนไลน์)</button>
+            <button type="button" class="cat-tab" data-smode="not_home">🏠 ลูกค้าไม่อยู่หน้างาน</button>
+          </div>
+
+          <div id="survey-not-home-box" class="hidden" style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:12px;padding:14px;text-align:center;margin:10px 0;">
+            <div style="font-size:15px;font-weight:800;color:#92400E;">🏠 ลูกค้าไม่อยู่หน้างาน (CX not at home)</div>
+            <p style="font-size:12.5px;color:#78350F;margin:6px 0 12px;">ระบบจะบันทึกช่อง Satisfaction Form ใน Feishu เป็น <strong>"CX not at home"</strong> อัตโนมัติ (ไม่ต้องเซ็นชื่อลูกค้า)</p>
+            <div class="btn-row" style="justify-content:space-between;">
+              <button type="button" class="btn btn-ghost" onclick="MobileApp.goStep(4)" data-i18n="common.back">← ย้อนกลับ</button>
+              <button type="button" class="btn btn-primary" onclick="MobileApp.showLineOaPostScreen()">✅ บันทึก & ถัดไป → LINE OA</button>
+            </div>
           </div>
 
           <!-- Saved survey summary bar (Technician can always view or edit/re-sign if misclicked!) -->
@@ -709,14 +762,14 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=370"></script>
-  <script src="./i18n.js?v=370"></script>
-  <script src="./db.js?v=370"></script>
-  <script src="./catalog-seed.js?v=370"></script>
-  <script src="./knowledge-seed.js?v=370"></script>
-  <script src="./product-specs-seed.js?v=370"></script>
-  <script src="./shared.js?v=370"></script>
-  <script src="./mobile.js?v=370"></script>
+  <script src="./config.js?v=380"></script>
+  <script src="./i18n.js?v=380"></script>
+  <script src="./db.js?v=380"></script>
+  <script src="./catalog-seed.js?v=380"></script>
+  <script src="./knowledge-seed.js?v=380"></script>
+  <script src="./product-specs-seed.js?v=380"></script>
+  <script src="./shared.js?v=380"></script>
+  <script src="./mobile.js?v=380"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

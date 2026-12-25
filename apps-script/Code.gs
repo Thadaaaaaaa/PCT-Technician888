@@ -870,20 +870,25 @@ function handleSubmitJob_(sess, payload) {
     if (String(hData[r][0]) === jobId && String(hData[r][23]) === 'PRE_INSTALL') { upgradeRow = r + 1; break; }
   }
 
+  const outcome = String(payload.jobOutcome || 'NORMAL').toUpperCase();
+  const isCancelOrResched = outcome === 'CANCELLED' || outcome === 'RESCHEDULED';
+  ensureHeaders_(shH, ['QA_Result', 'QA_Not_Pass_Reason', 'Old_Unit_Cx']);
+  const hdrH2 = shH.getRange(1, 1, 1, shH.getLastColumn()).getValues()[0];
   const headObj = {
     Job_ID: jobId, SO_Number: so, Service_Date: payload.serviceDate || todayIso_(), Site: 'Bangna 邦纳',
     Category: payload.category || 'air', Tech_ID: sess.userId, Tech_Name: sess.fullName,
     Plate_No: payload.plateNo || sess.defaultPlate || '', Customer_Name: payload.customerName || '',
     Customer_Phone: formatPhoneForSheet_(payload.customerPhone), Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
     Customer_Branch: payload.customerBranch || '', Customer_Address: payload.customerAddress || '',
-    Subtotal: subtotal, Discount_Amount: discount, Discount_Note: payload.discountNote || '',
-    Before_VAT: beforeVat, VAT_Rate: vatRate, VAT_Amount: vatAmt, Grand_Total: grandTotal,
+    Subtotal: isCancelOrResched ? 0 : subtotal, Discount_Amount: isCancelOrResched ? 0 : discount, Discount_Note: payload.discountNote || '',
+    Before_VAT: isCancelOrResched ? 0 : beforeVat, VAT_Rate: vatRate, VAT_Amount: isCancelOrResched ? 0 : vatAmt, Grand_Total: isCancelOrResched ? 0 : grandTotal,
     Payment_Method: payload.paymentMethod || 'TRANSFER',
     Slip_Drive_URL: payload.slipDriveUrl || '', Drive_Folder_URL: payload.driveFolderUrl || '',
-    Review_Status: 'PENDING_REVIEW', Created_At: nowIso, Edit_Code: editCode
+    Review_Status: isCancelOrResched ? outcome : 'PENDING_REVIEW', Created_At: nowIso, Edit_Code: editCode,
+    QA_Result: '', QA_Not_Pass_Reason: '', Old_Unit_Cx: payload.oldUnitCx || 'No have'
   };
-  if (upgradeRow > 0) writeRowByHeader_(shH, upgradeRow, hdrH, headObj);
-  else appendByHeader_(shH, hdrH, headObj);
+  if (upgradeRow > 0) writeRowByHeader_(shH, upgradeRow, hdrH2, headObj);
+  else appendByHeader_(shH, hdrH2, headObj);
 
   const shI = wb3.getSheetByName('Job_Items');
   ensureHeaders_(shI, ['Unit_Cost_Snapshot', 'Line_Cost', 'Item_Discount_Pct', 'Item_Discount_Amt']);
@@ -952,7 +957,7 @@ function handleSubmitJob_(sess, payload) {
   try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
-  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe']);
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe', 'Old_Unit_Cx', 'Survey_Cx_Not_Home', 'Cancel_Reason']);
   const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
   appendByHeader_(shF, hdrF, {
     Job_ID: jobId, SO_Number: so,
@@ -968,12 +973,15 @@ function handleSubmitJob_(sess, payload) {
     Photos_JSON: JSON.stringify(payload.uploadedPhotos || []),
     Drive_Folder_URL: payload.driveFolderUrl || '',
     Submitted_At: nowIso,
-    Custom_Risk_Note: payload.customRiskNote || '',
+    Custom_Risk_Note: payload.customRiskNote || payload.cancelReason || '',
     Survey_Photo_URL: payload.surveyPhotoUrl || '',
     WM_Wire_Plug: headObj.Category === 'washer' ? (payload.wmWirePlug || 'No') : 'No',
     WM_Water_System: headObj.Category === 'washer' ? (payload.wmWaterSystem || 'No') : 'No',
     WM_Inlet_Pipe: headObj.Category === 'washer' ? (payload.wmInletPipe || 'No') : 'No',
-    WM_Drain_Pipe: headObj.Category === 'washer' ? (payload.wmDrainPipe || 'No') : 'No'
+    WM_Drain_Pipe: headObj.Category === 'washer' ? (payload.wmDrainPipe || 'No') : 'No',
+    Old_Unit_Cx: payload.oldUnitCx || 'No have',
+    Survey_Cx_Not_Home: payload.surveyCxNotHome ? 'ใช่' : 'ไม่',
+    Cancel_Reason: payload.cancelReason || ''
   });
 
   // Sync 9-column Feishu QA Export row
@@ -1686,6 +1694,7 @@ function handleReviewJob_(sess, payload) {
   const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
   const shH = wb3.getSheetByName('Jobs_Header');
+  ensureHeaders_(shH, ['QA_Result', 'QA_Not_Pass_Reason', 'Old_Unit_Cx']);
   const data = shH.getDataRange().getValues();
   const hdr = data[0];
   for (let r = 1; r < data.length; r++) {
@@ -1695,6 +1704,29 @@ function handleReviewJob_(sess, payload) {
       shH.getRange(r + 1, hdr.indexOf('Review_Status') + 1).setValue(payload.status);
       shH.getRange(r + 1, hdr.indexOf('Reviewed_By') + 1).setValue(sess.userId);
       shH.getRange(r + 1, hdr.indexOf('Reviewed_At') + 1).setValue(new Date().toISOString());
+      const qaResultVal = payload.qaResult || (payload.status === 'APPROVED' ? 'Pass' : (payload.status === 'QA_NOT_PASS' ? 'Not Pass' : ''));
+      const qaReasonVal = payload.status === 'QA_NOT_PASS' ? String(payload.qaNotPassReason || '') : (payload.status === 'APPROVED' ? '' : undefined);
+      if (qaResultVal && hdr.indexOf('QA_Result') >= 0) shH.getRange(r + 1, hdr.indexOf('QA_Result') + 1).setValue(qaResultVal);
+      if (qaReasonVal !== undefined && hdr.indexOf('QA_Not_Pass_Reason') >= 0) shH.getRange(r + 1, hdr.indexOf('QA_Not_Pass_Reason') + 1).setValue(qaReasonVal);
+      if (qaResultVal) {
+        try {
+          var shFq = wb3.getSheetByName('Feishu_QA_Export');
+          if (shFq && shFq.getLastRow() >= 2) {
+            ensureHeaders_(shFq, ['Old Unit from Cx', 'QA Result', 'QA Not Pass Reason']);
+            var fqData = shFq.getDataRange().getValues();
+            var fqHdr = fqData[0];
+            var iJob = fqHdr.indexOf('Job_ID');
+            var iQr = fqHdr.indexOf('QA Result');
+            var iQn = fqHdr.indexOf('QA Not Pass Reason');
+            for (var fr = 1; fr < fqData.length; fr++) {
+              if (String(fqData[fr][iJob]) === String(payload.jobId)) {
+                if (iQr >= 0) shFq.getRange(fr + 1, iQr + 1).setValue(qaResultVal);
+                if (iQn >= 0) shFq.getRange(fr + 1, iQn + 1).setValue(qaReasonVal || '');
+              }
+            }
+          }
+        } catch (_) {}
+      }
       if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
       if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
       if (payload.customerTaxId != null) shH.getRange(r + 1, hdr.indexOf('Customer_Tax_ID') + 1).setValue(payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '');
@@ -2219,6 +2251,7 @@ function getOrCreateFeishuQaSheet_(wb3) {
 
 function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
   var sh = getOrCreateFeishuQaSheet_(wb3);
+  ensureHeaders_(sh, ['Old Unit from Cx', 'QA Result', 'QA Not Pass Reason']);
   var hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   var photos = payload.uploadedPhotos || [];
   var byTag = {};
@@ -2249,8 +2282,11 @@ function syncFeishuQaExportRow_(wb3, headObj, payload, nowIso) {
     'Water system (WM)': isWasher ? (payload.wmWaterSystem || 'No') : 'No',
     'Service charge (Have / No have)': grandTotal > 0 ? 'Have' : 'No have',
     'Total Price 总价': grandTotal > 0 ? String(grandTotal) : '0',
+    'Old Unit from Cx': payload.oldUnitCx || headObj.Old_Unit_Cx || 'No have',
+    'QA Result': headObj.QA_Result || '',
+    'QA Not Pass Reason': headObj.QA_Not_Pass_Reason || '',
     'Connected to Mi Home App？': byTag.MI_HOME_APP || 'No',
-    'SatisfactionForm': byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || 'No',
+    'SatisfactionForm': payload.surveyCxNotHome ? 'CX not at home' : (byTag.SURVEY_PHOTO || payload.surveyPhotoUrl || 'No'),
     'Service Order Signature': byTag.RISK_WAIVER_IMG || 'No',
     'Problem description': probDesc || 'No',
     'Phone number on the User Manual': byTag.LINE_OA_PHOTO || 'No',

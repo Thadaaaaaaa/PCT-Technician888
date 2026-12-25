@@ -83,9 +83,25 @@
     if (/service\s*charge\s*form|服务收费表/.test(hl)) return fileC('serviceChg', byTag.SERVICE_CHARGE_IMG, 'ServiceCharge');
     if (/service\s*charge|\bhave\s*\/\s*no\s*have\b/.test(hl)) return textC('hasServiceChg', grand > 0 ? 'Have' : 'No have');
     if (/total\s*price|总价/.test(hl)) return textC('totalPrice', grand > 0 ? String(grand) : '0');
-    if (/time\s*consuming|耗时|overtime|超时|old\s*unit|qa\s*result|qa\s*not\s*pass/.test(hl)) return skipC('skipQa_' + idx);
+    if (/time\s*consuming|耗时|overtime|超时/.test(hl)) return skipC('skipTime_' + idx);
+    if (/old\s*unit/.test(hl)) return textC('oldUnitCx', (f && f.Old_Unit_Cx) || (j && j.Old_Unit_Cx) || 'No have');
+    if (/qa\s*not\s*pass/.test(hl)) {
+      const qaR = String((j && j.QA_Result) || '').trim();
+      const reason = String((j && j.QA_Not_Pass_Reason) || '').trim();
+      if (qaR === 'Not Pass' || reason) return textC('qaNotPassReason', reason || 'No');
+      return skipC('skipQaReason_' + idx);
+    }
+    if (/qa\s*result/.test(hl)) {
+      const qaR = String((j && j.QA_Result) || (j && j.Review_Status === 'APPROVED' || j && j.Review_Status === 'INVOICED' ? 'Pass' : (j && j.Review_Status === 'QA_NOT_PASS' ? 'Not Pass' : ''))).trim();
+      return qaR ? textC('qaResult', qaR) : skipC('skipQaRes_' + idx);
+    }
     if (/mi\s*home|是否连接米家/.test(hl)) return fileC('miHome', byTag.MI_HOME_APP, 'MiHome');
-    if (/satisfaction|服务满意表/.test(hl)) return fileC('satisfaction', byTag.SURVEY_PHOTO || (f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL } : null), 'Satisfaction');
+    if (/satisfaction|服务满意表/.test(hl)) {
+      if (f && (f.Survey_Cx_Not_Home === 'ใช่' || f.Survey_Cx_Not_Home === true || f.Survey_Cx_Not_Home === 'CX not at home')) {
+        return textC('satisfaction', 'CX not at home');
+      }
+      return fileC('satisfaction', byTag.SURVEY_PHOTO || (f.Survey_Photo_URL ? { tag: 'SURVEY_PHOTO', url: f.Survey_Photo_URL } : null), 'Satisfaction');
+    }
     if (/service\s*order\s*signature/.test(hl)) return fileC('riskSig', byTag.RISK_WAIVER_IMG, 'RiskWaiver');
     if (/problem\s*description|问题描述/.test(hl)) return textC('probDesc', probDesc || 'No');
     if (/user\s*manual|phone\s*number\s*on|用户号码注册/.test(hl)) return fileC('lineOa', byTag.LINE_OA_PHOTO, 'LineOA');
@@ -444,6 +460,16 @@
     }
   }
 
+  function clearActiveCase() {
+    state.selectedJob = null;
+    state.cols = [];
+    state.armedColIdx = -1;
+    state.stopRequested = true;
+    window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
+    setStatus('🧹 ล้างข้อมูลเคสเดิมออกเรียบร้อยแล้ว พร้อมรับเคสใหม่');
+    renderBody();
+  }
+
   function renderBody() {
     const body = $('pct-body');
     $('btn-logout').classList.toggle('hidden', !state.session);
@@ -482,32 +508,66 @@
       return;
     }
 
-    if (!state.session && !state.selectedJob) {
+    if (!state.selectedJob) {
+      const loginBlock = !state.session ? `
+        <div style="margin-top:6px;padding-top:8px;border-top:1px dashed #CBD5E1;">
+          <div style="text-align:center;font-size:11px;color:#64748B;margin-bottom:6px;">— หรือล็อกอินเพื่อค้นหาเลข Order ตรงใน Extension —</div>
+          <div style="font-weight:700;">รหัสผู้ใช้งาน</div>
+          <input id="ext-uid" class="inp" placeholder="กรอกรหัสผู้ใช้งาน" />
+          <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
+          <input id="ext-pin" type="password" class="inp" placeholder="กรอกรหัสผ่าน" />
+          <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบ</button>
+        </div>` : `
+        <div style="margin-top:6px;padding-top:8px;border-top:1px dashed #CBD5E1;">
+          <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:4px;">หรือค้นหาทีละเคสด้วยเลข Order (ASTH...):</div>
+          <div class="row">
+            <input id="ext-so-find" class="inp" style="flex:1;" placeholder="พิมพ์เลข ASTH..." />
+            <button id="btn-so-find" class="btn btn-pri btn-sm">🔍 ดึง 1 เคส</button>
+          </div>
+        </div>`;
+
+      $('pct-user-lbl').textContent = state.session ? `${state.session.fullName || state.session.userId} • โหมดทีละ 1 เคส` : 'โหมดทีละ 1 เคส (ไม่สับสน)';
       body.innerHTML = `
-        <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:9px;margin-bottom:6px;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวางเลย</button>
-        <div style="text-align:center;font-size:11px;color:#64748B;margin:2px 0;">— หรือล็อกอินเพื่อเลือกเคสตรงใน Extension —</div>
-        <div style="font-weight:700;">รหัสผู้ใช้งาน</div>
-        <input id="ext-uid" class="inp" placeholder="กรอกรหัสผู้ใช้งาน" />
-        <div style="font-weight:700;margin-top:4px;">รหัสผ่าน / PIN</div>
-        <input id="ext-pin" type="password" class="inp" placeholder="กรอกรหัสผ่าน" />
-        <button id="ext-login-btn" class="btn btn-pri" style="width:100%;margin-top:6px;">🔐 เข้าสู่ระบบดึงเคส PCT</button>`;
+        <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:10px;text-align:center;">
+          <div style="font-weight:800;color:#065F46;margin-bottom:6px;">พร้อมรับเคสใหม่ (ทีละ 1 เคส)</div>
+          <button id="btn-import-admin" class="btn btn-suc" style="width:100%;padding:10px;font-size:12.5px;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวาง</button>
+        </div>
+        ${loginBlock}`;
       $('btn-import-admin').onclick = importCaseFromAdminClipboard;
-      $('ext-login-btn').onclick = async () => {
-        const res = await sendBg({ type: 'PCT_LOGIN', userId: $('ext-uid').value.trim(), pin: $('ext-pin').value.trim() });
-        if (!res.ok) return setStatus('❌ ' + (res.error || 'Login failed'));
-        state.session = res.session;
-        await loadJobs();
-      };
+      if ($('ext-login-btn')) {
+        $('ext-login-btn').onclick = async () => {
+          const res = await sendBg({ type: 'PCT_LOGIN', userId: $('ext-uid').value.trim(), pin: $('ext-pin').value.trim() });
+          if (!res.ok) return setStatus('❌ ' + (res.error || 'Login failed'));
+          state.session = res.session;
+          await loadJobs();
+        };
+      }
+      if ($('btn-so-find')) {
+        $('btn-so-find').onclick = async () => {
+          const q = ($('ext-so-find').value || '').trim().toLowerCase();
+          if (!q) return setStatus('กรุณาพิมพ์เลข Order ที่ต้องการ');
+          if (!state.jobs.length) await loadJobs();
+          const found = state.jobs.find(j => String(j.SO_Number || '').toLowerCase().includes(q));
+          if (!found) return setStatus('❌ ไม่พบเลข Order นี้');
+          state.selectedJob = found;
+          state.cols = mapJobToFeishuCols(found);
+          state.armedColIdx = -1;
+          setStatus(`✅ โหลดเคส ${found.SO_Number} เรียบร้อยแล้ว`);
+          renderBody();
+        };
+      }
       return;
     }
 
-    $('pct-user-lbl').textContent = state.session ? `${state.session.fullName || state.session.userId} • ${state.jobs.length} เคส` : `นำเข้าจาก Admin • ${state.selectedJob ? state.selectedJob.SO_Number : ''}`;
-    const selId = state.selectedJob ? state.selectedJob.Job_ID : '';
-    const opts = state.jobs.map(j => `<option value="${esc(j.Job_ID)}" ${j.Job_ID === selId ? 'selected' : ''}>${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')} (${esc(j.Category || '')})</option>`).join('');
-
-    let colsHtml = '';
-    if (state.selectedJob) {
-      colsHtml = `
+    $('pct-user-lbl').textContent = `เคสปัจจุบัน: ${state.selectedJob.SO_Number}`;
+    const colsHtml = `
+        <div style="background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div style="min-width:0;">
+            <div style="font-weight:800;color:#0F4C81;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📌 ${esc(state.selectedJob.SO_Number)}</div>
+            <div style="font-size:11px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(state.selectedJob.Customer_Name || '-')} (${esc(state.selectedJob.Category || '')})</div>
+          </div>
+          <button id="btn-clear-case" class="btn btn-danger btn-sm" style="flex-shrink:0;" ${state.autoPasting ? 'disabled' : ''}>🧹 ล้างเคส</button>
+        </div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${state.autoPasting
             ? `<button id="btn-stop-auto" class="btn btn-danger" style="width:100%;padding:9px;font-size:12.5px;">🛑 หยุดการวางอัตโนมัติ</button>`
@@ -544,35 +604,10 @@
               </div>`;
           }).join('')}
         </div>`;
-    }
 
-    body.innerHTML = `
-      <div class="row">
-        <button id="btn-import-admin" class="btn btn-out btn-sm" style="width:100%;">📥 ดึงเคสที่ Copy จากหน้า Admin มาวาง</button>
-      </div>
-      <div class="row">
-        <input id="ext-search" class="inp" style="flex:1;" placeholder="🔍 ค้นหาเลข ASTH หรือชื่อลูกค้า..." />
-        <button id="btn-refresh" class="btn btn-ghost btn-sm">🔄</button>
-      </div>
-      <select id="ext-job-sel" class="inp"><option value="">-- เลือกใบงาน (${state.jobs.length} เคส) --</option>${opts}</select>
-      ${colsHtml}`;
+    body.innerHTML = colsHtml;
 
-    $('btn-refresh').onclick = loadJobs;
-    if ($('btn-import-admin')) $('btn-import-admin').onclick = importCaseFromAdminClipboard;
-    $('ext-search').oninput = e => {
-      const q = e.target.value.trim().toLowerCase();
-      const filtered = state.jobs.filter(j => !q || `${j.SO_Number} ${j.Customer_Name} ${j.Service_Date}`.toLowerCase().includes(q));
-      $('ext-job-sel').innerHTML = `<option value="">-- พบ ${filtered.length} เคส --</option>` + filtered.map(j => `<option value="${esc(j.Job_ID)}">${esc(j.SO_Number)} | ${esc(j.Customer_Name || '-')}</option>`).join('');
-    };
-    $('ext-job-sel').onchange = e => {
-      const j = state.jobs.find(x => x.Job_ID === e.target.value) || null;
-      state.selectedJob = j;
-      state.cols = j ? mapJobToFeishuCols(j) : [];
-      state.armedColIdx = -1;
-      window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
-      setStatus(j ? `เลือกเคส ${j.SO_Number} (${state.cols.length} คอลัมน์)` : 'พร้อมใช้งาน');
-      renderBody();
-    };
+    if ($('btn-clear-case')) $('btn-clear-case').onclick = clearActiveCase;
     if ($('btn-copy-so')) $('btn-copy-so').onclick = () => {
       navigator.clipboard.writeText(state.selectedJob.SO_Number).catch(() => {});
       setStatus(`คัดลอก ${state.selectedJob.SO_Number} แล้ว! กด Ctrl+F ใน Feishu เพื่อหาแถวได้เลย`);
