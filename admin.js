@@ -2214,19 +2214,17 @@
           </div>
         </div>
 
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #A7F3D0;border-radius:9px;padding:8px 10px;margin-bottom:10px;">
-          <label style="font-size:12px;font-weight:700;color:#0F4C81;margin:0;">จุดเริ่มต้นคลิกวางใน Feishu:</label>
-          <select id="feishu-start-col" class="input" style="padding:5px 8px;font-size:12px;max-width:290px;" onchange="AdminApp.onFeishuStartColChange(this.value)">
-            ${cols.map((c, ci) => `<option value="${ci}" ${ci === startIdx ? 'selected' : ''}>คอลัมน์ที่ ${ci + 1}: ${PCT.esc(c.col)} (วาง ${cols.length - ci} ช่อง)</option>`).join('')}
-          </select>
-          <button type="button" class="btn btn-success btn-sm" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ 1. ส่งแถวนี้เข้า Auto-Paster (${activeCount} ช่อง)</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ โหลดโปรแกรม Auto-Paster (Windows)</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 Chrome Extension</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 ZIP ทั้งเคส (${(photos || []).length})</button>
-        </div>
-
-        <div style="font-size:11.5px;color:#1E3A8A;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:6px 10px;margin-bottom:10px;">
-          💡 <strong>วิธีวางรูปลงแถวเดียวกันบน Feishu (เร็วที่สุด):</strong> เปิดโปรแกรม <code>Start-PCT-Feishu-AutoPaster.bat</code> ทิ้งไว้ → กดปุ่มเขียว <strong>"⚡ 1. ส่งแถวนี้เข้า Auto-Paster"</strong> → คลิกช่อง <strong>"${PCT.esc(startColName)}"</strong> ในแถวเคส <strong>${PCT.esc(j.SO_Number)}</strong> บน Feishu → กดเริ่มวาง โปรแกรมจะวางรูปจริงฝังในเซลล์ + ข้อความ + กด Tab เลื่อนจนจบแถวให้อัตโนมัติ!
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #A7F3D0;border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:12px;font-weight:700;color:#0F4C81;margin:0;">จุดเริ่มต้นวาง:</label>
+            <select id="feishu-start-col" class="input" style="padding:6px 10px;font-size:12px;max-width:290px;" onchange="AdminApp.onFeishuStartColChange(this.value)">
+              ${cols.map((c, ci) => `<option value="${ci}" ${ci === startIdx ? 'selected' : ''}>คอลัมน์ที่ ${ci + 1}: ${PCT.esc(c.col)} (${cols.length - ci} ช่อง)</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-success btn-sm" style="padding:8px 14px;" onclick="AdminApp.copyForFeishuAutoPaster()">⚡ ส่งเคสนี้เข้า Extension (${activeCount} ช่อง)</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadFeishuZip('all')">📦 ZIP ทั้งเคส (${(photos || []).length})</button>
+          </div>
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px;">
@@ -2440,15 +2438,15 @@
 
   async function downloadChromeExtensionZip() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
-    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome (v2.2)...', 'info');
+    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome...', 'info');
     try {
-      const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'README_TH.txt'];
+      const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'admin-bridge.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=381`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=382`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=381').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=382').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -2459,8 +2457,8 @@
       }));
       if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
       const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension-v2.2.zip');
-      PCT.toast('✅ ดาวน์โหลด Extension v2.2 แล้ว! แตกไฟล์ทับของเดิมแล้วกดรีโหลดใน chrome://extensions', 'success');
+      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension.zip');
+      PCT.toast('✅ ดาวน์โหลด Extension แล้ว! แตกไฟล์ทับของเดิมแล้วกดรีโหลดใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
     }
@@ -2500,10 +2498,13 @@
         };
       })
     };
+    // 1. Direct push to Chrome Extension via admin-bridge.js (saves to chrome.storage.local + notifies open Feishu tabs!)
+    try { window.postMessage({ type: 'PCT_PUSH_CASE_TO_EXT', packet }, '*'); } catch (_) {}
+    // 2. Also copy to clipboard for Auto-Paster & manual fallback
     const payloadStr = 'PCT_FEISHU_JOB:' + JSON.stringify(packet);
     navigator.clipboard.writeText(payloadStr).then(
-      () => PCT.toast(`⚡ ส่งข้อมูล ${activeCols.length} คอลัมน์เข้าคลิปบอร์ดแล้ว! เปิด Auto-Paster กด "1. โหลดข้อมูล" แล้วคลิกช่อง "${startColName}" ในแถว ${j.SO_Number} บน Feishu ได้เลย`, 'success'),
-      () => PCT.toast('คัดลอกไม่สำเร็จ', 'error')
+      () => PCT.toast(`⚡ ส่งเคส ${j.SO_Number} (${activeCols.length} ช่อง) เข้า Extension & คลิปบอร์ดแล้ว! สลับไปแท็บ Feishu แล้วกดวางได้เลย`, 'success'),
+      () => PCT.toast(`⚡ ส่งเคส ${j.SO_Number} เข้า Extension แล้ว! สลับไปแท็บ Feishu ได้เลย`, 'success')
     );
   }
 

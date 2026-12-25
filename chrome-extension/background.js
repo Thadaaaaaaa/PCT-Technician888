@@ -229,6 +229,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(res);
         return;
       }
+      if (msg.type === 'PCT_SAVE_ACTIVE_CASE') {
+        await chrome.storage.local.set({ pctActiveCase: msg.packet || null });
+        const tabs = await chrome.tabs.query({
+          url: ['https://*.feishu.cn/*', 'https://*.larkoffice.com/*', 'https://*.larksuite.com/*']
+        });
+        for (const t of tabs) {
+          if (t && t.id) {
+            chrome.tabs.sendMessage(t.id, { type: 'PCT_ACTIVE_CASE_UPDATED', packet: msg.packet }).catch(() => {});
+          }
+        }
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === 'PCT_GET_ACTIVE_CASE') {
+        const data = await chrome.storage.local.get(['pctActiveCase']);
+        sendResponse({ ok: true, packet: data.pctActiveCase || null });
+        return;
+      }
+      if (msg.type === 'PCT_CLEAR_ACTIVE_CASE') {
+        await chrome.storage.local.remove('pctActiveCase');
+        sendResponse({ ok: true });
+        return;
+      }
       if (msg.type === 'PCT_CDP_DETACH') {
         const tabId = sender && sender.tab ? sender.tab.id : null;
         if (tabId) await detachDebugger(tabId);

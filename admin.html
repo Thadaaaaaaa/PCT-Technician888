@@ -583,6 +583,20 @@
             </div>
           </div>
 
+          <!-- ADMIN TOOLS & EXTENSION DOWNLOADS (Single centralized place for Admin) -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">🧩 เครื่องมือช่วยวางข้อมูลเข้า Feishu (สำหรับ Admin)</h3>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">ดาวน์โหลดติดตั้งครั้งเดียวที่เครื่อง Admin เพื่อส่งเคสจากหน้าตรวจใบงานไปวางลงชีท Feishu ทีละเคสอัตโนมัติ</div>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 ดาวน์โหลด Chrome Extension</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ ดาวน์โหลดโปรแกรม Auto-Paster (Windows)</button>
+              </div>
+            </div>
+          </div>
+
           <!-- MANAGER GOOGLE DRIVE VERIFICATION & APPROVED-ONLY BULK WIPE -->
           <div class="card">
             <div class="card-head">
@@ -661,6 +675,6 @@
   <script src="./db.js?v=380"></script>
   <script src="./catalog-seed.js?v=380"></script>
   <script src="./shared.js?v=380"></script>
-  <script src="./admin.js?v=381"></script>
+  <script src="./admin.js?v=382"></script>
 </body>
 </html>

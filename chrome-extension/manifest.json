@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "PCT → Feishu Row Auto-Uploader v2.2",
-  "version": "2.2.0",
+  "name": "PCT → Feishu Row Auto-Uploader",
+  "version": "2.3.0",
   "description": "โหลดรูปและข้อมูลทั้งเคส 18+ คอลัมน์จาก PCT Technician แล้ววางทั้งแถวแนวนอนลง Feishu Sheet (WHY0De) อัตโนมัติ",
   "icons": {
     "48": "icon.png",
@@ -56,6 +56,15 @@
         "https://*.larksuite.com/wiki/*"
       ],
       "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://thadaaaaaaa.github.io/PCT-Technician888/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["admin-bridge.js"],
       "run_at": "document_idle"
     }
   ]

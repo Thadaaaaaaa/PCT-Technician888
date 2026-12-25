@@ -337,38 +337,53 @@
     });
   }
 
+  function applyPacketToActiveCase(pkt) {
+    if (!pkt || !Array.isArray(pkt.cols) || !pkt.cols.length) return false;
+    state.selectedJob = {
+      Job_ID: pkt.soNumber || 'IMPORTED',
+      SO_Number: pkt.soNumber || 'IMPORTED',
+      Customer_Name: pkt.customerName || '',
+      Category: pkt.category || 'air'
+    };
+    state.cols = pkt.cols.map((c, idx) => {
+      if (c.type === 'skip') {
+        return { idx, code: `#${idx + 1}`, key: c.key || ('skip_' + idx), col: c.col, type: 'skip', text: '(ข้าม)', items: [], done: true, cache: null };
+      }
+      if (c.type === 'text') {
+        return { idx, code: `#${idx + 1}`, key: c.key || ('txt_' + idx), col: c.col, type: 'text', text: sanitizeSingleLine(c.text), items: [], done: false, cache: null };
+      }
+      const url = c.proxyUrl || c.url || (Array.isArray(c.urls) ? c.urls[0] : '');
+      const items = url ? [{ tag: c.key || 'MEDIA', url }] : [];
+      return { idx, code: `#${idx + 1}`, key: c.key || ('file_' + idx), col: c.col, type: 'file', items, prefix: c.key || 'File', done: false, cache: null };
+    });
+    state.armedColIdx = -1;
+    setStatus(`✅ รับเคส ${state.selectedJob.SO_Number} (${state.cols.length} คอลัมน์) แล้ว! กดปุ่มเขียววางทั้งแถวได้เลย`);
+    renderBody();
+    return true;
+  }
+
   async function importCaseFromAdminClipboard() {
     try {
-      const raw = await navigator.clipboard.readText();
-      if (!raw || !raw.trim().startsWith('PCT_FEISHU_AUTOPASTE_V4:')) {
-        return setStatus('⚠️ ยังไม่ได้กดปุ่ม "⚡ 1. ส่งแถวนี้เข้า Auto-Paster" จากหน้า Admin');
+      const saved = await sendBg({ type: 'PCT_GET_ACTIVE_CASE' });
+      let pkt = null;
+      try {
+        const raw = (await navigator.clipboard.readText() || '').trim();
+        if (raw.startsWith('PCT_FEISHU_JOB:')) {
+          pkt = JSON.parse(raw.slice('PCT_FEISHU_JOB:'.length));
+        } else if (raw.startsWith('PCT_FEISHU_AUTOPASTE_V4:')) {
+          pkt = JSON.parse(raw.slice('PCT_FEISHU_AUTOPASTE_V4:'.length));
+        }
+      } catch (_) {}
+      if (!pkt && saved && saved.ok && saved.packet) {
+        pkt = saved.packet;
       }
-      const pkt = JSON.parse(raw.trim().slice('PCT_FEISHU_AUTOPASTE_V4:'.length));
       if (!pkt || !Array.isArray(pkt.cols) || !pkt.cols.length) {
-        return setStatus('❌ ข้อมูลแพ็กเกจจาก Admin ไม่ถูกต้อง');
+        return setStatus('⚠️ ยังไม่พบเคสที่ส่งมา — กดปุ่มเขียว "⚡ ส่งเคสนี้เข้า Extension" ที่หน้า Back Office ก่อนนะครับ');
       }
-      state.selectedJob = {
-        Job_ID: pkt.soNumber || 'IMPORTED',
-        SO_Number: pkt.soNumber || 'IMPORTED',
-        Customer_Name: pkt.customerName || '',
-        Category: pkt.category || 'air'
-      };
-      state.cols = pkt.cols.map((c, idx) => {
-        if (c.type === 'skip') {
-          return { idx, code: `#${idx + 1}`, key: c.key || ('skip_' + idx), col: c.col, type: 'skip', text: '(ข้าม)', items: [], done: true, cache: null };
-        }
-        if (c.type === 'text') {
-          return { idx, code: `#${idx + 1}`, key: c.key || ('txt_' + idx), col: c.col, type: 'text', text: sanitizeSingleLine(c.text), items: [], done: false, cache: null };
-        }
-        const url = c.proxyUrl || c.url || (Array.isArray(c.urls) ? c.urls[0] : '');
-        const items = url ? [{ tag: c.key || 'MEDIA', url }] : [];
-        return { idx, code: `#${idx + 1}`, key: c.key || ('file_' + idx), col: c.col, type: 'file', items, prefix: c.key || 'File', done: false, cache: null };
-      });
-      state.armedColIdx = -1;
-      setStatus(`✅ นำเข้าเคส ${state.selectedJob.SO_Number} (${state.cols.length} คอลัมน์) จาก Admin แล้ว! กดปุ่มเขียวเพื่อวางทั้งแถวได้เลย`);
-      renderBody();
+      await sendBg({ type: 'PCT_SAVE_ACTIVE_CASE', packet: pkt });
+      applyPacketToActiveCase(pkt);
     } catch (e) {
-      setStatus('❌ อ่าน Clipboard ไม่สำเร็จ: ' + (e && e.message ? e.message : String(e)));
+      setStatus('❌ อ่านข้อมูลเคสไม่สำเร็จ: ' + (e && e.message ? e.message : String(e)));
     }
   }
 
@@ -457,11 +472,12 @@
     }
   }
 
-  function clearActiveCase() {
+  async function clearActiveCase() {
     state.selectedJob = null;
     state.cols = [];
     state.armedColIdx = -1;
     state.stopRequested = true;
+    await sendBg({ type: 'PCT_CLEAR_ACTIVE_CASE' });
     window.postMessage({ type: 'PCT_DISARM_UPLOAD' }, '*');
     setStatus('🧹 ล้างข้อมูลเคสเดิมออกเรียบร้อยแล้ว พร้อมรับเคสใหม่');
     renderBody();
@@ -589,8 +605,19 @@
       const h = $('pct-panel').classList.contains('hidden');
       $('pct-panel').classList.toggle('hidden', !h);
       $('pct-fab').classList.toggle('hidden', h);
+    } else if (msg && msg.type === 'PCT_ACTIVE_CASE_UPDATED' && msg.packet) {
+      applyPacketToActiveCase(msg.packet);
+      $('pct-fab').classList.add('hidden');
+      $('pct-panel').classList.remove('hidden');
     }
   });
 
-  renderBody();
+  (async function init() {
+    const saved = await sendBg({ type: 'PCT_GET_ACTIVE_CASE' });
+    if (saved && saved.ok && saved.packet) {
+      applyPacketToActiveCase(saved.packet);
+    } else {
+      renderBody();
+    }
+  })();
 })();
