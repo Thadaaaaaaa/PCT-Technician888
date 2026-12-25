@@ -2442,11 +2442,11 @@
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'admin-bridge.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=382`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=383`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=382').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=383').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({

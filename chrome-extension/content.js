@@ -244,22 +244,12 @@
       return armAttachment(colIdx);
     }
     try {
-      const img = new Image();
-      await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:${f.mimeType};base64,${f.base64}`; });
-      const cv = document.createElement('canvas');
-      cv.width = img.naturalWidth || img.width;
-      cv.height = img.naturalHeight || img.height;
-      const ctx = cv.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, cv.width, cv.height);
-      ctx.drawImage(img, 0, 0);
-      const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      await writePngClipboard(f);
       col.done = true;
       setStatus(`🖼️ คัดลอกรูป "${col.col}" แล้ว! คลิกเซลล์ใน Feishu แล้วกด Ctrl+V เพื่อฝังรูปในช่องได้เลย`);
       renderBody();
     } catch (e) {
-      setStatus('❌ คัดลอกรูปไม่สำเร็จ: ' + e.message);
+      setStatus('❌ คัดลอกรูปไม่สำเร็จ: ' + (e && e.message ? e.message : String(e)));
     }
   }
 
@@ -300,16 +290,31 @@
     return count;
   }
 
+  function base64ToBlob(b64, mime) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime || 'image/png' });
+  }
+
   async function writePngClipboard(f) {
-    const img = new Image();
-    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:${f.mimeType};base64,${f.base64}`; });
+    const mime = String(f.mimeType || 'image/png').toLowerCase();
+    // Fast direct path for PNG (bypasses any Feishu CSP img-src data: restriction!)
+    if (mime === 'image/png') {
+      const pngBlob = base64ToBlob(f.base64, 'image/png');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      return;
+    }
+    const rawBlob = base64ToBlob(f.base64, mime);
+    const bmp = await createImageBitmap(rawBlob);
     const cv = document.createElement('canvas');
-    cv.width = img.naturalWidth || img.width;
-    cv.height = img.naturalHeight || img.height;
+    cv.width = bmp.width;
+    cv.height = bmp.height;
     const ctx = cv.getContext('2d');
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
     const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
   }
@@ -403,6 +408,7 @@
       await sleep(400);
 
       const videoCols = [];
+      const failedCols = [];
       for (let i = 0; i < state.cols.length; i++) {
         if (state.stopRequested) break;
         const c = state.cols[i];
@@ -415,38 +421,38 @@
           continue;
         }
 
-        if (c.type === 'text' || !c.items.length) {
-          const txt = c.type === 'text' ? sanitizeSingleLine(c.text) : 'No';
-          await navigator.clipboard.writeText(txt);
-          await sleep(100);
-          const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
-          if (!p.ok) throw new Error(p.error || 'วางข้อความไม่สำเร็จ');
-          c.done = true;
-          await sleep(320);
-          if (i < state.cols.length - 1) {
-            await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'ArrowRight' });
-            await sleep(220);
+        try {
+          if (c.type === 'text' || !c.items.length) {
+            const txt = c.type === 'text' ? sanitizeSingleLine(c.text) : 'No';
+            await navigator.clipboard.writeText(txt);
+            await sleep(100);
+            const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+            if (!p.ok) throw new Error(p.error || 'วางข้อความไม่สำเร็จ');
+            c.done = true;
+            await sleep(320);
+          } else {
+            const files = await ensureColumnCached(i);
+            const f = files[0];
+            if (!f) {
+              await navigator.clipboard.writeText('No');
+              await sleep(100);
+              await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+              c.done = true;
+              await sleep(280);
+            } else if (String(f.mimeType || '').startsWith('video/')) {
+              videoCols.push(c.col);
+            } else {
+              await writePngClipboard(f);
+              await sleep(140);
+              const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+              if (!p.ok) throw new Error(p.error || 'วางรูปไม่สำเร็จ');
+              c.done = true;
+              await sleep(1900);
+            }
           }
-          continue;
-        }
-
-        const files = await ensureColumnCached(i);
-        const f = files[0];
-        if (!f) {
-          await navigator.clipboard.writeText('No');
-          await sleep(100);
-          await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
-          c.done = true;
-          await sleep(280);
-        } else if (String(f.mimeType || '').startsWith('video/')) {
-          videoCols.push(c.col);
-        } else {
-          await writePngClipboard(f);
-          await sleep(140);
-          const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
-          if (!p.ok) throw new Error(p.error || 'วางรูปไม่สำเร็จ');
-          c.done = true;
-          await sleep(1900);
+        } catch (colErr) {
+          failedCols.push(c.col);
+          console.warn('PCT column paste error:', c.col, colErr);
         }
 
         if (i < state.cols.length - 1) {
@@ -457,10 +463,13 @@
 
       if (state.stopRequested) {
         setStatus('🛑 หยุดการวางอัตโนมัติแล้ว');
-      } else if (videoCols.length) {
-        setStatus(`✅ วางทั้งแถวแนวนอนเสร็จแล้ว! (เหลือแนบวิดีโอ ${videoCols.join(', ')} กดปุ่ม 📎 แนบ)`);
       } else {
-        setStatus(`✅ วางครบทั้งแถวแนวนอน ${state.cols.length} คอลัมน์เรียบร้อยแล้ว!`);
+        const notes = [];
+        if (videoCols.length) notes.push(`เหลือแนบวิดีโอ: ${videoCols.join(', ')}`);
+        if (failedCols.length) notes.push(`ข้ามช่องที่โหลดไม่ได้: ${failedCols.join(', ')}`);
+        setStatus(notes.length
+          ? `✅ วางจนจบแถวแล้ว! (${notes.join(' | ')})`
+          : `✅ วางครบทั้งแถวแนวนอน ${state.cols.length} คอลัมน์เรียบร้อยแล้ว!`);
       }
     } catch (e) {
       setStatus('❌ ' + (e && e.message ? e.message : String(e)));

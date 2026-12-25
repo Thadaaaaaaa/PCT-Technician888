@@ -58,7 +58,7 @@ async function pctApi(action, payload = {}) {
 
 function extractDriveFileId(url) {
   const s = String(url || '');
-  const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&](?:id|fileId)=([a-zA-Z0-9_-]+)/);
   return m ? m[1] : '';
 }
 
@@ -73,21 +73,51 @@ function arrayBufferToBase64(buf) {
 }
 
 async function fetchMediaFile(url, fallbackName) {
-  const fid = extractDriveFileId(url);
-  if (fid) {
-    const res = await pctApi('fetchDriveFileBase64', { fileId: fid });
-    if (res && res.ok && res.base64) {
-      const mime = res.mimeType || 'image/jpeg';
-      const ext = mime.includes('png') ? 'png' : (mime.includes('mp4') ? 'mp4' : (mime.includes('video') ? 'mp4' : 'jpg'));
-      const baseName = fallbackName || res.name || ('media_' + fid);
-      const name = /\.[a-z0-9]{2,4}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
-      return { ok: true, name, mimeType: mime, base64: res.base64 };
-    }
+  const rawUrl = String(url || '').trim();
+  const fid = extractDriveFileId(rawUrl);
+
+  // 1. If URL is our GAS feishuMedia proxy (returns JSON { ok, mimeType, base64, name }), parse JSON directly!
+  if (rawUrl.includes('action=feishuMedia') || rawUrl.includes('action=feishuPng')) {
+    try {
+      const resp = await fetch(rawUrl, { redirect: 'follow' });
+      if (resp.ok) {
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('json') || ct.includes('text/plain')) {
+          const j = JSON.parse(await resp.text());
+          if (j && j.ok && j.base64) {
+            const mime = j.mimeType || 'image/png';
+            const ext = mime.includes('png') ? 'png' : (mime.includes('video') || mime.includes('mp4') ? 'mp4' : 'jpg');
+            const baseName = fallbackName || j.name || ('media_' + (fid || Date.now()));
+            const name = /\.[a-z0-9]{2,4}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
+            return { ok: true, name, mimeType: mime, base64: j.base64 };
+          }
+        }
+      }
+    } catch (_) {}
   }
-  const targetUrl = fid ? ('https://lh3.googleusercontent.com/d/' + fid) : url;
+
+  // 2. Fallback: authenticated pctApi fetchDriveFileBase64 if session exists
+  if (fid) {
+    try {
+      const res = await pctApi('fetchDriveFileBase64', { fileId: fid });
+      if (res && res.ok && res.base64) {
+        const mime = res.mimeType || 'image/jpeg';
+        const ext = mime.includes('png') ? 'png' : (mime.includes('mp4') || mime.includes('video') ? 'mp4' : 'jpg');
+        const baseName = fallbackName || res.name || ('media_' + fid);
+        const name = /\.[a-z0-9]{2,4}$/i.test(baseName) ? baseName : (baseName + '.' + ext);
+        return { ok: true, name, mimeType: mime, base64: res.base64 };
+      }
+    } catch (_) {}
+  }
+
+  // 3. Fallback: direct public lh3 image URL (never raw script.google.com JSON!)
+  const targetUrl = fid ? ('https://lh3.googleusercontent.com/d/' + fid) : rawUrl;
   const resp = await fetch(targetUrl, { redirect: 'follow' });
   if (!resp.ok) return { ok: false, error: 'HTTP ' + resp.status };
-  const mime = resp.headers.get('content-type') || 'image/jpeg';
+  const mime = String(resp.headers.get('content-type') || 'image/jpeg').toLowerCase();
+  if (mime.includes('json') || mime.includes('text/html')) {
+    return { ok: false, error: 'Non-media response (' + mime + ')' };
+  }
   const buf = await resp.arrayBuffer();
   const ext = mime.includes('png') ? 'png' : (mime.includes('mp4') ? 'mp4' : 'jpg');
   const baseName = fallbackName || ('media_' + Date.now());
