@@ -193,6 +193,7 @@
     wmFrontCheck: { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' },
     oldUnitCx: 'No have',
     surveyCxNotHome: false,
+    surveyNotHomeNote: '',
     jobOutcome: 'NORMAL',
     cancelPhotos: [],
     preUploadedPhotos: {},
@@ -1231,27 +1232,20 @@
       const v = visualCfg[cat];
       if (v) {
         bannerEl.innerHTML = `
-          <div style="background:#fff;border:1px solid #BFDBFE;border-radius:10px;overflow:hidden;margin-bottom:6px;">
+          <div style="background:#fff;border:1px solid #BFDBFE;border-radius:10px;overflow:hidden;">
             <img src="${v.img}" alt="${PCT.esc(v.title)}" style="width:100%;max-height:190px;object-fit:contain;background:#F8FAFC;display:block;cursor:zoom-in;" onclick="MobileApp.openSimpleImageZoom('${v.img}','${PCT.esc(v.title)}')" />
-            <div style="padding:8px 10px;border-top:1px solid #EFF6FF;">
-              <div style="font-size:12px;font-weight:800;color:#0F4C81;margin-bottom:5px;">${PCT.esc(v.title)}</div>
-              <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                ${v.chips.map(ch => `<span class="badge badge-green" style="font-size:10.5px;">✓ ${PCT.esc(ch)}</span>`).join('')}
+            <div style="padding:10px 12px;border-top:1px solid #EFF6FF;">
+              <div style="font-size:12.5px;font-weight:800;color:#0F4C81;margin-bottom:8px;">${PCT.esc(v.title)}</div>
+              <div style="display:flex;flex-direction:column;gap:5px;">
+                ${v.chips.map(ch => `<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;font-size:12.5px;font-weight:700;color:#166534;"><span>✓</span><span>${PCT.esc(ch)}</span></div>`).join('')}
               </div>
-              ${v.footNote ? `<div style="margin-top:6px;font-size:11.5px;font-weight:700;color:#0F4C81;background:#EFF6FF;padding:5px 8px;border-radius:7px;">${PCT.esc(v.footNote)}</div>` : ''}
+              ${v.footNote ? `<div style="margin-top:8px;font-size:12px;font-weight:700;color:#0F4C81;background:#EFF6FF;border:1px solid #BFDBFE;padding:7px 10px;border-radius:8px;">${PCT.esc(v.footNote)}</div>` : ''}
             </div>
           </div>`;
       } else {
         bannerEl.innerHTML = '';
       }
     }
-    const pkgs = ((state.boot && state.boot.packages) || []).filter(p => p.category === cat);
-    $('package-ref-list').innerHTML = pkgs.length
-      ? pkgs.map(p => {
-          const qtyDisp = (p.id === 'pkg-washer-20' || (cat === 'washer' && String(p.name || '').includes('ท่อน้ำดี PVC'))) ? 8 : p.includedQty;
-          return `• ${PCT.esc(p.name)} — <strong>${qtyDisp} ${PCT.esc(p.unit)}</strong>`;
-        }).join('<br/>')
-      : '<span style="color:var(--muted);">-</span>';
   }
 
   function renderCatalog() {
@@ -1667,6 +1661,120 @@
     });
 
     return c.toDataURL('image/png');
+  }
+
+  function pickNotHomePreset(text) {
+    const el = $('survey-not-home-note');
+    if (el) el.value = text;
+    state.surveyNotHomeNote = text;
+    scheduleAutoSave();
+  }
+
+  function buildCxNotHomeSurveyDataUrl(catKey, noteText) {
+    const tpl = getSurveyTemplate(catKey);
+    const sess = PCT.getSession() || {};
+    const so = ($('j-so') && $('j-so').value.trim().toUpperCase()) || '-';
+    const cust = ($('j-cust-name') && $('j-cust-name').value.trim()) || '-';
+    const plate = ($('j-plate') && $('j-plate').value) || '-';
+    const dateStr = PCT.formatDateDMY(($('j-date') && $('j-date').value) || PCT.todayStr());
+    const stamp = PCT.formatTimestampDMYHMS(new Date());
+
+    const c = document.createElement('canvas');
+    c.width = 900;
+    c.height = 680;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Header
+    ctx.fillStyle = '#0F4C81';
+    ctx.fillRect(0, 0, c.width, 96);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 24px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ใบประเมินความพึงพอใจลูกค้า (Satisfaction Form)', 32, 42);
+    ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillStyle = '#BAE6FD';
+    ctx.fillText(tpl.title || 'Xiaomi Service Satisfaction Form', 32, 72);
+
+    // Status Banner: CX not at home
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fillRect(32, 120, c.width - 64, 78);
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(32, 120, c.width - 64, 78);
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#B45309';
+    ctx.font = 'bold 26px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('สถานะ: ลูกค้าไม่อยู่หน้างาน (CX not at home)', 52, 168);
+
+    // Job info block
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(32, 218, c.width - 64, 118);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeRect(32, 218, c.width - 64, 118);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`เลขที่ใบงาน (Order): ${so}`, 52, 252);
+    ctx.fillText(`วันที่บริการ: ${dateStr}`, 560, 252);
+    ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`ชื่อลูกค้า: ${cust}`, 52, 286);
+    ctx.fillText(`ช่างผู้ให้บริการ: ${sess.fullName || sess.userId || '-'}   |   ทะเบียนรถ: ${plate}`, 52, 318);
+
+    // Explanation Note Box
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(32, 356, c.width - 64, 220);
+    ctx.strokeStyle = '#94A3B8';
+    ctx.strokeRect(32, 356, c.width - 64, 220);
+    ctx.fillStyle = '#0F4C81';
+    ctx.font = 'bold 18px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('คำอธิบายกรณีลูกค้าไม่อยู่หน้างาน:', 52, 392);
+
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '18px "Segoe UI", Tahoma, sans-serif';
+    const raw = String(noteText || '').trim();
+    const maxChars = 54;
+    const lines = [];
+    raw.split(/\r?\n/).forEach(para => {
+      let cur = para.trim();
+      while (cur.length > maxChars) {
+        lines.push(cur.slice(0, maxChars));
+        cur = cur.slice(maxChars);
+      }
+      if (cur) lines.push(cur);
+    });
+    lines.slice(0, 5).forEach((ln, i) => {
+      ctx.fillText(ln, 52, 430 + i * 32);
+    });
+
+    // Footer timestamp
+    ctx.fillStyle = '#64748B';
+    ctx.font = '14px Consolas, "Courier New", monospace';
+    ctx.fillText(`บันทึกโดยระบบ PCT Technician | เวลา: ${stamp}`, 32, 620);
+    ctx.fillText('หมายเหตุ: ไม่มีการลงลายมือชื่อลูกค้าเนื่องจากลูกค้าไม่อยู่หน้างาน (CX not at home)', 32, 646);
+
+    return c.toDataURL('image/png');
+  }
+
+  function confirmCxNotAtHomeSurvey() {
+    const note = ($('survey-not-home-note') && $('survey-not-home-note').value.trim()) || '';
+    if (!note) {
+      PCT.toast('กรุณาแตะเลือกปุ่มลัดหรือพิมพ์คำอธิบายกรณีลูกค้าไม่อยู่หน้างานก่อนครับ', 'warning');
+      if ($('survey-not-home-note')) $('survey-not-home-note').focus();
+      return;
+    }
+    state.surveyCxNotHome = true;
+    state.surveyNotHomeNote = note;
+    state.surveyCompleted = true;
+    const catKey = ($('j-category') && $('j-category').value) || 'air';
+    try {
+      const formImg = buildCxNotHomeSurveyDataUrl(catKey, note);
+      state.photos.SURVEY_PHOTO = formImg;
+      saveMediaToPhoneDevice(formImg, 'SATISFACTION_CX_NOT_HOME', 'png', true);
+      renderPhotoSlots();
+    } catch (_) {}
+    scheduleAutoSave();
+    PCT.toast('✅ สร้างภาพใบประเมิน (ลูกค้าไม่อยู่หน้างาน) พร้อมคำอธิบายแล้ว', 'success');
+    showLineOaPostScreen();
   }
 
   function updateSurveyLockUI() {
@@ -2774,6 +2882,7 @@
       wmDrainPipe: ($('j-category').value === 'washer') ? ((state.wmFrontCheck && state.wmFrontCheck.drainPipe) || 'No') : '',
       oldUnitCx: ($('j-category').value === 'air') ? (state.oldUnitCx || 'No have') : 'No have',
       surveyCxNotHome: Boolean(state.surveyCxNotHome || state.surveyMode === 'not_home'),
+      surveyNotHomeNote: state.surveyNotHomeNote || (($('survey-not-home-note') && $('survey-not-home-note').value.trim()) || ''),
       jobOutcome: 'NORMAL',
       surveyCategory: ($('j-category') && $('j-category').value) || 'air',
       surveyMode: state.surveyMode
@@ -2842,6 +2951,8 @@
     state.wmFrontCheck = { wirePlug: 'Yes', waterSystem: 'Yes', inletPipe: 'No', drainPipe: 'No' };
     state.oldUnitCx = 'No have';
     state.surveyCxNotHome = false;
+    state.surveyNotHomeNote = '';
+    if ($('survey-not-home-note')) $('survey-not-home-note').value = '';
     state.jobOutcome = 'NORMAL';
     state.cancelPhotos = [];
     state.preUploadedPhotos = {};
@@ -3845,7 +3956,7 @@
 
   window.MobileApp = {
     goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, onOldUnitPhotoSelected,
-    openLiveCamera, closeLiveCamera, captureLiveCameraFrame, onLiveCamFallbackFile, openLiveCameraForSlot, openLiveCameraForOldUnit, openLiveCameraForCancel, setJobDateToday, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
+    openLiveCamera, closeLiveCamera, captureLiveCameraFrame, onLiveCamFallbackFile, openLiveCameraForSlot, openLiveCameraForOldUnit, openLiveCameraForCancel, setJobDateToday, pickNotHomePreset, confirmCxNotAtHomeSurvey, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {

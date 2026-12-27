@@ -310,7 +310,6 @@
               🎁 ดูของแถมฟรี & ภาพประกอบ (แตะเพื่อเปิด/ซ่อน)
             </summary>
             <div id="package-visual-banner" style="margin-top:8px;"></div>
-            <div id="package-ref-list" style="margin-top:8px;font-size:12px;line-height:1.6;"></div>
           </details>
 
           <div class="cat-tabs" id="picker-cat-tabs">
@@ -465,12 +464,21 @@
             <button type="button" class="cat-tab" data-smode="not_home">🏠 ลูกค้าไม่อยู่หน้างาน</button>
           </div>
 
-          <div id="survey-not-home-box" class="hidden" style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:12px;padding:14px;text-align:center;margin:10px 0;">
-            <div style="font-size:15px;font-weight:800;color:#92400E;">🏠 ลูกค้าไม่อยู่หน้างาน (CX not at home)</div>
-            <p style="font-size:12.5px;color:#78350F;margin:6px 0 12px;">ระบบจะบันทึกช่อง Satisfaction Form ใน Feishu เป็น <strong>"CX not at home"</strong> อัตโนมัติ (ไม่ต้องเซ็นชื่อลูกค้า)</p>
+          <div id="survey-not-home-box" class="hidden" style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:12px;padding:14px;margin:10px 0;">
+            <div style="font-size:15px;font-weight:800;color:#92400E;text-align:center;">🏠 ลูกค้าไม่อยู่หน้างาน (CX not at home)</div>
+            <p style="font-size:12px;color:#78350F;margin:4px 0 10px;text-align:center;">ระบบจะลงใบประเมินพร้อมคำอธิบายด้านล่าง และบันทึก Feishu เป็น <strong>"CX not at home"</strong></p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ญาติ/คนในบ้านตรวจรับงานแทน และแจ้งผลการติดตั้งให้ลูกค้าทราบแล้ว')">👨‍👩‍👧 ญาติ/คนในบ้านรับงานแทน</button>
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('แม่บ้าน/รปภ./ผู้ดูแลอาคารตรวจรับงานแทน และแจ้งลูกค้าแล้ว')">🏢 แม่บ้าน/รปภ.รับงานแทน</button>
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ลูกค้าไม่อยู่หน้างาน โทร/ส่งรูปแจ้งผลการติดตั้งให้ลูกค้าทราบเรียบร้อยแล้ว')">📞 แจ้งลูกค้าทางโทรศัพท์/LINE แล้ว</button>
+            </div>
+            <div class="field" style="margin-bottom:10px;">
+              <label style="color:#92400E;font-weight:700;">คำอธิบายเพิ่มเติมสำหรับลงในใบประเมิน *</label>
+              <textarea id="survey-not-home-note" rows="3" placeholder="แตะปุ่มด้านบนหรือพิมพ์อธิบายว่าใครรับงานแทน / แจ้งลูกค้าช่องทางใด..."></textarea>
+            </div>
             <div class="btn-row" style="justify-content:space-between;">
               <button type="button" class="btn btn-ghost" onclick="MobileApp.goStep(4)" data-i18n="common.back">← ย้อนกลับ</button>
-              <button type="button" class="btn btn-primary" onclick="MobileApp.showLineOaPostScreen()">✅ บันทึก & ถัดไป → LINE OA</button>
+              <button type="button" class="btn btn-primary" onclick="MobileApp.confirmCxNotAtHomeSurvey()">✅ บันทึกใบประเมิน & ถัดไป → LINE OA</button>
             </div>
           </div>
 
@@ -802,7 +810,7 @@
   <script src="./knowledge-seed.js?v=390"></script>
   <script src="./product-specs-seed.js?v=390"></script>
   <script src="./shared.js?v=390"></script>
-  <script src="./mobile.js?v=390"></script>
+  <script src="./mobile.js?v=391"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

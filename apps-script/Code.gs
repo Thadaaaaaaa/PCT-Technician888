@@ -969,7 +969,7 @@ function handleSubmitJob_(sess, payload) {
   try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
-  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe', 'Old_Unit_Cx', 'Survey_Cx_Not_Home', 'Cancel_Reason']);
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe', 'Old_Unit_Cx', 'Survey_Cx_Not_Home', 'Survey_Not_Home_Note', 'Cancel_Reason']);
   const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
   appendByHeader_(shF, hdrF, {
     Job_ID: jobId, SO_Number: so,
@@ -993,6 +993,7 @@ function handleSubmitJob_(sess, payload) {
     WM_Drain_Pipe: headObj.Category === 'washer' ? (payload.wmDrainPipe || 'No') : 'No',
     Old_Unit_Cx: payload.oldUnitCx || 'No have',
     Survey_Cx_Not_Home: payload.surveyCxNotHome ? 'ใช่' : 'ไม่',
+    Survey_Not_Home_Note: payload.surveyNotHomeNote || '',
     Cancel_Reason: payload.cancelReason || ''
   });
 

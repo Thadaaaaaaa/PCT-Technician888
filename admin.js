@@ -953,8 +953,8 @@
       ${String(j.Category || '').toLowerCase() === 'air' ? `
         <div style="background:#EFF6FF;border:1px solid #93C5FD;border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
           <span>❄️ <strong>Old Unit from Cx:</strong> <span class="badge badge-blue">${PCT.esc(f.Old_Unit_Cx || j.Old_Unit_Cx || 'No have')}</span></span>
-          ${f.Survey_Cx_Not_Home === 'ใช่' ? '<span>🏠 <strong>Satisfaction:</strong> <span class="badge badge-amber">CX not at home</span></span>' : ''}
-        </div>` : (f.Survey_Cx_Not_Home === 'ใช่' ? `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;">🏠 <strong>แบบประเมิน:</strong> <span class="badge badge-amber">CX not at home</span></div>` : '')}
+          ${f.Survey_Cx_Not_Home === 'ใช่' ? `<span>🏠 <strong>Satisfaction:</strong> <span class="badge badge-amber">CX not at home</span>${f.Survey_Not_Home_Note ? ` <span style="color:#78350F;">(${PCT.esc(f.Survey_Not_Home_Note)})</span>` : ''}</span>` : ''}
+        </div>` : (f.Survey_Cx_Not_Home === 'ใช่' ? `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;">🏠 <strong>แบบประเมิน:</strong> <span class="badge badge-amber">CX not at home</span>${f.Survey_Not_Home_Note ? ` — ${PCT.esc(f.Survey_Not_Home_Note)}` : ''}</div>` : '')}
 
       ${(j.Review_Status === 'QA_NOT_PASS' || j.QA_Result === 'Not Pass') ? `
         <div style="background:#FEF2F2;border:1.5px solid #EF4444;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
