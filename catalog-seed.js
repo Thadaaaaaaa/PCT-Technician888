@@ -1008,22 +1008,22 @@ window.PCT_CATALOG_SEED = {
                      {
                          "id":  "pkg-air-8",
                          "category":  "air",
-                         "label":  "สายไฟ VAF (5 ม. × 4 เส้น รวม 20 ม.)",
+                         "label":  "สายไฟ VAF 5 ม. (× 4 เส้น รวม 20 ม.)",
                          "qty":  "20",
                          "unit":  "m",
                          "deductItemId":  "air-20",
                          "autoDeduct":  true,
-                         "note":  "5 เมตร × 4 เส้น = 20 เมตร (แพ็กเกจมาตรฐาน)"
+                         "note":  "สายไฟ 5 ม. × 4 เส้น = 20 ม."
                      },
                      {
                          "id":  "pkg-air-9",
                          "category":  "air",
-                         "label":  "THW ground wire (สายดิน THW)",
-                         "qty":  "4",
+                         "label":  "สายดิน THW (5 ม.)",
+                         "qty":  "5",
                          "unit":  "m",
                          "deductItemId":  "air-23",
                          "autoDeduct":  true,
-                         "note":  "ใช้เมื่อเป็นแพ็กเกจมาตรฐานที่ตรงกับงานนี้เท่านั้น"
+                         "note":  "สายดินฟรีมาตรฐาน 5 ม."
                      },
                      {
                          "id":  "pkg-air-10",

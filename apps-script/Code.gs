@@ -267,6 +267,7 @@ function doPost(e) {
       case 'getCostAnalytics':    requireAdmin_(sess); return jsonOut_(handleGetCostAnalytics_(payload));
       case 'fetchDriveFileBase64': requireAdmin_(sess); return jsonOut_(handleFetchDriveFileBase64_(payload));
       case 'getCatalogAdmin':     requireAdmin_(sess); return jsonOut_(handleGetCatalogAdmin_());
+      case 'getAuditLog':         requireManager_(sess); return jsonOut_(handleGetAuditLog_(payload));
       case 'getKnowledgeAdmin':   requireAdmin_(sess); return jsonOut_(handleGetKnowledgeAdmin_());
     }
 
@@ -863,11 +864,22 @@ function handleSubmitJob_(sess, payload) {
   const hdrH = shH.getRange(1, 1, 1, shH.getLastColumn()).getValues()[0];
   const jobId = payload.preSavedJobId || nextSeq_('SEQ_JOB', 'JOB');
 
-  // Remove old PRE_INSTALL row if upgrading
+  // Remove old PRE_INSTALL row if upgrading + guard against duplicate active SO_Number
   const hData = shH.getDataRange().getValues();
   let upgradeRow = -1;
+  const iSoH = hdrH.indexOf('SO_Number');
+  const iStH = hdrH.indexOf('Review_Status');
   for (let r = 1; r < hData.length; r++) {
-    if (String(hData[r][0]) === jobId && String(hData[r][23]) === 'PRE_INSTALL') { upgradeRow = r + 1; break; }
+    if (String(hData[r][0]) === jobId && String(hData[r][iStH >= 0 ? iStH : 23]) === 'PRE_INSTALL') { upgradeRow = r + 1; break; }
+  }
+  if (upgradeRow < 0 && iSoH >= 0) {
+    for (let r = 1; r < hData.length; r++) {
+      const rowSo = String(hData[r][iSoH] || '').trim().toUpperCase();
+      const rowSt = String(hData[r][iStH >= 0 ? iStH : 23] || '').trim().toUpperCase();
+      if (rowSo === so && rowSt !== 'VOID' && rowSt !== 'PRE_INSTALL' && rowSt !== 'RESCHEDULED') {
+        throw new Error('DUPLICATE_ORDER: เลข Order ' + so + ' ถูกบันทึกปิดงานไปแล้วในระบบ (ป้องกันการส่งซ้ำ/ตัดสต็อกซ้ำ)');
+      }
+    }
   }
 
   const outcome = String(payload.jobOutcome || 'NORMAL').toUpperCase();
@@ -2891,6 +2903,7 @@ function setupV36Schema() {
         var pid = String(pData[r][iId]).trim();
         if (pid === 'pkg-washer-20') shPkg.getRange(r + 1, iQty + 1).setValue(8);
         if (pid === 'pkg-air-8') shPkg.getRange(r + 1, iQty + 1).setValue(20);
+        if (pid === 'pkg-air-9') shPkg.getRange(r + 1, iQty + 1).setValue(5);
       }
     }
   }
@@ -3883,6 +3896,19 @@ function handleMigrateTo7Workbooks_(sess) {
     wb7: res.workbooks.wb7.id
   });
   return res;
+}
+
+function handleGetAuditLog_(payload) {
+  const limit = Math.min(300, Math.max(20, Number((payload && payload.limit) || 150)));
+  const sysWb = getSystemWb_();
+  let sh = sysWb.getSheetByName('Audit_Log');
+  if (!sh) {
+    const wb3 = openWbCached_(WB_IDS.JOBS);
+    sh = wb3.getSheetByName('Audit_Log');
+  }
+  if (!sh || sh.getLastRow() < 2) return { ok: true, logs: [] };
+  const all = sheetToObjects_(sh).filter(r => r.Action || r.Timestamp || r.Actor_ID);
+  return { ok: true, logs: all.slice(-limit).reverse() };
 }
 
 function setupV38SecurityAndDemo() {

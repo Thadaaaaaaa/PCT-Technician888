@@ -209,7 +209,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <a id="btn-open-wb3" href="#" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;">📙 เปิดชีทใบงาน (WB3)</a>
-                <button class="btn btn-outline btn-sm" onclick="AdminApp.exportJobsCsv()">⬇️ Export CSV</button>
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.exportJobsReportXlsx()">📊 Export รายงาน Excel (.xlsx)</button>
+                <button class="btn btn-outline btn-sm" onclick="AdminApp.exportJobsCsv()">⬇️ CSV</button>
                 <button class="btn btn-success btn-sm mgr-only" onclick="AdminApp.openAdminCreateJobModal()" data-i18n="adm.btn_new_order">➕ สร้าง Order ใหม่</button>
               </div>
             </div>
@@ -586,10 +587,7 @@
           <!-- ADMIN TOOLS & EXTENSION DOWNLOADS (Single centralized place for Admin) -->
           <div class="card">
             <div class="card-head">
-              <div>
-                <h3 class="card-title">🧩 เครื่องมือช่วยวางข้อมูลเข้า Feishu (สำหรับ Admin)</h3>
-                <div style="font-size:12px;color:var(--muted);margin-top:2px;">ดาวน์โหลดติดตั้งครั้งเดียวที่เครื่อง Admin เพื่อส่งเคสจากหน้าตรวจใบงานไปวางลงชีท Feishu ทีละเคสอัตโนมัติ</div>
-              </div>
+              <h3 class="card-title">🧩 เครื่องมือช่วยวางข้อมูลเข้า Feishu</h3>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.downloadChromeExtensionZip()">🧩 ดาวน์โหลด Chrome Extension</button>
                 <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadAutoPasterTool()">⬇️ ดาวน์โหลดโปรแกรม Auto-Paster (Windows)</button>
@@ -646,6 +644,17 @@
               <div class="table-wrap" id="settings-vehicles-wrap"></div>
             </div>
           </div>
+
+          <!-- SECURITY AUDIT LOG (MANAGER ONLY) -->
+          <div class="card mgr-only">
+            <div class="card-head">
+              <h3 class="card-title">📜 ประวัติความปลอดภัย & การแก้ไขระบบ (Audit Log)</h3>
+              <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.loadAuditLog()">🔄 โหลดประวัติล่าสุด</button>
+            </div>
+            <div class="table-wrap" id="settings-audit-log-wrap">
+              <div style="padding:12px;font-size:12.5px;color:var(--muted);">กดปุ่ม "🔄 โหลดประวัติล่าสุด" เพื่อดูประวัติการล็อกอิน แก้ไข ลบ Order และ VOID</div>
+            </div>
+          </div>
         </section>
       </div>
     </div>
@@ -669,12 +678,12 @@
     <div id="print-pages"></div>
   </div>
 
-  <script src="./vendor/pct-export.js?v=380"></script>
-  <script src="./config.js?v=380"></script>
-  <script src="./i18n.js?v=380"></script>
-  <script src="./db.js?v=380"></script>
-  <script src="./catalog-seed.js?v=380"></script>
-  <script src="./shared.js?v=380"></script>
-  <script src="./admin.js?v=383"></script>
+  <script src="./vendor/pct-export.js?v=390"></script>
+  <script src="./config.js?v=390"></script>
+  <script src="./i18n.js?v=390"></script>
+  <script src="./db.js?v=390"></script>
+  <script src="./catalog-seed.js?v=390"></script>
+  <script src="./shared.js?v=390"></script>
+  <script src="./admin.js?v=390"></script>
 </body>
 </html>

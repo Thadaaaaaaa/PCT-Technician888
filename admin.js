@@ -851,9 +851,74 @@
   function exportJobsCsv() {
     const list = getFilteredJobs();
     if (!list.length) return PCT.toast('ไม่มีข้อมูลใบงานสำหรับ Export', 'warning');
-    const headers = ['Job_ID', 'SO_Number', 'Service_Date', 'Category', 'Plate_No', 'Tech_Name', 'Customer_Name', 'Customer_Phone', 'Subtotal', 'Discount_Amount', 'VAT_Amount', 'Grand_Total', 'Payment_Method', 'Review_Status', 'Linked_Doc_No'];
+    const headers = ['Job_ID', 'SO_Number', 'Service_Date', 'Category', 'Plate_No', 'Tech_Name', 'Customer_Name', 'Customer_Phone', 'Subtotal', 'Discount_Amount', 'VAT_Amount', 'Grand_Total', 'Payment_Method', 'Review_Status', 'QA_Result', 'QA_Not_Pass_Reason', 'Old_Unit_Cx', 'Linked_Doc_No'];
     const rows = list.map(j => headers.map(h => h === 'Customer_Phone' ? PCT.fmtPhone(j[h]) : (j[h] != null ? j[h] : '')));
     PCT.exportCsv(`PCT_Jobs_${PCT.todayStr()}.csv`, headers, rows);
+  }
+
+  function exportJobsReportXlsx() {
+    const list = getFilteredJobs();
+    if (!list.length) return PCT.toast('ไม่มีข้อมูลใบงานสำหรับออกรายงาน', 'warning');
+    const jobRows = [
+      ['เลข Order', 'Job ID', 'วันที่บริการ', 'หมวดสินค้า', 'ทะเบียนรถ', 'ช่าง', 'ลูกค้า', 'เบอร์โทร', 'แอร์เก่า (Old Unit)', 'สถานะ', 'ผล QA', 'เหตุผลไม่ผ่าน QA', 'ยอดสุทธิ (฿)', 'เลขที่บิล'],
+      ...list.map(j => [
+        j.SO_Number || '', j.Job_ID || '', PCT.formatDateDMY(j.Service_Date), j.Category || '',
+        j.Plate_No || '', j.Tech_Name || '', j.Customer_Name || '', PCT.fmtPhone(j.Customer_Phone) || '',
+        j.Old_Unit_Cx || (j.forms && j.forms.Old_Unit_Cx) || 'No have',
+        j.Review_Status || '', j.QA_Result || '', j.QA_Not_Pass_Reason || '',
+        Number(j.Grand_Total || 0), j.Linked_Doc_No || ''
+      ])
+    ];
+    const byPlate = {};
+    list.forEach(j => {
+      const p = j.Plate_No || 'ไม่ระบุรถ';
+      if (!byPlate[p]) byPlate[p] = { total: 0, qaPass: 0, qaFail: 0, cancel: 0, rev: 0 };
+      byPlate[p].total++;
+      if (j.Review_Status === 'APPROVED' || j.Review_Status === 'INVOICED' || j.QA_Result === 'Pass') byPlate[p].qaPass++;
+      if (j.Review_Status === 'QA_NOT_PASS' || j.QA_Result === 'Not Pass') byPlate[p].qaFail++;
+      if (j.Review_Status === 'CANCELLED' || j.Review_Status === 'RESCHEDULED') byPlate[p].cancel++;
+      if (j.Review_Status !== 'VOID') byPlate[p].rev += Number(j.Grand_Total || 0);
+    });
+    const sumRows = [
+      ['ทะเบียนรถ', 'งานทั้งหมด', 'QA ผ่าน', 'ไม่ผ่าน QA', 'ยกเลิก/เลื่อนนัด', 'ยอดรวมค่าบริการ (฿)'],
+      ...Object.keys(byPlate).sort().map(p => [p, byPlate[p].total, byPlate[p].qaPass, byPlate[p].qaFail, byPlate[p].cancel, PCT.round2(byPlate[p].rev)])
+    ];
+    if (window.PCTExport && window.PCTExport.buildXlsx) {
+      const blob = PCTExport.buildXlsx([
+        { name: 'รายงานใบงาน', rows: jobRows },
+        { name: 'สรุปรายคัน', rows: sumRows }
+      ]);
+      PCTExport.downloadBlob(blob, `PCT_Report_${PCT.todayStr()}.xlsx`);
+      PCT.toast(`📊 ดาวน์โหลดรายงาน Excel (${list.length} เคส) เรียบร้อยแล้ว!`, 'success');
+    } else {
+      exportJobsCsv();
+    }
+  }
+
+  async function loadAuditLog() {
+    const wrap = $('settings-audit-log-wrap');
+    if (!wrap) return;
+    wrap.innerHTML = '<div style="padding:12px;font-size:12.5px;color:var(--muted);">⏳ กำลังโหลดประวัติความปลอดภัย...</div>';
+    const res = await PCT.api('getAuditLog', { limit: 150 });
+    if (!res.ok) {
+      wrap.innerHTML = `<div style="padding:12px;color:var(--danger);font-size:12.5px;">❌ ${PCT.esc(res.error || 'โหลดไม่สำเร็จ')}</div>`;
+      return;
+    }
+    const logs = res.logs || [];
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead><tr><th>เวลา</th><th>ผู้ใช้งาน</th><th>กิจกรรม</th><th>เป้าหมาย</th><th>รายละเอียด</th></tr></thead>
+        <tbody>
+          ${logs.map(l => `
+            <tr>
+              <td style="white-space:nowrap;font-size:11.5px;">${PCT.esc(l.Timestamp || l.Time || '-')}</td>
+              <td><strong>${PCT.esc(l.Actor_ID || l.User_ID || '-')}</strong></td>
+              <td><span class="badge ${/DELETE|VOID/.test(String(l.Action)) ? 'badge-red' : (/EDIT|SAVE/.test(String(l.Action)) ? 'badge-amber' : 'badge-blue')}">${PCT.esc(l.Action || '-')}</span></td>
+              <td><code>${PCT.esc(l.Target_ID || l.Entity_ID || '-')}</code></td>
+              <td style="font-size:11.5px;max-width:300px;word-break:break-word;">${PCT.esc(l.Details_JSON || l.Details || '-')}</td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">ยังไม่มีประวัติ</td></tr>'}
+        </tbody>
+      </table>`;
   }
 
   function inspectJob(idx) {
@@ -4121,7 +4186,7 @@
     globalJumpJob, globalJumpDoc, globalJumpTf, globalJumpSku,
     jumpToPendingJobs, jumpToPendingTransfers,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
-    setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv,
+    setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv, exportJobsReportXlsx, loadAuditLog,
     loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc,
     openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
     addEditJobCatalogItem() {

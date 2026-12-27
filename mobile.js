@@ -490,6 +490,15 @@
 
     $('j-date').value = PCT.todayStr();
     // Auto-fill remembered Employee ID
+    if ($('j-date')) $('j-date').addEventListener('change', () => { checkJobDateFreshness(); scheduleAutoSave(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && $('j-date')) {
+        if (!$('j-so') || !$('j-so').value.trim()) {
+          $('j-date').value = PCT.todayStr();
+        }
+        checkJobDateFreshness();
+      }
+    });
     const savedUid = PCT.getSavedLoginId();
     if (savedUid && $('login-uid')) $('login-uid').value = savedUid;
     initBackButtonGuard();
@@ -1194,8 +1203,9 @@
       const visualCfg = {
         air: {
           img: 'assets/free-pkg-air.jpg?v=360',
-          title: '❄️ แอร์ Xiaomi — ของแถมฟรีในแพ็กเกจติดตั้งมาตรฐาน',
-          chips: ['ท่อทองแดง 4 ม.', 'สายไฟ VAF 20 ม. (5 ม.×4 เส้น)', 'สายดิน 4 ม.', 'ท่อน้ำทิ้ง PVC 4 ม.', 'เบรกเกอร์ 20A + กล่อง', 'ขายาง 3" 1 ชุด', '❌ ข้องอมุมไม่มีแถมฟรี']
+          title: '❄️ แอร์ Xiaomi — ของแถมฟรีมาตรฐาน',
+          chips: ['ท่อทองแดง 4 ม.', 'สายไฟ VAF 5 ม.', 'สายดิน THW 5 ม.', 'ท่อน้ำทิ้ง PVC 4 ม.', 'เบรกเกอร์ 20A + กล่อง', 'ขายาง 3" 1 ชุด'],
+          footNote: '💡 สายไฟ VAF 5 ม. × 4 เส้น = รวม 20 ม.'
         },
         washer: {
           img: 'assets/free-pkg-washer.jpg?v=360',
@@ -1228,6 +1238,7 @@
               <div style="display:flex;gap:5px;flex-wrap:wrap;">
                 ${v.chips.map(ch => `<span class="badge badge-green" style="font-size:10.5px;">✓ ${PCT.esc(ch)}</span>`).join('')}
               </div>
+              ${v.footNote ? `<div style="margin-top:6px;font-size:11.5px;font-weight:700;color:#0F4C81;background:#EFF6FF;padding:5px 8px;border-radius:7px;">${PCT.esc(v.footNote)}</div>` : ''}
             </div>
           </div>`;
       } else {
@@ -2057,16 +2068,180 @@
       } catch (_) {}
     }
 
-    // 2. Web Browser / PWA -> instant local download to phone storage!
+    // 2. Web Browser / PWA -> convert dataUrl to Blob so Android Chrome & iOS Safari reliably save timestamped proof!
     try {
+      const parts = String(dataUrl).split(',');
+      const bin = atob(parts[1] || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = dataUrl;
+      a.href = blobUrl;
       a.download = fileName;
       document.body.appendChild(a);
       a.click();
-      setTimeout(() => a.remove(), 250);
-      if (!silent) PCT.toast(`💾 บันทึกไฟล์ลงเครื่องแล้ว (${fileName})`, 'success');
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(blobUrl); }, 1500);
+      if (!silent) PCT.toast(`💾 เซฟรูปพร้อมเวลาลงเครื่องแล้ว (${fileName})`, 'success');
     } catch (_) {}
+  }
+
+  let _liveCamStream = null;
+  let _liveCamTimer = null;
+  let _liveCamHandler = null;
+
+  function openLiveCamera(title, onCapturedDataUrl) {
+    _liveCamHandler = onCapturedDataUrl;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const fb = $('live-cam-fallback-input');
+      if (fb) fb.click();
+      return;
+    }
+    const modal = $('live-cam-modal');
+    const vid = $('live-cam-video');
+    const tsEl = $('live-cam-ts');
+    if ($('live-cam-title')) $('live-cam-title').textContent = title || '📸 กล้องถ่ายภาพพร้อมเวลา';
+    modal.classList.remove('hidden');
+    const updateClock = () => { if (tsEl) tsEl.textContent = PCT.formatTimestampDMYHMS(new Date()); };
+    updateClock();
+    if (_liveCamTimer) clearInterval(_liveCamTimer);
+    _liveCamTimer = setInterval(updateClock, 500);
+
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+      audio: false
+    }).then(stream => {
+      _liveCamStream = stream;
+      vid.srcObject = stream;
+      vid.play().catch(() => {});
+    }).catch(() => {
+      closeLiveCamera();
+      PCT.toast('เปิดกล้องในแอปไม่ได้ — กำลังเปิดกล้อง/อัลบั้มของเครื่องแทน', 'info');
+      const fb = $('live-cam-fallback-input');
+      if (fb) fb.click();
+    });
+  }
+
+  function closeLiveCamera() {
+    if (_liveCamTimer) { clearInterval(_liveCamTimer); _liveCamTimer = null; }
+    if (_liveCamStream) {
+      _liveCamStream.getTracks().forEach(t => t.stop());
+      _liveCamStream = null;
+    }
+    const vid = $('live-cam-video');
+    if (vid) vid.srcObject = null;
+    if ($('live-cam-modal')) $('live-cam-modal').classList.add('hidden');
+  }
+
+  function captureLiveCameraFrame() {
+    const vid = $('live-cam-video');
+    if (!vid || !vid.videoWidth) return PCT.toast('กำลังเตรียมกล้อง รอสักครู่...', 'warning');
+    const maxW = 1100;
+    const scale = vid.videoWidth > maxW ? (maxW / vid.videoWidth) : 1;
+    const c = document.createElement('canvas');
+    c.width = Math.round(vid.videoWidth * scale);
+    c.height = Math.round(vid.videoHeight * scale);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+
+    // Burn live capture timestamp onto photo
+    const stamp = PCT.formatTimestampDMYHMS(new Date());
+    const fontSize = Math.max(18, Math.round(c.width * 0.028));
+    ctx.font = `700 ${fontSize}px Consolas, "Courier New", monospace`;
+    const tw = ctx.measureText(stamp).width;
+    const padX = Math.round(fontSize * 0.55);
+    const padY = Math.round(fontSize * 0.35);
+    const boxW = tw + padX * 2;
+    const boxH = fontSize + padY * 2;
+    const margin = Math.max(12, Math.round(c.width * 0.018));
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(c.width - boxW - margin, c.height - boxH - margin, boxW, boxH);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stamp, c.width - boxW - margin + padX, c.height - boxH - margin + boxH / 2 + 1);
+
+    const dataUrl = c.toDataURL('image/jpeg', 0.76);
+    const cb = _liveCamHandler;
+    closeLiveCamera();
+    if (typeof cb === 'function') cb(dataUrl);
+  }
+
+  async function onLiveCamFallbackFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const cb = _liveCamHandler;
+    closeLiveCamera();
+    try {
+      const compressed = await PCT.compressImageFile(file, 1100, 0.74, { watermarkTimestamp: true });
+      if (typeof cb === 'function') cb(compressed);
+    } catch (e) {
+      PCT.toast('Image error: ' + e.message, 'error');
+    }
+    input.value = '';
+  }
+
+  function openLiveCameraForSlot(tag) {
+    openLiveCamera(`📸 ถ่ายรูป: ${tag}`, (dataUrl) => {
+      state.photos[tag] = dataUrl;
+      saveMediaToPhoneDevice(dataUrl, tag, 'jpg', false);
+      renderPhotoSlots();
+      scheduleAutoSave();
+    });
+  }
+
+  function openLiveCameraForOldUnit() {
+    openLiveCamera('📸 ถ่ายรูปจุดแอร์เก่า', async (dataUrl) => {
+      state.photos.OLD_UNIT_SPOT = dataUrl;
+      if (!state.preUploadedPhotos) state.preUploadedPhotos = {};
+      delete state.preUploadedPhotos.OLD_UNIT_SPOT;
+      saveMediaToPhoneDevice(dataUrl, 'จุดแอร์เก่า', 'jpg', false);
+      renderOldUnitPreview();
+      renderPhotoSlots();
+      scheduleAutoSave();
+      const st = $('old-unit-upload-status');
+      const soRaw = ($('j-so') && $('j-so').value.trim().toUpperCase()) || 'TEMP';
+      if (st) { st.className = 'badge badge-blue'; st.textContent = '⏳ กำลังอัปโหลดขึ้น Drive...'; }
+      const up = await PCT.uploadMediaList([{
+        tag: 'OLD_UNIT_SPOT', label: 'รูปจุดติดตั้ง / จุดแอร์เก่า', type: 'image',
+        fileName: `จุดแอร์เก่า_${soRaw}.jpg`, dataUrl
+      }], {
+        soNumber: soRaw,
+        serviceDate: ($('j-date') && $('j-date').value) || PCT.todayStr(),
+        folderId: state.driveFolderId || '',
+        folderUrl: state.driveFolderUrl || ''
+      });
+      if (up && up.ok && up.results && up.results.OLD_UNIT_SPOT) {
+        state.preUploadedPhotos.OLD_UNIT_SPOT = up.results.OLD_UNIT_SPOT;
+        if (up.folderId) state.driveFolderId = up.folderId;
+        if (up.folderUrl) state.driveFolderUrl = up.folderUrl;
+        PCT.toast('✅ เซฟลงเครื่อง + อัปโหลดรูปจุดแอร์เก่าขึ้น Drive แล้ว!', 'success');
+      }
+      renderOldUnitPreview();
+    });
+  }
+
+  function openLiveCameraForCancel() {
+    openLiveCamera('📸 ถ่ายรูปหน้างาน (ยกเลิก/เลื่อนนัด)', (dataUrl) => {
+      if (!Array.isArray(state.cancelPhotos)) state.cancelPhotos = [];
+      state.cancelPhotos.push({ id: 'CN_' + Date.now() + '_' + state.cancelPhotos.length, dataUrl });
+      saveMediaToPhoneDevice(dataUrl, state.jobOutcome || 'CANCEL', 'jpg', false);
+      renderCancelPhotosPreview();
+    });
+  }
+
+  function checkJobDateFreshness() {
+    const el = $('j-date');
+    const warn = $('j-date-stale-warn');
+    if (!el || !warn) return;
+    const today = PCT.todayStr();
+    warn.classList.toggle('hidden', !el.value || el.value >= today);
+  }
+
+  function setJobDateToday() {
+    if ($('j-date')) $('j-date').value = PCT.todayStr();
+    checkJobDateFreshness();
+    scheduleAutoSave();
+    PCT.toast('✅ เปลี่ยนวันที่ใบงานเป็นวันนี้แล้ว', 'success');
   }
 
   function backupAllMediaToPhone() {
@@ -2168,13 +2343,10 @@
           <div style="font-size:12px;font-weight:700;">${PCT.esc(label)}</div>
           ${img ? `<img src="${img}" class="photo-thumb" alt="${slot.tag}" />` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <label class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="cursor:pointer;flex:1;">
-              ${T('s7.btn_camera')}
-              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this, true)" />
-            </label>
-            <label class="btn ${slot.isSlip || slot.isSurveyPhoto ? 'btn-primary' : 'btn-ghost'} btn-sm" style="cursor:pointer;flex:1;">
+            <button type="button" class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="flex:1;" onclick="MobileApp.openLiveCameraForSlot('${slot.tag}')">${T('s7.btn_camera')}</button>
+            <label class="btn ${slot.isSlip || slot.isSurveyPhoto ? 'btn-primary' : 'btn-ghost'} btn-sm" style="cursor:pointer;flex:1;position:relative;">
               ${T('s7.btn_gallery')}
-              <input type="file" accept="image/*" style="display:none;" onchange="MobileApp.onPhotoSelected('${slot.tag}', this, false)" />
+              <input type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.onPhotoSelected('${slot.tag}', this, false)" />
             </label>
             ${autoBtn}
           </div>
@@ -2708,8 +2880,11 @@
   function applyDraftToForm(d) {
     state.draftId = d.draftId || ('DRAFT-' + Date.now());
     state.preSavedJobId = d.preSavedJobId || d.Job_ID || '';
-    $('j-so').value = d.soNumber || d.SO_Number || '';
-    $('j-date').value = d.serviceDate || d.Service_Date || PCT.todayStr();
+    const soVal = d.soNumber || d.SO_Number || '';
+    $('j-so').value = soVal;
+    // If restored draft is empty (no SO number yet), ALWAYS default to TODAY so yesterday's date never lingers!
+    $('j-date').value = soVal ? (d.serviceDate || d.Service_Date || PCT.todayStr()) : PCT.todayStr();
+    checkJobDateFreshness();
     if ((d.plateNo || d.Plate_No) && !$('j-plate').disabled) $('j-plate').value = d.plateNo || d.Plate_No;
     $('job-plate-badge').textContent = $('j-plate').value;
     if (d.category || d.Category) $('j-category').value = d.category || d.Category;
@@ -3669,7 +3844,8 @@
   function closeModal() { $('modal-root').classList.add('hidden'); }
 
   window.MobileApp = {
-    goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, onOldUnitPhotoSelected, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
+    goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, onOldUnitPhotoSelected,
+    openLiveCamera, closeLiveCamera, captureLiveCameraFrame, onLiveCamFallbackFile, openLiveCameraForSlot, openLiveCameraForOldUnit, openLiveCameraForCancel, setJobDateToday, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val) {

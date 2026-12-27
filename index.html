@@ -7,7 +7,7 @@
   <title>PCT Technician</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./mobile.css?v=362" />
+  <link rel="stylesheet" href="./mobile.css?v=390" />
 </head>
 <body>
   <!-- TOPBAR (APK button removed — shown ONLY inside Settings tab) -->
@@ -100,6 +100,9 @@
             <div class="field">
               <label data-i18n="s1.date">วันที่ให้บริการ</label>
               <input id="j-date" type="date" />
+              <div id="j-date-stale-warn" class="hidden" style="margin-top:4px;">
+                <button type="button" class="btn btn-warning btn-sm" style="width:100%;font-size:11.5px;padding:4px 8px;" onclick="MobileApp.setJobDateToday()">⚠️ วันที่เป็นของวันก่อน — แตะเพื่อเปลี่ยนเป็นวันนี้</button>
+              </div>
             </div>
             <div class="field">
               <label data-i18n="s1.plate">ทะเบียนรถ (ตัดสต็อกคันนี้) *</label>
@@ -207,15 +210,12 @@
                 <textarea id="j-cancel-reason" rows="3" placeholder="ระบุเหตุผล เช่น ลูกค้าไม่อยู่บ้าน / หน้างานไม่พร้อม / ลูกค้าขอเลื่อนวัน..."></textarea>
               </div>
               <div class="field">
-                <label style="color:#9A3412;font-weight:700;">📷 รูปประกอบหน้างาน (กดเพิ่มได้เรื่อยๆ มีเวลา Timestamp)</label>
+                <label style="color:#9A3412;font-weight:700;">📷 รูปประกอบหน้างาน (เพิ่มได้ไม่จำกัด)</label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                    📸 ถ่ายรูปเพิ่ม
-                    <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onCancelPhotosSelected(this)" />
-                  </label>
-                  <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
-                    🖼️ เลือกรูปจากเครื่อง (หลายรูป)
-                    <input type="file" accept="image/*" multiple style="display:none;" onchange="MobileApp.onCancelPhotosSelected(this)" />
+                  <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.openLiveCameraForCancel()">📸 เปิดกล้องถ่าย</button>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;position:relative;">
+                    🖼️ เลือกรูป / กล้องเครื่อง
+                    <input type="file" accept="image/*" multiple class="file-input-hidden" onchange="MobileApp.onCancelPhotosSelected(this)" />
                   </label>
                 </div>
                 <div id="cancel-photos-preview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
@@ -371,15 +371,12 @@
               <button type="button" class="survey-opt" data-oldunit="Give the Old Unit to us" onclick="MobileApp.setOldUnitCx('Give the Old Unit to us')">เทิร์นแอร์</button>
             </div>
             <div style="background:#fff;border:1px dashed #93C5FD;border-radius:10px;padding:10px;">
-              <div style="font-size:12px;font-weight:700;color:#1E3A8A;margin-bottom:6px;">📷 ถ่ายรูปจุดติดตั้ง / จุดแอร์เก่า (บังคับทุกงานแอร์ — อัปโหลดทันที)</div>
+              <div style="font-size:12px;font-weight:700;color:#1E3A8A;margin-bottom:6px;">📷 ถ่ายรูปจุดแอร์เก่า (บังคับทุกงานแอร์)</div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <label class="btn btn-primary btn-sm" style="cursor:pointer;flex:1;text-align:center;">
-                  📸 ถ่ายรูปจุดแอร์เก่า
-                  <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
-                </label>
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                  🖼️ เลือกจากอัลบั้ม
-                  <input type="file" accept="image/*" style="display:none;" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
+                <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.openLiveCameraForOldUnit()">📸 เปิดกล้องถ่าย</button>
+                <label class="btn btn-outline btn-sm" style="cursor:pointer;position:relative;">
+                  🖼️ อัลบั้ม / กล้องเครื่อง
+                  <input type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
                 </label>
               </div>
               <div id="old-unit-photo-preview" style="margin-top:8px;"></div>
@@ -777,15 +774,35 @@
     <div class="modal-box" id="modal-content"></div>
   </div>
 
+  <!-- IN-APP LIVE CAMERA MODAL (Works on all phones + live timestamp proof) -->
+  <div id="live-cam-modal" class="cam-overlay hidden">
+    <div style="background:rgba(15,23,42,.92);color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
+      <strong id="live-cam-title" style="font-size:14px;">📸 กล้องถ่ายภาพพร้อมเวลา</strong>
+      <button type="button" class="modal-close-btn" onclick="MobileApp.closeLiveCamera()">✕ ปิด</button>
+    </div>
+    <div class="cam-video-wrap">
+      <video id="live-cam-video" autoplay playsinline muted></video>
+      <div id="live-cam-ts" class="cam-ts-live">--/--/---- --:--:--</div>
+    </div>
+    <div class="cam-bar">
+      <button type="button" class="btn btn-ghost btn-sm" style="background:rgba(255,255,255,.15);color:#fff;" onclick="MobileApp.closeLiveCamera()">ยกเลิก</button>
+      <button type="button" class="cam-shutter" aria-label="ถ่ายภาพ" onclick="MobileApp.captureLiveCameraFrame()"></button>
+      <label class="btn btn-outline btn-sm" style="background:#fff;cursor:pointer;position:relative;">
+        🖼️ อัลบั้ม
+        <input id="live-cam-fallback-input" type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.onLiveCamFallbackFile(this)" />
+      </label>
+    </div>
+  </div>
+
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=380"></script>
-  <script src="./i18n.js?v=380"></script>
-  <script src="./db.js?v=380"></script>
-  <script src="./catalog-seed.js?v=380"></script>
-  <script src="./knowledge-seed.js?v=380"></script>
-  <script src="./product-specs-seed.js?v=380"></script>
-  <script src="./shared.js?v=380"></script>
-  <script src="./mobile.js?v=384"></script>
+  <script src="./config.js?v=390"></script>
+  <script src="./i18n.js?v=390"></script>
+  <script src="./db.js?v=390"></script>
+  <script src="./catalog-seed.js?v=390"></script>
+  <script src="./knowledge-seed.js?v=390"></script>
+  <script src="./product-specs-seed.js?v=390"></script>
+  <script src="./shared.js?v=390"></script>
+  <script src="./mobile.js?v=390"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

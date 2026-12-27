@@ -350,3 +350,26 @@ body { background: linear-gradient(180deg, #F1F5F9 0%, #E2E8F0 100%); min-height
 .btn-primary { background: linear-gradient(135deg, #0F4C81, #0369A1); box-shadow: 0 3px 10px rgba(15,76,129,.22); }
 .step-pill { border-radius: 999px; font-weight: 700; transition: .15s; }
 .step-pill.active { box-shadow: 0 3px 10px rgba(15,76,129,.25); }
+
+/* Accessible hidden file input (never display:none so mobile/WebView labels always trigger!) */
+.file-input-hidden {
+  position: absolute; opacity: 0; width: 1px; height: 1px; overflow: hidden; pointer-events: none;
+}
+/* In-App Live Camera Modal */
+.cam-overlay {
+  position: fixed; inset: 0; z-index: 9999; background: #000;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.cam-video-wrap { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.cam-video-wrap video { width: 100%; height: 100%; object-fit: cover; }
+.cam-ts-live {
+  position: absolute; bottom: 16px; right: 16px; background: rgba(15,23,42,.72); color: #fff;
+  font-family: Consolas, monospace; font-weight: 800; font-size: 15px; padding: 6px 12px; border-radius: 8px;
+}
+.cam-bar {
+  background: rgba(15,23,42,.92); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.cam-shutter {
+  width: 66px; height: 66px; border-radius: 50%; border: 4px solid #fff; background: #0EA5E9;
+  cursor: pointer; box-shadow: 0 0 0 4px rgba(14,165,233,.35);
+}
