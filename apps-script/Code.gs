@@ -1130,7 +1130,8 @@ function handleIssueDocument_(sess, payload) {
   const sh = getTaxInvoiceSheet_();
   const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   const isRe = payload.docType === 'RECEIPT';
-  const docNo = nextSeq_(isRe ? 'SEQ_RE' : 'SEQ_INV', isRe ? 'RE' : 'INV');
+  const customNo = String(payload.customDocNo || '').trim();
+  const docNo = customNo || (isRe ? nextSeq_('SEQ_RE', 'RE') : nextCompactDocSeq_('SEQ_TI', 'TI'));
   const items = payload.items || [];
   const sub = round2_(items.reduce((s, it) => {
     const gross = Number(it.qty || 0) * Number(it.unitPrice || 0);
@@ -2164,6 +2165,15 @@ function nextSeq_(key, prefix) {
   setConfigKey_(key, n);
   const ym = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMM');
   return prefix + '-' + ym + '-' + String(n).padStart(4, '0');
+}
+
+function nextCompactDocSeq_(key, prefix) {
+  const cfg = getConfigMap_();
+  const ym = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyMM');
+  const monthKey = key + '_' + ym;
+  const n = Number(cfg[monthKey] || 0) + 1;
+  setConfigKey_(monthKey, n);
+  return prefix + ym + String(n).padStart(4, '0');
 }
 
 function ensureHeaders_(sh, extraCols) {

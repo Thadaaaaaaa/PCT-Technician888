@@ -665,25 +665,36 @@
     <div class="modal-box" id="adm-modal-body"></div>
   </div>
 
-  <!-- A4 PRINT OVERLAY -->
+  <!-- A4 PRINT OVERLAY (5-Copy Official Set: Tax Invoice / Delivery Order + Receipt) -->
   <div id="print-overlay" class="hidden">
     <div class="print-toolbar">
-      <div><strong>ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า (1 หน้า A4)</strong></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-success" onclick="AdminApp.downloadCurrentPrintXlsx()">📊 ดาวน์โหลด Excel (.xlsx)</button>
-        <button class="btn btn-primary" onclick="window.print()">🖨️ สั่งพิมพ์ / บันทึก PDF</button>
-        <button class="btn btn-ghost" onclick="AdminApp.closePrint()">✕ ปิด</button>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong id="print-toolbar-title">ชุดใบกำกับภาษี / ใบส่งสินค้า / ใบเสร็จรับเงิน (เอกสารออกเป็นชุด)</strong>
+        <select id="print-copy-mode" class="input" style="padding:5px 10px;font-size:12.5px;font-weight:700;" onchange="AdminApp.onPrintCopyModeChange(this.value)">
+          <option value="full5">ครบชุด 5 ใบ (ลูกค้า 2 + บัญชี 2 + บริษัท 1)</option>
+          <option value="customer2">ชุดลูกค้า 2 ใบ (ต้นฉบับใบกำกับภาษี + ต้นฉบับใบเสร็จ)</option>
+          <option value="orig1">เฉพาะใบกำกับภาษีต้นฉบับ (1 ใบ)</option>
+        </select>
       </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button id="btn-toggle-print-edit" class="btn btn-outline btn-sm" onclick="AdminApp.togglePrintEditMode()" title="คลิกเพื่อพิมพ์แก้ไขข้อความในเอกสารได้โดยตรงและซิงก์ครบทุกใบ">✏️ แก้ไขข้อความในฟอร์ม</button>
+        <button class="btn btn-success btn-sm" onclick="AdminApp.downloadCurrentPrintXlsx()">📊 ดาวน์โหลด Excel (.xlsx)</button>
+        <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ สั่งพิมพ์ / บันทึก PDF</button>
+        <button class="btn btn-ghost btn-sm" onclick="AdminApp.closePrint()">✕ ปิด</button>
+      </div>
+    </div>
+    <div id="print-edit-banner" class="print-edit-banner hidden">
+      ✏️ <strong>โหมดแก้ไขข้อความเปิดอยู่:</strong> คลิกพิมพ์แก้ข้อความใดๆ ในฟอร์มได้โดยตรง (แก้ไขหน้าแรกจะซิงก์ไปทุกใบในชุดอัตโนมัติ • ช่องจำนวน/ราคาคำนวณยอดรวมให้อัตโนมัติ) แล้วกด <strong>สั่งพิมพ์ PDF</strong> หรือ <strong>ดาวน์โหลด Excel</strong> ได้เลย
     </div>
     <div id="print-pages"></div>
   </div>
 
-  <script src="./vendor/pct-export.js?v=390"></script>
-  <script src="./config.js?v=390"></script>
-  <script src="./i18n.js?v=390"></script>
-  <script src="./db.js?v=390"></script>
-  <script src="./catalog-seed.js?v=390"></script>
-  <script src="./shared.js?v=390"></script>
-  <script src="./admin.js?v=391"></script>
+  <script src="./vendor/pct-export.js?v=392"></script>
+  <script src="./config.js?v=392"></script>
+  <script src="./i18n.js?v=392"></script>
+  <script src="./db.js?v=392"></script>
+  <script src="./catalog-seed.js?v=392"></script>
+  <script src="./shared.js?v=392"></script>
+  <script src="./admin.js?v=392"></script>
 </body>
 </html>

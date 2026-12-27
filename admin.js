@@ -1908,130 +1908,470 @@
     }
   }
 
-  function openPrintDoc(doc) {
-    state.currentPrintDoc = doc;
-    const comp = state.boot.company || window.PCT_CONFIG.defaultCompany;
-    let items = [];
-    try { items = typeof doc.Items_JSON === 'string' ? JSON.parse(doc.Items_JSON) : (doc.items || []); } catch (e) {}
-    const custPhone = PCT.fmtPhone(doc.Customer_Phone || '');
-    const custTax = String(doc.Customer_Tax_ID || '-').replace(/^'/, '');
-    const minRows = Math.max(8, items.length);
+  const PRINT_COPY_SETS = {
+    full5: [
+      { id: 'orig_ti', kind: 'tax_invoice', copyCorner: 'สำหรับลูกค้า客户联', titleTh: 'ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า', titleEn: 'ORIGINAL TAX INVOICE / ORIGINAL DELIVERY ORDER' },
+      { id: 'orig_rc', kind: 'receipt', copyCorner: 'สำหรับลูกค้า客户联', titleTh: 'ต้นฉบับใบเสร็จรับเงิน', titleEn: 'ORIGINAL RECEIPT' },
+      { id: 'copy_ti_acc', kind: 'tax_invoice', copyCorner: 'สำหรับบัญชี会计联', titleTh: 'สำเนาใบกำกับภาษี / ใบส่งสินค้า', titleEn: 'COPY TAX INVOICE / COPY DELIVERY ORDER' },
+      { id: 'copy_rc_acc', kind: 'receipt', copyCorner: 'สำหรับบัญชี会计联', titleTh: 'สำเนาใบเสร็จรับเงิน', titleEn: 'COPY RECEIPT' },
+      { id: 'copy_ti_co', kind: 'tax_invoice', copyCorner: 'สำหรับบริษัท公司留存', titleTh: 'สำเนาใบกำกับภาษี / ใบส่งสินค้า', titleEn: 'COPY TAX INVOICE / COPY DELIVERY ORDER' }
+    ],
+    customer2: [
+      { id: 'orig_ti', kind: 'tax_invoice', copyCorner: 'สำหรับลูกค้า客户联', titleTh: 'ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า', titleEn: 'ORIGINAL TAX INVOICE / ORIGINAL DELIVERY ORDER' },
+      { id: 'orig_rc', kind: 'receipt', copyCorner: 'สำหรับลูกค้า客户联', titleTh: 'ต้นฉบับใบเสร็จรับเงิน', titleEn: 'ORIGINAL RECEIPT' }
+    ],
+    orig1: [
+      { id: 'orig_ti', kind: 'tax_invoice', copyCorner: 'สำหรับลูกค้า客户联', titleTh: 'ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า', titleEn: 'ORIGINAL TAX INVOICE / ORIGINAL DELIVERY ORDER' }
+    ]
+  };
+
+  function formatShortDateDMYY(raw) {
+    if (!raw) return '';
+    const d = new Date(raw);
+    if (!isNaN(d.getTime())) {
+      const dd = d.getDate();
+      const mm = d.getMonth() + 1;
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${dd}/${mm}/${yy}`;
+    }
+    return String(raw);
+  }
+
+  function buildPrintModelFromDoc(doc) {
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    let rawItems = [];
+    try { rawItems = typeof doc.Items_JSON === 'string' ? JSON.parse(doc.Items_JSON) : (doc.items || []); } catch (e) {}
+    const items = rawItems.map(it => {
+      const qty = Number(it.qty || 0);
+      const unitPrice = Number(it.unitPrice || 0);
+      const discPct = Number(it.discountPct || 0);
+      const discAmt = it.discountAmount != null ? Number(it.discountAmount) : PCT.round2(qty * unitPrice * (discPct / 100));
+      const amount = PCT.round2(Math.max(0, qty * unitPrice - discAmt));
+      const name = String(it.name || '') + (discPct > 0 ? ` (ส่วนลด ${discPct}%)` : '');
+      return { name, qty, unit: String(it.unit || 'ชิ้น'), unitPrice, amount };
+    });
+    const subtotal = items.length ? PCT.round2(items.reduce((s, x) => s + x.amount, 0)) : Number(doc.Subtotal || 0);
+    const discountAmount = Number(doc.Discount_Amount || 0);
+    const discountPct = subtotal > 0 && discountAmount > 0 ? PCT.round2((discountAmount / subtotal) * 100) : 0;
+    const beforeVat = doc.Before_VAT != null ? Number(doc.Before_VAT) : PCT.round2(Math.max(0, subtotal - discountAmount));
+    const vatRate = Number(doc.VAT_Rate != null ? doc.VAT_Rate : 7);
+    const vatAmount = doc.VAT_Amount != null ? Number(doc.VAT_Amount) : PCT.round2(beforeVat * (vatRate / 100));
+    const grandTotal = doc.Grand_Total != null ? Number(doc.Grand_Total) : PCT.round2(beforeVat + vatAmount);
+    const branchStr = String(doc.Branch_Code || 'สำนักงานใหญ่').trim();
+    const isBranch = /สาขา|branch|\d{4,5}/i.test(branchStr) && !/สำนักงานใหญ่|head\s*office/i.test(branchStr);
+    const payMethod = String(doc.Payment_Method || 'TRANSFER').toUpperCase();
+    const docDateShort = formatShortDateDMYY(doc.Doc_Date || PCT.todayStr());
+    return {
+      compNameTh: comp.nameTh || 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี จำกัด',
+      compNameEn: comp.nameEn || 'PRECISION COMMUNICATION TECHNOLOGY CO.,LTD.',
+      compAddrTh: 'สำนักงานใหญ่ :เลขที่ 465-465/1-2 หมู่ที่ 3 ต.เทพารักษ์ อ.เมืองสมุทรปราการ จ.สมุทรปราการ 10270',
+      compAddrEn: 'Head Office :No.465–465/1-2 Moo 3, Thepharak Subdistrict, Mueang Samut Prakan District, Samut Prakan 10270, Thailand',
+      compTaxLine: `โทร. ${comp.phone || '-'}   fax. -   เลขประจำตัวผู้เสียภาษี/Tax ID ${String(comp.taxId || '0105568165636').replace(/^'/, '')} ( สำนักงานใหญ่/Head Office)`,
+      docNo: String(doc.Doc_No || '-'),
+      docDate: docDateShort,
+      soNumber: String(doc.SO_Number || ''),
+      custName: String(doc.Customer_Name || ''),
+      custAddress: String(doc.Customer_Address || ''),
+      custTaxId: String(doc.Customer_Tax_ID || '').replace(/^'/, ''),
+      isHeadOffice: !isBranch,
+      branchText: isBranch ? branchStr : '',
+      items,
+      subtotal,
+      discountPct,
+      discountAmount,
+      beforeVat,
+      vatRate,
+      vatAmount,
+      grandTotal,
+      bahtText: String(doc.Baht_Text || PCT.thaiBahtText(grandTotal)),
+      payMethod: payMethod === 'CASH' ? 'CASH' : (payMethod === 'CHEQUE' ? 'CHEQUE' : 'TRANSFER'),
+      payDate: docDateShort,
+      payAmountText: PCT.fmtMoney(grandTotal),
+      chequeBank: '',
+      chequeNo: '',
+      chequeDate: '',
+      paymentStatus: String(doc.Payment_Status || 'ACTIVE'),
+      note: String(doc.Note || '')
+    };
+  }
+
+  function renderSinglePrintPageHtml(m, spec, editMode) {
+    const ce = editMode ? 'contenteditable="true"' : '';
+    const isRc = spec.kind === 'receipt';
+    const minRows = Math.max(14, m.items.length);
     const rowsHtml = [];
     for (let i = 0; i < minRows; i++) {
-      const it = items[i];
-      if (it) {
-        const qty = Number(it.qty || 0);
-        const up = Number(it.unitPrice || 0);
-        const discPct = Number(it.discountPct || 0);
-        const discAmt = it.discountAmount != null ? Number(it.discountAmount) : PCT.round2(qty * up * (discPct / 100));
-        const net = PCT.round2(Math.max(0, qty * up - discAmt));
-        rowsHtml.push(`
-          <tr>
-            <td style="text-align:center;">${i + 1}</td>
-            <td>${PCT.esc(it.name)}${discPct > 0 ? ` <span style="font-size:10px;color:#059669;">(ส่วนลด ${discPct}%)</span>` : ''}</td>
-            <td class="num">${qty}</td>
-            <td style="text-align:center;">${PCT.esc(it.unit || 'ชิ้น')}</td>
-            <td class="num">${PCT.fmtMoney(up)}</td>
-            <td class="num">${discAmt > 0 ? PCT.fmtMoney(discAmt) : '-'}</td>
-            <td class="num"><strong>${PCT.fmtMoney(net)}</strong></td>
-          </tr>`);
-      } else {
-        rowsHtml.push(`<tr><td style="height:22px;">&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
-      }
+      const it = m.items[i];
+      rowsHtml.push(`
+        <tr>
+          <td class="ctr" data-sync="item_${i}_no" ${ce}>${it ? (i + 1) : ''}</td>
+          <td data-sync="item_${i}_name" ${ce}>${it ? PCT.esc(it.name) : ''}</td>
+          <td class="ctr" data-sync="item_${i}_qty" data-calc="1" ${ce}>${it ? it.qty : ''}</td>
+          <td class="ctr" data-sync="item_${i}_unit" ${ce}>${it ? PCT.esc(it.unit) : ''}</td>
+          <td class="num" data-sync="item_${i}_price" data-calc="1" ${ce}>${it ? PCT.fmtMoney(it.unitPrice) : ''}</td>
+          <td class="num" data-sync="item_${i}_amt" ${ce}>${it ? PCT.fmtMoney(it.amount) : ''}</td>
+        </tr>`);
     }
 
-    const pageHtml = `
-      <div class="a4-page" style="position:relative;">
-        ${doc.Payment_Status === 'VOID' ? '<div style="position:absolute;top:40%;left:25%;font-size:72px;color:rgba(220,38,38,.22);font-weight:900;transform:rotate(-24deg);">ยกเลิก / VOID</div>' : ''}
-        <div class="inv-top" style="border-bottom:2px solid #0F4C81;padding-bottom:10px;margin-bottom:10px;">
-          <div style="flex:1;">
-            <div style="font-size:15px;font-weight:800;color:#0F4C81;">${PCT.esc(comp.nameTh)}</div>
-            <div style="font-size:11px;font-weight:700;color:#1E293B;">${PCT.esc(comp.nameEn)}</div>
-            <div style="font-size:10.5px;margin-top:3px;color:#334155;">${PCT.esc(comp.address)}</div>
-            <div style="font-size:10.5px;color:#334155;">เลขประจำตัวผู้เสียภาษี (Tax ID): <strong>${PCT.esc(String(comp.taxId || '0105568165636').replace(/^'/, ''))}</strong> (${PCT.esc(comp.branch || 'สำนักงานใหญ่ / Head Office')})</div>
+    const leftFooterHtml = isRc
+      ? `<div class="ti-pay-box">
+          <div class="ti-pay-line">
+            <span class="ti-chk" data-pay="CASH" onclick="AdminApp.togglePrintPayMethod('CASH')">${m.payMethod === 'CASH' ? 'X' : ''}</span>
+            <span>现金 เงินสด วันที่</span>
+            <span class="ti-dot-fill" style="min-width:74px;" data-sync="cashDate" ${ce}>${m.payMethod === 'CASH' ? PCT.esc(m.payDate) : ''}</span>
+            <span>จำนวนเงิน</span>
+            <span class="ti-dot-fill" style="min-width:76px;" data-sync="cashAmt" ${ce}>${m.payMethod === 'CASH' ? PCT.esc(m.payAmountText) : ''}</span>
+            <span>บาท</span>
           </div>
-          <div class="inv-doc-badge" style="min-width:240px;background:#EFF6FF;border:2px solid #0F4C81;border-radius:8px;padding:8px 12px;text-align:center;">
-            <div class="title-th" style="font-size:15px;font-weight:800;color:#0F4C81;">ต้นฉบับใบกำกับภาษี / ใบส่งสินค้า</div>
-            <div style="font-size:10px;font-weight:700;color:#0F4C81;">ORIGINAL TAX INVOICE / DELIVERY ORDER</div>
-            <div style="font-size:10px;color:#334155;">税务发票正本 / 送货单</div>
+          <div class="ti-pay-line">
+            <span class="ti-chk" data-pay="TRANSFER" onclick="AdminApp.togglePrintPayMethod('TRANSFER')">${m.payMethod === 'TRANSFER' ? 'X' : ''}</span>
+            <span>转账 เงินโอนวันที่/日期</span>
+            <span class="ti-dot-fill" style="min-width:74px;" data-sync="payDate" ${ce}>${m.payMethod === 'TRANSFER' ? PCT.esc(m.payDate) : ''}</span>
+            <span>จำนวนเงิน/金额</span>
+            <span class="ti-dot-fill" style="min-width:76px;" data-sync="payAmt" ${ce}>${m.payMethod === 'TRANSFER' ? PCT.esc(m.payAmountText) : ''}</span>
+            <span>บาท</span>
+          </div>
+          <div class="ti-pay-line">
+            <span class="ti-chk" data-pay="CHEQUE" onclick="AdminApp.togglePrintPayMethod('CHEQUE')">${m.payMethod === 'CHEQUE' ? 'X' : ''}</span>
+            <span>支票 เช็คธนาคาร/银行</span>
+            <span class="ti-dot-fill" style="min-width:54px;" data-sync="chequeBank" ${ce}>${PCT.esc(m.chequeBank)}</span>
+            <span>เลขที่/支票号</span>
+            <span class="ti-dot-fill" style="min-width:54px;" data-sync="chequeNo" ${ce}>${PCT.esc(m.chequeNo)}</span>
+          </div>
+          <div class="ti-pay-line" style="padding-left:20px;">
+            <span>ลงวันที่</span>
+            <span class="ti-dot-fill" style="min-width:66px;" data-sync="chequeDate" ${ce}>${PCT.esc(m.chequeDate)}</span>
+            <span>จำนวนเงิน</span>
+            <span class="ti-dot-fill" style="min-width:76px;" data-sync="chequeAmt" ${ce}>${m.payMethod === 'CHEQUE' ? PCT.esc(m.payAmountText) : ''}</span>
+            <span>บาท</span>
+          </div>
+        </div>`
+      : `<div class="ti-notes">
+          <div class="ti-notes-title">หมายเหตุ :</div>
+          <div>1. ได้รับสินค้าตามรายการข้างบนนี้ไว้ถูกต้องแล้ว ถ้าสินค้าไม่เรียบร้อยต้องแจ้งภายใน 5 วัน มิฉะนั้นจะไม่รับผิดชอบใดๆ</div>
+          <div>2. บริษัทฯจะออกใบเสร็จรับเงิน เมื่อได้มีการชำระเงินเรียบร้อยแล้ว บัญชีที่ค้างเกินกำหนด บริษัทฯจะคิดดอกเบี้ยในอัตราของธนาคาร</div>
+          <div>3. โปรดสั่งจ่ายเช็คในนามของ"บริษัท พรีซิชั่น คอมมิวนิเคชั่น จํากัด" เท่านั้น</div>
+          <div class="ti-notes-title">备注：</div>
+          <div>1、已收到上述所列商品，如商品有问题需在5天内告知，否则将不承担任何责任。</div>
+          <div>2、公司将在收到付款后开具收据。对于逾期账款，公司将按照银行的利率计算利息</div>
+          <div>3、请将支票抬头仅开给"PRECISION COMMUNICATION TECHNOLOGY CO.,LTD."</div>
+        </div>`;
+
+    const sig1 = isRc ? 'ผู้รับเงิน/收款人' : 'ผู้รับสินค้า/收货人';
+    const sig2 = isRc ? 'ผู้รับใบเสร็จ/签收人' : 'ผู้ส่งสินค้า/送货人';
+
+    return `
+      <div class="a4-page" data-copy-id="${spec.id}">
+        ${m.paymentStatus === 'VOID' ? '<div style="position:absolute;top:40%;left:24%;font-size:74px;color:rgba(220,38,38,.2);font-weight:900;transform:rotate(-24deg);pointer-events:none;">ยกเลิก / VOID</div>' : ''}
+        <div class="ti-head">
+          <div class="ti-comp-block">
+            <div class="ti-comp-th" data-sync="compNameTh" ${ce}>${PCT.esc(m.compNameTh)}</div>
+            <div class="ti-comp-en" data-sync="compNameEn" ${ce}>${PCT.esc(m.compNameEn)}</div>
+            <div class="ti-comp-addr" data-sync="compAddrTh" ${ce}>${PCT.esc(m.compAddrTh)}</div>
+            <div class="ti-comp-addr" data-sync="compAddrEn" ${ce}>${PCT.esc(m.compAddrEn)}</div>
+            <div class="ti-comp-addr" data-sync="compTaxLine" ${ce}>${PCT.esc(m.compTaxLine)}</div>
+          </div>
+          <div class="ti-copy-corner">
+            <div>${PCT.esc(spec.copyCorner)}</div>
+            <div class="ti-set-label">เอกสารออกเป็นชุด</div>
           </div>
         </div>
 
-        <div class="inv-meta-grid" style="margin-bottom:10px;">
-          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
-            <strong>ชื่อลูกค้า / Customer:</strong> ${PCT.esc(doc.Customer_Name || '-')}<br/>
-            <strong>ที่อยู่ / Address:</strong> ${PCT.esc(doc.Customer_Address || '-')}<br/>
-            <strong>เลขประจำตัวผู้เสียภาษี / Tax ID:</strong> ${PCT.esc(custTax)} (${PCT.esc(doc.Branch_Code || 'สำนักงานใหญ่')})
+        <div class="ti-title-banner ${isRc ? 'is-receipt' : ''}">
+          <div class="ti-title-th">${PCT.esc(spec.titleTh)}</div>
+          <div class="ti-title-en">${PCT.esc(spec.titleEn)}</div>
+        </div>
+
+        <div class="ti-meta-wrap">
+          <div>
+            <div class="ti-meta-row">
+              <span class="ti-meta-lbl">นามลูกค้า/Customer Name</span>
+              <span class="ti-meta-val" data-sync="custName" ${ce}>${PCT.esc(m.custName)}</span>
+            </div>
+            <div class="ti-meta-row">
+              <span class="ti-meta-lbl">ที่อยู่/Address</span>
+              <span class="ti-meta-val" data-sync="custAddress" ${ce}>${PCT.esc(m.custAddress)}</span>
+            </div>
+            <div class="ti-branch-row">
+              <span class="ti-meta-lbl">เลขประจำตัวผู้เสียภาษี/Tax ID</span>
+              <span class="ti-meta-val" style="max-width:130px;" data-sync="custTaxId" ${ce}>${PCT.esc(m.custTaxId)}</span>
+              <span class="ti-branch-opt">
+                <span><span class="ti-chk" data-branch="HO" onclick="AdminApp.togglePrintBranch(true)">${m.isHeadOffice ? 'X' : ''}</span>สำนักงานใหญ่</span>
+                <span class="ti-branch-sub">Head Office</span>
+              </span>
+              <span class="ti-branch-opt">
+                <span><span class="ti-chk" data-branch="BR" onclick="AdminApp.togglePrintBranch(false)">${!m.isHeadOffice ? 'X' : ''}</span>สาขาที่ <span class="ti-dot-fill" style="min-width:34px;" data-sync="branchText" ${ce}>${PCT.esc(m.branchText)}</span></span>
+                <span class="ti-branch-sub">Branch</span>
+              </span>
+            </div>
           </div>
-          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
-            <strong>เลขที่เอกสาร / Doc No.:</strong> ${PCT.esc(doc.Doc_No)}<br/>
-            <strong>วันที่ / Date:</strong> ${PCT.esc(PCT.formatDateDMY(doc.Doc_Date))}<br/>
-            <strong>อ้างอิง Order / SO:</strong> ${PCT.esc(doc.SO_Number || '-')}<br/>
-            <strong>เบอร์โทร / Tel.:</strong> ${PCT.esc(custPhone || '-')}
+          <div>
+            <div class="ti-meta-row">
+              <span class="ti-meta-lbl">เลขที่/No./编号</span>
+              <span class="ti-meta-val" style="text-align:center;" data-sync="docNo" ${ce}>${PCT.esc(m.docNo)}</span>
+            </div>
+            <div class="ti-meta-row">
+              <span class="ti-meta-lbl">วันที่/Date/日期</span>
+              <span class="ti-meta-val" style="text-align:center;" data-sync="docDate" ${ce}>${PCT.esc(m.docDate)}</span>
+            </div>
+            ${m.soNumber ? `<div class="ti-meta-row"><span class="ti-meta-lbl">อ้างอิง/SO</span><span class="ti-meta-val" style="text-align:center;" data-sync="soNumber" ${ce}>${PCT.esc(m.soNumber)}</span></div>` : ''}
           </div>
         </div>
 
-        <table class="inv-table" style="font-size:11px;">
+        <table class="ti-table ${isRc ? 'is-receipt' : ''}">
           <thead>
-            <tr style="background:#0F4C81;color:#fff;">
-              <th style="width:42px;text-align:center;">ลำดับ<br/>No.</th>
-              <th>รายการสินค้า / บริการ<br/>Description / 项目明细</th>
-              <th style="width:58px;" class="num">จำนวน<br/>Qty</th>
-              <th style="width:58px;text-align:center;">หน่วย<br/>Unit</th>
-              <th style="width:86px;" class="num">ราคา/หน่วย<br/>Unit Price</th>
-              <th style="width:74px;" class="num">ส่วนลด<br/>Disc.</th>
-              <th style="width:94px;" class="num">จำนวนเงิน<br/>Amount</th>
+            <tr>
+              <th style="width:9%;">ลำดับ<br/>No.序号</th>
+              <th style="width:45%;">รายละเอียด<br/>Detail摘要</th>
+              <th style="width:11%;">จำนวน<br/>Quantity数量</th>
+              <th style="width:9%;">หน่วย<br/>Unit单位</th>
+              <th style="width:13%;">ราคา/หน่วย<br/>Unit Price单价</th>
+              <th style="width:13%;">จำนวนเงิน<br/>Amount金额</th>
             </tr>
           </thead>
           <tbody>${rowsHtml.join('')}</tbody>
         </table>
 
-        <div class="inv-summary" style="margin-top:10px;">
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <div class="inv-baht-box" style="font-size:12px;font-weight:700;">(${PCT.esc(doc.Baht_Text || PCT.thaiBahtText(doc.Grand_Total))})</div>
-            ${doc.Note ? `<div style="border:1px solid #CBD5E1;border-radius:6px;padding:6px 10px;font-size:10.5px;"><strong>หมายเหตุ / Note:</strong> ${PCT.esc(doc.Note)}</div>` : ''}
+        <div class="ti-bottom-grid">
+          <div>
+            <div class="ti-baht-bar">
+              <div class="ti-baht-lbl">ตัวอักษร./大写</div>
+              <div class="ti-baht-val" data-sync="bahtText" ${ce}>(${PCT.esc(m.bahtText)})</div>
+            </div>
+            ${leftFooterHtml}
           </div>
-          <table class="inv-totals" style="width:100%;border-collapse:collapse;font-size:11.5px;">
-            <tr><td>รวมเป็นเงิน / Subtotal</td><td class="num">${PCT.fmtMoney(doc.Subtotal)}</td></tr>
-            ${Number(doc.Discount_Amount || 0) > 0 ? `<tr><td>ส่วนลดท้ายบิล / Discount</td><td class="num">-${PCT.fmtMoney(doc.Discount_Amount)}</td></tr>` : ''}
-            <tr><td>มูลค่าก่อนภาษี / Before VAT</td><td class="num">${PCT.fmtMoney(doc.Before_VAT != null ? doc.Before_VAT : (Number(doc.Subtotal || 0) - Number(doc.Discount_Amount || 0)))}</td></tr>
-            <tr><td>ภาษีมูลค่าเพิ่ม ${doc.VAT_Rate || 7}% / VAT ${doc.VAT_Rate || 7}%</td><td class="num">${PCT.fmtMoney(doc.VAT_Amount)}</td></tr>
-            <tr style="font-weight:800;background:#EFF6FF;color:#0F4C81;font-size:13px;"><td>จำนวนเงินรวมทั้งสิ้น / Grand Total</td><td class="num">฿${PCT.fmtMoney(doc.Grand_Total)}</td></tr>
-          </table>
+          <div>
+            <table class="ti-totals">
+              <tr>
+                <td class="t-lbl" colspan="2">รวมเงิน<br/>TOTAL/合计</td>
+                <td class="t-val" data-sync="subtotal" ${ce}>${PCT.fmtMoney(m.subtotal)}</td>
+              </tr>
+              <tr>
+                <td class="t-lbl">ส่วนลด<br/>DISCOUNT/折扣</td>
+                <td class="t-pct" data-sync="discountPct" data-calc="1" ${ce}>${m.discountPct}%</td>
+                <td class="t-val" data-sync="discountAmount" data-calc="1" ${ce}>${PCT.fmtMoney(m.discountAmount)}</td>
+              </tr>
+              <tr>
+                <td class="t-lbl" colspan="2">มูลค่าสินค้าหลังหักส่วนลด<br/>TOTAL AMOUNT AFTER DISCOUNT/折扣后金额</td>
+                <td class="t-val" data-sync="beforeVat" ${ce}>${PCT.fmtMoney(m.beforeVat)}</td>
+              </tr>
+              <tr>
+                <td class="t-lbl">ภาษีมูลค่าเพิ่ม<br/>VAT/增值税</td>
+                <td class="t-pct" data-sync="vatRate" data-calc="1" ${ce}>${m.vatRate}%</td>
+                <td class="t-val" data-sync="vatAmount" ${ce}>${PCT.fmtMoney(m.vatAmount)}</td>
+              </tr>
+              <tr class="t-grand">
+                <td class="t-lbl" colspan="2">ยอดรวมสุทธิ<br/>GRAND TOTAL/合计</td>
+                <td class="t-val" data-sync="grandTotal" ${ce}>${PCT.fmtMoney(m.grandTotal)}</td>
+              </tr>
+            </table>
+          </div>
         </div>
 
-        <div style="margin-top:12px;font-size:9.5px;color:#475569;line-height:1.55;">
-          <div>1. กรุณาตรวจสอบสินค้าและบริการให้เรียบร้อยก่อนลงนามรับสินค้า / Please inspect goods & service before signing. / 签收前请核对商品及服务。</div>
-          <div>2. ใบกำกับภาษี/ใบส่งสินค้านี้จะสมบูรณ์ต่อเมื่อบริษัทฯ ได้รับชำระเงินเรียบร้อยแล้ว / Valid only upon full payment receipt. / 本单据自款项到账后生效。</div>
-          <div>3. หากมีข้อสงสัยหรือต้องการแก้ไขเอกสาร กรุณาติดต่อภายใน 7 วัน / For inquiries or amendments, please contact within 7 days. / 如有疑问请在7日内联系。</div>
+        <div class="ti-cheque-clause">
+          กรณีชำระด้วยเช็ค ใบเสร็จฯ นี้จะสมบูรณ์ต่อเมื่อบริษัทฯ ได้รับเงินแล้วเท่านั้น如以支票支付，只有在公司收到款项后，此收据方为有效
         </div>
 
-        <div class="inv-sigs" style="margin-top:26px;">
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้รับสินค้า / ลูกค้า<br/><span style="font-size:9.5px;color:#64748B;">Received by / 收货人</span></div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้ส่งสินค้า / ผู้รับเงิน<br/><span style="font-size:9.5px;color:#64748B;">Delivered by / 送货人</span></div>
-          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้มีอำนาจลงนาม<br/><span style="font-size:9.5px;color:#64748B;">Authorized Signature / 授权签字</span></div>
+        <div class="ti-sigs">
+          <div class="ti-sig-box">
+            <div class="ti-sig-line"></div>
+            <div><strong>${sig1}</strong></div>
+            <div>ลงวันที่/日期 ........../........../..........</div>
+          </div>
+          <div class="ti-sig-box">
+            <div class="ti-sig-line"></div>
+            <div><strong>${sig2}</strong></div>
+            <div>ลงวันที่/日期 ........../........../..........</div>
+          </div>
+          <div class="ti-sig-box">
+            <div class="ti-sig-co">ในนาม ${PCT.esc(m.compNameTh)}<br/>${PCT.esc(m.compNameEn)}</div>
+            <div class="ti-sig-line" style="height:18px;"></div>
+            <div><strong>ผู้มีอำนาจลงนาม/有权签字人</strong></div>
+          </div>
         </div>
       </div>`;
-    $('print-pages').innerHTML = pageHtml;
+  }
+
+  function renderPrintPages() {
+    const m = state.printModel;
+    if (!m) return;
+    const mode = state.printCopyMode || 'full5';
+    const specs = PRINT_COPY_SETS[mode] || PRINT_COPY_SETS.full5;
+    const pagesEl = $('print-pages');
+    pagesEl.classList.toggle('print-editing', !!state.printEditMode);
+    pagesEl.innerHTML = specs.map(spec => renderSinglePrintPageHtml(m, spec, !!state.printEditMode)).join('');
+    if ($('print-edit-banner')) $('print-edit-banner').classList.toggle('hidden', !state.printEditMode);
+    if ($('btn-toggle-print-edit')) {
+      $('btn-toggle-print-edit').textContent = state.printEditMode ? '✅ เสร็จสิ้นการแก้ไข' : '✏️ แก้ไขข้อความในฟอร์ม';
+      $('btn-toggle-print-edit').className = state.printEditMode ? 'btn btn-warning btn-sm' : 'btn btn-outline btn-sm';
+    }
+    if (!pagesEl._syncBound) {
+      pagesEl._syncBound = true;
+      pagesEl.addEventListener('input', onPrintFieldInput);
+    }
+  }
+
+  function parseNumSafe(txt) {
+    const n = parseFloat(String(txt || '').replace(/[^\d.-]/g, ''));
+    return isNaN(n) ? 0 : n;
+  }
+
+  function syncDomValue(key, val, skipEl) {
+    document.querySelectorAll(`#print-pages [data-sync="${key}"]`).forEach(el => {
+      if (el !== skipEl) el.textContent = val;
+    });
+  }
+
+  function onPrintFieldInput(e) {
+    const el = e.target.closest('[data-sync]');
+    if (!el || !state.printModel) return;
+    const key = el.getAttribute('data-sync');
+    const txt = el.textContent.trim();
+    syncDomValue(key, txt, el);
+
+    const m = state.printModel;
+    const itemMatch = key.match(/^item_(\d+)_(no|name|qty|unit|price|amt)$/);
+    if (itemMatch) {
+      const idx = Number(itemMatch[1]);
+      const fld = itemMatch[2];
+      while (m.items.length <= idx) m.items.push({ name: '', qty: 0, unit: '', unitPrice: 0, amount: 0 });
+      if (fld === 'name') m.items[idx].name = txt;
+      else if (fld === 'unit') m.items[idx].unit = txt;
+      else if (fld === 'qty') m.items[idx].qty = parseNumSafe(txt);
+      else if (fld === 'price') m.items[idx].unitPrice = parseNumSafe(txt);
+      else if (fld === 'amt') m.items[idx].amount = parseNumSafe(txt);
+      if (fld === 'qty' || fld === 'price') {
+        m.items[idx].amount = PCT.round2(m.items[idx].qty * m.items[idx].unitPrice);
+        syncDomValue(`item_${idx}_amt`, m.items[idx].amount ? PCT.fmtMoney(m.items[idx].amount) : '', null);
+        recalcPrintModelTotals();
+      }
+      return;
+    }
+
+    if (key === 'discountPct') {
+      m.discountPct = parseNumSafe(txt);
+      m.discountAmount = PCT.round2(m.subtotal * (m.discountPct / 100));
+      syncDomValue('discountAmount', PCT.fmtMoney(m.discountAmount), null);
+      recalcPrintModelTotals();
+    } else if (key === 'discountAmount') {
+      m.discountAmount = parseNumSafe(txt);
+      m.discountPct = m.subtotal > 0 ? PCT.round2((m.discountAmount / m.subtotal) * 100) : 0;
+      syncDomValue('discountPct', `${m.discountPct}%`, null);
+      recalcPrintModelTotals();
+    } else if (key === 'vatRate') {
+      m.vatRate = parseNumSafe(txt);
+      recalcPrintModelTotals();
+    } else if (key === 'bahtText') {
+      m.bahtText = txt.replace(/^\(|\)$/g, '');
+    } else if (key in m) {
+      m[key] = txt;
+    }
+  }
+
+  function recalcPrintModelTotals() {
+    const m = state.printModel;
+    if (!m) return;
+    m.subtotal = PCT.round2(m.items.reduce((s, it) => s + Number(it.amount || 0), 0));
+    m.beforeVat = PCT.round2(Math.max(0, m.subtotal - Number(m.discountAmount || 0)));
+    m.vatAmount = PCT.round2(m.beforeVat * (Number(m.vatRate || 0) / 100));
+    m.grandTotal = PCT.round2(m.beforeVat + m.vatAmount);
+    m.bahtText = PCT.thaiBahtText(m.grandTotal);
+    m.payAmountText = PCT.fmtMoney(m.grandTotal);
+    syncDomValue('subtotal', PCT.fmtMoney(m.subtotal), null);
+    syncDomValue('beforeVat', PCT.fmtMoney(m.beforeVat), null);
+    syncDomValue('vatAmount', PCT.fmtMoney(m.vatAmount), null);
+    syncDomValue('grandTotal', PCT.fmtMoney(m.grandTotal), null);
+    syncDomValue('bahtText', `(${m.bahtText})`, null);
+    if (m.payMethod === 'TRANSFER') syncDomValue('payAmt', m.payAmountText, null);
+    if (m.payMethod === 'CASH') syncDomValue('cashAmt', m.payAmountText, null);
+    if (m.payMethod === 'CHEQUE') syncDomValue('chequeAmt', m.payAmountText, null);
+  }
+
+  function togglePrintEditMode() {
+    state.printEditMode = !state.printEditMode;
+    renderPrintPages();
+  }
+
+  function onPrintCopyModeChange(mode) {
+    state.printCopyMode = mode || 'full5';
+    renderPrintPages();
+  }
+
+  function togglePrintBranch(isHeadOffice) {
+    if (!state.printModel) return;
+    state.printModel.isHeadOffice = !!isHeadOffice;
+    document.querySelectorAll('#print-pages [data-branch="HO"]').forEach(el => { el.textContent = isHeadOffice ? 'X' : ''; });
+    document.querySelectorAll('#print-pages [data-branch="BR"]').forEach(el => { el.textContent = !isHeadOffice ? 'X' : ''; });
+  }
+
+  function togglePrintPayMethod(method) {
+    if (!state.printModel) return;
+    state.printModel.payMethod = method;
+    document.querySelectorAll('#print-pages [data-pay]').forEach(el => {
+      el.textContent = el.getAttribute('data-pay') === method ? 'X' : '';
+    });
+  }
+
+  function openPrintDoc(doc) {
+    state.currentPrintDoc = doc;
+    state.printModel = buildPrintModelFromDoc(doc);
+    state.printCopyMode = 'full5';
+    state.printEditMode = false;
+    if ($('print-copy-mode')) $('print-copy-mode').value = 'full5';
+    renderPrintPages();
     $('print-overlay').classList.remove('hidden');
   }
 
-  function downloadDocXlsx(doc) {
+  function buildDocPayloadFromPrintModel(doc, m) {
+    if (!m) return doc;
+    const cleanItems = (m.items || []).filter(it => (it.name && it.name.trim()) || Number(it.qty) > 0 || Number(it.amount) > 0);
+    return Object.assign({}, doc || {}, {
+      Doc_No: m.docNo,
+      Doc_Date: m.docDate,
+      SO_Number: m.soNumber,
+      Customer_Name: m.custName,
+      Customer_Address: m.custAddress,
+      Customer_Tax_ID: m.custTaxId,
+      Branch_Code: m.isHeadOffice ? 'สำนักงานใหญ่' : (m.branchText || 'สาขา'),
+      Items_JSON: JSON.stringify(cleanItems.map(it => ({
+        name: it.name, qty: it.qty, unit: it.unit || 'ชิ้น', unitPrice: it.unitPrice, discountPct: 0, discountAmount: 0
+      }))),
+      Subtotal: m.subtotal,
+      Discount_Pct: m.discountPct,
+      Discount_Amount: m.discountAmount,
+      Before_VAT: m.beforeVat,
+      VAT_Rate: m.vatRate,
+      VAT_Amount: m.vatAmount,
+      Grand_Total: m.grandTotal,
+      Baht_Text: m.bahtText,
+      Payment_Method: m.payMethod,
+      Pay_Date: m.payDate,
+      Cheque_Bank: m.chequeBank,
+      Cheque_No: m.chequeNo,
+      Cheque_Date: m.chequeDate
+    });
+  }
+
+  function downloadDocXlsx(doc, opts) {
     if (!doc || !window.PCTExport) return PCT.toast('ไม่พบข้อมูลเอกสารหรือตัวสร้าง Excel', 'error');
     const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
-    const blob = PCTExport.buildTaxInvoiceXlsx(doc, comp);
-    const safeDoc = String(doc.Doc_No || 'TAXINV').replace(/[^\w-]/g, '');
+    const mode = (opts && opts.copyMode) || 'full5';
+    const blob = PCTExport.buildTaxInvoiceXlsx(doc, comp, { copyMode: mode });
+    const safeDoc = String(doc.Doc_No || 'TI').replace(/[^\w-]/g, '');
     const safeSo = String(doc.SO_Number || '').replace(/[^\w-]/g, '');
-    PCTExport.downloadBlob(blob, `${safeDoc}${safeSo ? '_' + safeSo : ''}_OriginalTaxInvoice.xlsx`);
-    PCT.toast(`ดาวน์โหลด Excel (.xlsx) สำหรับ ${doc.Doc_No} แล้ว`, 'success');
+    const suffix = mode === 'customer2' ? 'CustomerSet2' : (mode === 'orig1' ? 'OriginalTaxInvoice' : 'FullSet5');
+    PCTExport.downloadBlob(blob, `${safeDoc}${safeSo ? '_' + safeSo : ''}_${suffix}.xlsx`);
+    PCT.toast(`ดาวน์โหลด Excel (.xlsx) ชุด ${doc.Doc_No} แล้ว`, 'success');
   }
 
   function downloadDocXlsxByIdx(idx) {
-    if (state.docs[idx]) downloadDocXlsx(state.docs[idx]);
+    if (state.docs[idx]) downloadDocXlsx(state.docs[idx], { copyMode: 'full5' });
   }
 
   function downloadCurrentPrintXlsx() {
-    if (state.currentPrintDoc) downloadDocXlsx(state.currentPrintDoc);
+    if (!state.currentPrintDoc) return;
+    const mergedDoc = buildDocPayloadFromPrintModel(state.currentPrintDoc, state.printModel);
+    downloadDocXlsx(mergedDoc, { copyMode: state.printCopyMode || 'full5' });
   }
 
   /* ============================================================
@@ -4264,6 +4604,7 @@
     removeEditDocLine(i) { state.editDocItems.splice(i, 1); renderEditDocLines(); },
     printDocByIdx(idx) { if (state.docs[idx]) openPrintDoc(state.docs[idx]); },
     downloadDocXlsxByIdx, downloadCurrentPrintXlsx,
+    onPrintCopyModeChange, togglePrintEditMode, togglePrintBranch, togglePrintPayMethod,
     copyFeishuRowTsv, copyForFeishuAutoPaster, downloadAutoPasterTool, downloadChromeExtensionZip, copyFeishuText, copyFeishuLink, copyFeishuImage, downloadFeishuZip,
     onFeishuStartColChange, copyLiteralNo, openFeishuHeaderCalibrateModal, saveFeishuHeaderCalibration, resetFeishuHeadersDefault,
     syncVanStockSheets, importVanSheetAudit, renderVansTable, exportVanStockExcel,
