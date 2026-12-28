@@ -135,8 +135,8 @@
       { tag: 'REMOTE_SN',   kind: 'image', label: { th: 'ภาพ SN บนรีโมท / ตัวเครื่อง (IDU & ODU)', en: 'Serial Number (SN) IDU / ODU / Remote', zh: '室内外机/遥控器 SN 序列号' } }
     ],
     washer: [
-      { tag: 'WM_WIRE_PLUG', kind: 'image', feishuCol: 'Wire and plug in (WM)', label: { th: 'รูปการเสียบปลั๊กไฟและสายไฟ/สายดิน (Wire and plug in WM)', en: 'Power Cord, Plug & Grounding Photo (Wire and plug in WM)', zh: '电源线与插座连接照 (Wire and plug in WM)' } },
-      { tag: 'WM_PIPING',    kind: 'image', feishuCol: 'Water system (WM)', label: { th: 'รูปการต่อท่อและก๊อก (Water system WM — ท่อน้ำเข้า/ก๊อก/ท่อน้ำทิ้ง)', en: 'Water Pipe & Faucet Connection Photo (Water system WM)', zh: '进排水管与水龙头连接照 (Water system WM)' } },
+      { tag: 'WM_WIRE_PLUG', kind: 'image', feishuCol: 'Wire and plug in (WM)', label: { th: 'เดินไฟและปลั๊กเต้ารับ', en: 'Power Cord, Plug & Grounding Photo (Wire and plug in WM)', zh: '电源线与插座连接照 (Wire and plug in WM)' } },
+      { tag: 'WM_PIPING',    kind: 'image', feishuCol: 'Water system (WM)', label: { th: 'ใช้ก๊อกน้ำในการติดตั้ง', en: 'Water Pipe & Faucet Connection Photo (Water system WM)', zh: '进排水管与水龙头连接照 (Water system WM)' } },
       { tag: 'WM_FULL_VIEW', kind: 'image', label: { th: 'รูปภาพเต็มของเครื่องซักผ้า (หลังติดตั้งเสร็จ)', en: 'Full View of Installed Washing Machine', zh: '洗衣机安装完成全景照' } },
       { tag: 'WM_OPERATION', kind: 'image', label: { th: 'รูปการทำงานของเครื่องซักผ้า (ทดสอบซัก/ปั่น)', en: 'Machine Operation / Test Run Photo', zh: '洗衣机运行试机照' } },
       { tag: 'WM_BOLTS',     kind: 'image', label: { th: 'รูปการถอดน็อตล็อกถัง (ครบ 4 ตัวด้านหลัง)', en: '4 Rear Transit Bolts Removed Photo', zh: '拆除背部4颗运输螺栓照' } }
@@ -679,11 +679,31 @@
     $('btn-submit-job').addEventListener('click', submitJob);
 
     // Van Stock & History Controls
-    $('btn-refresh-van').addEventListener('click', loadVanTab);
+    $('btn-refresh-van').addEventListener('click', async () => {
+      const btn = $('btn-refresh-van');
+      const oldTxt = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังรีเฟรช...'; }
+      try {
+        await loadVanTab();
+        PCT.toast('✅ รีเฟรชสต็อกรถล่าสุดแล้ว', 'success');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = oldTxt || '🔄 รีเฟรช'; }
+      }
+    });
     $('van-search').addEventListener('input', renderVanStockList);
     $('btn-open-request-tf').addEventListener('click', () => openTransferModal('REQUEST'));
     $('btn-open-return-tf').addEventListener('click', () => openTransferModal('RETURN'));
-    $('btn-refresh-jobs').addEventListener('click', loadMyJobs);
+    $('btn-refresh-jobs').addEventListener('click', async () => {
+      const btn = $('btn-refresh-jobs');
+      const oldTxt = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังรีเฟรช...'; }
+      try {
+        await loadMyJobs();
+        PCT.toast('✅ รีเฟรชประวัติงานล่าสุดแล้ว', 'success');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = oldTxt || '🔄 รีเฟรช'; }
+      }
+    });
     $('hist-search').addEventListener('input', renderHistoryCurrentTab);
     $('hist-date-filter').addEventListener('change', renderHistoryCurrentTab);
     $('btn-hist-clear-date').addEventListener('click', () => {

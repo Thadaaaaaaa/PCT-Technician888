@@ -593,14 +593,8 @@
     ctx.fillText(`ออกใบเสนอราคาเมื่อ: ${formatTimestampDMYHMS(new Date())}`, 36, height - 20);
 
     const qFileName = `Quotation_${String(dataObj.soNumber || 'PCT').replace(/[^A-Za-z0-9_-]/g, '')}.png`;
-    if (cv.toBlob) {
-      cv.toBlob(blob => {
-        if (blob) downloadBlob(blob, qFileName);
-        else downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
-      }, 'image/png');
-    } else {
-      downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
-    }
+    // Convert synchronously inside the click tick (0ms) so browser never drops transient user activation!
+    downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
     toast('✅ ดาวน์โหลดใบเสนอราคา (PNG) เรียบร้อยแล้ว!', 'success');
   }
 

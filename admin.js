@@ -317,19 +317,49 @@
     refreshCurrent();
   }
 
-  async function refreshCurrent() {
-    syncWorkbookLinkButtons();
-    if (state.page === 'dashboard') await loadDashboard();
-    else if (state.page === 'analytics') await loadAnalytics();
-    else if (state.page === 'jobs') await loadJobs();
-    else if (state.page === 'documents') await loadDocuments();
-    else if (state.page === 'catalog') await loadCatalogAdmin();
-    else if (state.page === 'warehouse' || state.page === 'vans') await loadMatrix();
-    else if (state.page === 'transfers') await loadTransfers();
-    else if (state.page === 'ledger') await loadLedger();
-    else if (state.page === 'audit') { await loadMatrix(); loadAuditForm(); loadAuditsHistory(); }
-    else if (state.page === 'knowledge') await loadKnowledgeAdmin();
-    else if (state.page === 'settings') renderSettings();
+  let _refreshBusy = false;
+
+  async function refreshCurrent(isManual) {
+    if (_refreshBusy && isManual) return;
+    const btn = $('btn-adm-refresh');
+    const oldTxt = btn ? btn.textContent : '🔄 รีเฟรช';
+    if (isManual) {
+      _refreshBusy = true;
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังรีเฟรช...'; }
+      PCT.toast('🔄 กำลังรีเฟรชข้อมูลล่าสุด...', 'info');
+    }
+    try {
+      syncWorkbookLinkButtons();
+      if (isManual) {
+        try {
+          const bootRes = await PCT.api('bootstrap');
+          if (bootRes && bootRes.ok) {
+            state.boot = bootRes;
+            if (typeof syncWorkbookLinkButtons === 'function') syncWorkbookLinkButtons();
+          }
+        } catch (_) {}
+      }
+      if (state.page === 'dashboard') await loadDashboard();
+      else if (state.page === 'analytics') await loadAnalytics();
+      else if (state.page === 'jobs') await loadJobs();
+      else if (state.page === 'documents') await loadDocuments();
+      else if (state.page === 'catalog') await loadCatalogAdmin();
+      else if (state.page === 'warehouse' || state.page === 'vans') await loadMatrix();
+      else if (state.page === 'transfers') await loadTransfers();
+      else if (state.page === 'ledger') await loadLedger();
+      else if (state.page === 'audit') { await loadMatrix(); loadAuditForm(); loadAuditsHistory(); }
+      else if (state.page === 'auditlog') await loadAuditLog();
+      else if (state.page === 'knowledge') await loadKnowledgeAdmin();
+      else if (state.page === 'settings') renderSettings();
+      if (isManual) PCT.toast('✅ รีเฟรชข้อมูลล่าสุดเรียบร้อยแล้ว!', 'success');
+    } catch (err) {
+      if (isManual) PCT.toast('รีเฟรชไม่สำเร็จ: ' + ((err && err.message) || err), 'error');
+    } finally {
+      if (isManual) {
+        _refreshBusy = false;
+        if (btn) { btn.disabled = false; btn.textContent = oldTxt || '🔄 รีเฟรช'; }
+      }
+    }
   }
 
   /* ============================================================
@@ -2937,6 +2967,9 @@
 
   async function downloadChromeExtensionZip() {
     if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
+    const btn = (typeof event !== 'undefined' && event && event.currentTarget) ? event.currentTarget : null;
+    const oldTxt = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังเตรียมไฟล์ ZIP...'; }
     PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome...', 'info');
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'admin-bridge.js', 'README_TH.txt'];
@@ -2960,6 +2993,8 @@
       PCT.toast('✅ ดาวน์โหลด Extension แล้ว! แตกไฟล์ทับของเดิมแล้วกดรีโหลดใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
     }
   }
 
@@ -3117,6 +3152,8 @@
     if (_zipBusy) return PCT.toast('กำลังสร้างไฟล์ ZIP อยู่ กรุณารอสักครู่...', 'info');
     const ctx = state._lastFeishuCols;
     if (!ctx || !window.PCTExport) return;
+    const btn = (typeof event !== 'undefined' && event && event.currentTarget) ? event.currentTarget : null;
+    const oldTxt = btn ? btn.textContent : '';
     const targets = [];
     if (scope === 'others') {
       const others = ctx.otherPhotos || [];
@@ -3153,6 +3190,7 @@
     }
     if (!targets.length) return PCT.toast('ไม่มีไฟล์สำหรับดาวน์โหลด ZIP', 'warning');
     _zipBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = `⏳ กำลังเตรียม ZIP (0/${targets.length})...`; }
     PCT.toast(`กำลังเตรียมไฟล์ ZIP (${targets.length} ไฟล์)...`, 'info');
 
     try {
@@ -3170,6 +3208,7 @@
             zipEntries.push({ name: fname, data: base64ToUint8Array(res.base64) });
           }
         });
+        if (btn) btn.textContent = `⏳ กำลังเตรียม ZIP (${Math.min(i + BATCH_SIZE, targets.length)}/${targets.length})...`;
       }
       if (!zipEntries.length) return PCT.toast('ไม่สามารถดึงไฟล์จาก Google Drive ได้ (กรุณาอัปเดต Apps Script เป็น v3)', 'error');
       const zipBlob = PCTExport.buildZip(zipEntries);
@@ -3178,6 +3217,7 @@
       PCT.toast(`✅ ดาวน์โหลด ZIP เรียบร้อย (${zipEntries.length} ไฟล์)`, 'success');
     } finally {
       _zipBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
     }
   }
 
