@@ -125,12 +125,13 @@
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => {
       try { document.body.removeChild(a); } catch (_) {}
       URL.revokeObjectURL(url);
-    }, 1500);
+    }, 60000);
   }
 
   /* ============================================================
@@ -161,12 +162,22 @@
 
   function formatShortDateDMYY(raw) {
     if (!raw) return '';
-    if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(String(raw).trim())) return String(raw).trim();
-    const d = new Date(raw);
-    if (!isNaN(d.getTime())) {
-      return `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`;
-    }
-    return String(raw);
+    const s = String(raw).trim().replace(/^'+/, '');
+    if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(s)) return s;
+    const iso = (global.PCT && global.PCT.toBangkokDateStr)
+      ? global.PCT.toBangkokDateStr(raw)
+      : (() => {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+          const d = new Date(s);
+          if (!isNaN(d.getTime())) {
+            const bkk = new Date(d.getTime() + 7 * 3600 * 1000);
+            return `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, '0')}-${String(bkk.getUTCDate()).padStart(2, '0')}`;
+          }
+          return '';
+        })();
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return `${Number(m[3])}/${Number(m[2])}/${m[1].slice(-2)}`;
+    return s;
   }
 
   const XLSX_COPY_SETS = {

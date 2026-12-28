@@ -282,12 +282,14 @@ function doPost(e) {
         case 'submitPrivateFeedback':  return jsonOut_(handleSubmitPrivateFeedback_(payload, 'DEVICE_LOCKED'));
         case 'submitJob':              return jsonOut_(handleSubmitJob_(sess, payload));
         case 'verifyAndEditJob':       return jsonOut_(handleVerifyAndEditJob_(sess, payload));
+        case 'techUpdateJobDate':      return jsonOut_(handleTechUpdateJobDate_(sess, payload));
         case 'requestTransfer':        return jsonOut_(handleRequestTransfer_(sess, payload));
         case 'confirmTransferReceipt': return jsonOut_(handleConfirmTransferReceipt_(sess, payload));
 
         // Admin + Manager Actions (QA inspection, job/doc editing, catalog pricing, WB4 knowledge, per-van sheets)
         case 'saveJobCustomerDraft':   requireAdmin_(sess); return jsonOut_(handleSaveJobCustomerDraft_(sess, payload));
         case 'adminUpdateJob':         requireAdmin_(sess); return jsonOut_(handleAdminUpdateJob_(sess, payload));
+        case 'repairTodayDates':       requireAdmin_(sess); return jsonOut_(handleRepairTodayDates_(sess, payload));
         case 'reviewJob':              requireAdmin_(sess); return jsonOut_(handleReviewJob_(sess, payload));
         case 'deleteJob':              requireAdmin_(sess); return jsonOut_(handleDeleteJob_(sess, payload));
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
@@ -1364,7 +1366,7 @@ function handleCleanupApprovedDailyMedia_(sess, payload) {
   const approvedSet = {};
   let skippedPending = 0;
   jobs.forEach(j => {
-    const jd = String(j.Service_Date || '').slice(0, 10);
+    const jd = normalizeDateStr_(j.Service_Date);
     if (jd === isoTarget || jd === dmyTarget) {
       if (j.Review_Status === 'APPROVED' || j.Review_Status === 'INVOICED') {
         approvedSet['SO_' + String(j.SO_Number).replace(/[^\w-]/g, '')] = true;
@@ -1796,14 +1798,60 @@ function handleVerifyAndEditJob_(sess, payload) {
         return { ok: false, error: 'รหัสสุ่ม 6 หลักไม่ถูกต้อง' };
       }
       shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
+      if (payload.serviceDate) {
+        const cleanDate = normalizeDateStr_(payload.serviceDate);
+        if (cleanDate) {
+          const iDate = hdr.indexOf('Service_Date');
+          if (iDate >= 0) shH.getRange(r + 1, iDate + 1).setNumberFormat('@').setValue("'" + cleanDate);
+          syncLinkedDatesForJob_(wb3, payload.jobId, String(data[r][hdr.indexOf('SO_Number')] || ''), cleanDate, false);
+        }
+      }
       if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
       if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
       if (payload.discountNote != null) shH.getRange(r + 1, hdr.indexOf('Discount_Note') + 1).setValue(payload.discountNote);
-      appendAudit_(sess, 'EDIT_JOB', 'JOB', payload.jobId, { itemsCount: (payload.items || []).length });
+      appendAudit_(sess, 'EDIT_JOB', 'JOB', payload.jobId, { itemsCount: (payload.items || []).length, serviceDate: payload.serviceDate || '' });
       return { ok: true };
     }
   }
   return { ok: false, error: 'Job not found' };
+}
+
+function handleTechUpdateJobDate_(sess, payload) {
+  const jobId = String(payload.jobId || '').trim();
+  const newDate = normalizeDateStr_(payload.serviceDate);
+  if (!jobId || !newDate) return { ok: false, error: 'กรุณาระบุใบงานและวันที่ให้ถูกต้อง' };
+  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const data = shH.getDataRange().getValues();
+  const hdr = data[0];
+  const isAdm = normalizeUserRole_(sess.userId, sess.role) !== 'TECHNICIAN';
+  const iTech = hdr.indexOf('Tech_ID');
+  const iPlate = hdr.indexOf('Plate_No');
+  const iStatus = hdr.indexOf('Review_Status');
+  const iSo = hdr.indexOf('SO_Number');
+  const iDate = hdr.indexOf('Service_Date');
+  for (let r = 1; r < data.length; r++) {
+    if (String(data[r][0]) === jobId) {
+      const st = String(data[r][iStatus] || '');
+      if (!isAdm && (st === 'VOID' || st === 'INVOICED')) {
+        return { ok: false, error: 'ใบงานที่ออกใบกำกับภาษีแล้วหรือยกเลิกแล้ว กรุณาแจ้งแอดมินแก้ไข' };
+      }
+      if (!isAdm) {
+        const sameTech = String(data[r][iTech] || '') === String(sess.userId || '');
+        const samePlate = sess.defaultPlate && String(data[r][iPlate] || '') === String(sess.defaultPlate);
+        if (!sameTech && !samePlate) {
+          return { ok: false, error: 'FORBIDDEN: คุณแก้ไขได้เฉพาะใบงานของทีมตัวเอง' };
+        }
+      }
+      const oldDate = normalizeDateStr_(data[r][iDate]);
+      const soNo = String(data[r][iSo] || '');
+      if (iDate >= 0) shH.getRange(r + 1, iDate + 1).setNumberFormat('@').setValue("'" + newDate);
+      syncLinkedDatesForJob_(wb3, jobId, soNo, newDate, false);
+      appendAudit_(sess, 'TECH_UPDATE_JOB_DATE', 'JOB', jobId, { soNumber: soNo, oldDate: oldDate, newDate: newDate });
+      return { ok: true, jobId: jobId, soNumber: soNo, serviceDate: newDate };
+    }
+  }
+  return { ok: false, error: 'ไม่พบใบงาน ' + jobId };
 }
 
 function handleGetTransfers_(sess, payload) {
@@ -1946,8 +1994,8 @@ function handleGetStockLedger_(payload) {
       String(r.Note || '').toUpperCase().indexOf(q) >= 0
     );
   }
-  if (payload.dateFrom) rows = rows.filter(r => String(r.Timestamp || '').slice(0, 10) >= String(payload.dateFrom).slice(0, 10));
-  if (payload.dateTo) rows = rows.filter(r => String(r.Timestamp || '').slice(0, 10) <= String(payload.dateTo).slice(0, 10));
+  if (payload.dateFrom) rows = rows.filter(r => normalizeDateStr_(r.Timestamp) >= normalizeDateStr_(payload.dateFrom));
+  if (payload.dateTo) rows = rows.filter(r => normalizeDateStr_(r.Timestamp) <= normalizeDateStr_(payload.dateTo));
   return { ok: true, ledger: rows.reverse().slice(0, 800) };
 }
 
@@ -2187,24 +2235,59 @@ function ensureHeaders_(sh, extraCols) {
   });
 }
 
+var DATE_ONLY_COLS_ = {
+  Service_Date: 1, Doc_Date: 1, Audit_Date: 1, Date: 1,
+  Transfer_Date: 1, Pay_Date: 1, Cheque_Date: 1
+};
+
+function formatDateForSheet_(v) {
+  var s = normalizeDateStr_(v);
+  return s ? "'" + s : '';
+}
+
 function sheetToObjects_(sh) {
   if (!sh || sh.getLastRow() < 2) return [];
   const data = sh.getDataRange().getValues();
   const hdr = data[0].map(h => String(h || '').trim());
   return data.slice(1).map(r => {
     const obj = {};
-    hdr.forEach((h, i) => { if (h) obj[h] = r[i]; });
+    hdr.forEach((h, i) => {
+      if (!h) return;
+      const val = r[i];
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        if (DATE_ONLY_COLS_[h] || Utilities.formatDate(val, 'Asia/Bangkok', 'HH:mm:ss') === '00:00:00') {
+          obj[h] = Utilities.formatDate(val, 'Asia/Bangkok', 'yyyy-MM-dd');
+        } else {
+          obj[h] = Utilities.formatDate(val, 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+        }
+      } else if (DATE_ONLY_COLS_[h] && typeof val === 'string' && val) {
+        obj[h] = normalizeDateStr_(val);
+      } else {
+        obj[h] = val;
+      }
+    });
     return obj;
   });
 }
 
 function appendByHeader_(sh, hdr, obj) {
-  sh.appendRow(hdr.map(h => obj[h] !== undefined ? obj[h] : ''));
+  sh.appendRow(hdr.map(h => {
+    if (obj[h] === undefined) return '';
+    if (DATE_ONLY_COLS_[h] && obj[h]) return formatDateForSheet_(obj[h]);
+    return obj[h];
+  }));
 }
 
 function writeRowByHeader_(sh, rowNum, hdr, obj) {
   hdr.forEach((h, i) => {
-    if (obj[h] !== undefined) sh.getRange(rowNum, i + 1).setValue(obj[h]);
+    if (obj[h] !== undefined) {
+      var cell = sh.getRange(rowNum, i + 1);
+      if (DATE_ONLY_COLS_[h] && obj[h]) {
+        cell.setNumberFormat('@').setValue(formatDateForSheet_(obj[h]));
+      } else {
+        cell.setValue(obj[h]);
+      }
+    }
   });
 }
 
@@ -2214,8 +2297,174 @@ function getOrCreateSubFolder_(parent, name) {
 }
 
 function normalizeDateStr_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Bangkok', 'yyyy-MM-dd');
-  return String(v || '').slice(0, 10);
+  if (v == null || v === '') return '';
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    return Utilities.formatDate(v, 'Asia/Bangkok', 'yyyy-MM-dd');
+  }
+  var s = String(v).trim().replace(/^'+/, '');
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    var dt = new Date(s);
+    if (!isNaN(dt.getTime())) return Utilities.formatDate(dt, 'Asia/Bangkok', 'yyyy-MM-dd');
+  }
+  var iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+  var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmy) return dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2);
+  return s.slice(0, 10);
+}
+
+function syncLinkedDatesForJob_(wb3, jobId, soNumber, newDate, syncDocs) {
+  var cleanDate = normalizeDateStr_(newDate);
+  if (!cleanDate) return;
+  var soKey = String(soNumber || '').trim();
+  // 1. Job_Material_Usage
+  try {
+    var shU = wb3.getSheetByName('Job_Material_Usage');
+    if (shU && shU.getLastRow() >= 2) {
+      var uData = shU.getDataRange().getValues();
+      var uHdr = uData[0];
+      var iUJ = uHdr.indexOf('Job_ID');
+      var iUD = uHdr.indexOf('Service_Date');
+      if (iUJ >= 0 && iUD >= 0) {
+        for (var r = 1; r < uData.length; r++) {
+          if (String(uData[r][iUJ]) === String(jobId)) {
+            shU.getRange(r + 1, iUD + 1).setNumberFormat('@').setValue("'" + cleanDate);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+  // 2. Feishu_QA_Export
+  try {
+    var shFq = wb3.getSheetByName('Feishu_QA_Export');
+    if (shFq && shFq.getLastRow() >= 2) {
+      var fqData = shFq.getDataRange().getValues();
+      var fqHdr = fqData[0];
+      var iFJ = fqHdr.indexOf('Job_ID');
+      var iFD = fqHdr.indexOf('Service_Date');
+      if (iFJ >= 0 && iFD >= 0) {
+        for (var fr = 1; fr < fqData.length; fr++) {
+          if (String(fqData[fr][iFJ]) === String(jobId)) {
+            shFq.getRange(fr + 1, iFD + 1).setNumberFormat('@').setValue("'" + cleanDate);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+  // 3. Private_Feedback & Survey_* sheets by SO_Number
+  if (soKey) {
+    try {
+      wb3.getSheets().forEach(function (sh) {
+        var name = sh.getName();
+        if (name !== 'Private_Feedback' && name.indexOf('Survey_') !== 0) return;
+        if (sh.getLastRow() < 2) return;
+        var sData = sh.getDataRange().getValues();
+        var sHdr = sData[0];
+        var iSo = sHdr.indexOf('SO_Number');
+        var iSd = sHdr.indexOf('Service_Date');
+        if (iSo < 0 || iSd < 0) return;
+        for (var sr = 1; sr < sData.length; sr++) {
+          if (String(sData[sr][iSo]).trim() === soKey) {
+            sh.getRange(sr + 1, iSd + 1).setNumberFormat('@').setValue("'" + cleanDate);
+          }
+        }
+      });
+    } catch (_) {}
+  }
+  // 4. Tax_Invoices (Doc_Date) when requested by Admin/Manager
+  if (syncDocs) {
+    try {
+      var shDocs = getTaxInvoiceSheet_();
+      if (shDocs && shDocs.getLastRow() >= 2) {
+        var dData = shDocs.getDataRange().getValues();
+        var dHdr = dData[0];
+        var iSrc = dHdr.indexOf('Source_Job_ID');
+        var iDSo = dHdr.indexOf('SO_Number');
+        var iDD = dHdr.indexOf('Doc_Date');
+        var iSt = dHdr.indexOf('Payment_Status');
+        if (iDD >= 0) {
+          for (var dr = 1; dr < dData.length; dr++) {
+            if (iSt >= 0 && String(dData[dr][iSt]) === 'VOID') continue;
+            var matchJob = iSrc >= 0 && String(dData[dr][iSrc]) === String(jobId);
+            var matchSo = soKey && iDSo >= 0 && String(dData[dr][iDSo]).trim() === soKey;
+            if (matchJob || matchSo) {
+              shDocs.getRange(dr + 1, iDD + 1).setNumberFormat('@').setValue("'" + cleanDate);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+function handleRepairTodayDates_(sess, payload) {
+  var targetDate = normalizeDateStr_((payload && payload.targetDate) || todayIso_());
+  var mode = String((payload && payload.mode) || 'preview').toLowerCase();
+  var selectedIds = Array.isArray(payload && payload.jobIds) ? payload.jobIds.map(String) : null;
+  var wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  var shH = wb3.getSheetByName('Jobs_Header');
+  if (!shH || shH.getLastRow() < 2) return { ok: true, targetDate: targetDate, candidates: [], repairedCount: 0 };
+
+  var data = shH.getDataRange().getValues();
+  var hdr = data[0];
+  var iJob = hdr.indexOf('Job_ID');
+  var iSo = hdr.indexOf('SO_Number');
+  var iDate = hdr.indexOf('Service_Date');
+  var iCreated = hdr.indexOf('Created_At');
+  var iCust = hdr.indexOf('Customer_Name');
+  var iPlate = hdr.indexOf('Plate_No');
+  var iTech = hdr.indexOf('Tech_Name');
+  var iStatus = hdr.indexOf('Review_Status');
+
+  var candidates = [];
+  var repaired = [];
+
+  for (var r = 1; r < data.length; r++) {
+    var jobId = String(data[r][iJob] || '').trim();
+    if (!jobId) continue;
+    var st = String(data[r][iStatus] || '');
+    if (st === 'VOID') continue;
+    var createdDay = normalizeDateStr_(data[r][iCreated]);
+    var svcDay = normalizeDateStr_(data[r][iDate]);
+    // Match jobs created on targetDate (Bangkok time) whose Service_Date was saved as an earlier date (e.g. yesterday)
+    if (createdDay === targetDate && svcDay && svcDay < targetDate) {
+      var info = {
+        rowNum: r + 1,
+        jobId: jobId,
+        soNumber: String(data[r][iSo] || ''),
+        customerName: String(data[r][iCust] || ''),
+        plateNo: String(data[r][iPlate] || ''),
+        techName: String(data[r][iTech] || ''),
+        status: st,
+        oldServiceDate: svcDay,
+        newServiceDate: targetDate,
+        createdAt: String(data[r][iCreated] || '')
+      };
+      candidates.push(info);
+      if (mode === 'apply' && (!selectedIds || selectedIds.indexOf(jobId) >= 0)) {
+        shH.getRange(r + 1, iDate + 1).setNumberFormat('@').setValue("'" + targetDate);
+        syncLinkedDatesForJob_(wb3, jobId, info.soNumber, targetDate, true);
+        repaired.push(info);
+      }
+    }
+  }
+
+  if (mode === 'apply' && repaired.length) {
+    appendAudit_(sess, 'REPAIR_TODAY_DATES', 'JOB', targetDate, {
+      count: repaired.length,
+      jobIds: repaired.map(function (x) { return x.jobId; })
+    });
+  }
+  return {
+    ok: true,
+    mode: mode,
+    targetDate: targetDate,
+    candidates: candidates,
+    repairedCount: repaired.length,
+    repaired: repaired
+  };
 }
 
 function todayIso_() { return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd'); }
@@ -3206,6 +3455,11 @@ function handleAdminUpdateJob_(sess, payload) {
         }
       }
     }
+  } catch (_) {}
+
+  // Sync Service_Date across all linked tables (Job_Material_Usage, Feishu_QA_Export, Surveys & linked Tax Invoices)
+  try {
+    syncLinkedDatesForJob_(wb3, jobId, newSo, newDate, true);
   } catch (_) {}
 
   try {

@@ -69,8 +69,10 @@
   async function saveDraft(draft) {
     if (!draft || !draft.draftId) return null;
     const rec = Object.assign({}, draft, {
-      updatedAt: new Date().toISOString(),
-      serviceDate: draft.serviceDate || (global.PCT ? global.PCT.todayStr() : new Date().toISOString().slice(0, 10))
+      updatedAt: global.PCT && global.PCT.nowIso ? global.PCT.nowIso() : new Date().toISOString(),
+      serviceDate: (global.PCT && global.PCT.toBangkokDateStr)
+        ? (global.PCT.toBangkokDateStr(draft.serviceDate) || global.PCT.todayStr())
+        : (draft.serviceDate || new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10))
     });
     try {
       await txOp(STORE_DRAFTS, 'readwrite', s => s.put(rec));

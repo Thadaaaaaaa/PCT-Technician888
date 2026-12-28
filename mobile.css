@@ -351,9 +351,10 @@ body { background: linear-gradient(180deg, #F1F5F9 0%, #E2E8F0 100%); min-height
 .step-pill { border-radius: 999px; font-weight: 700; transition: .15s; }
 .step-pill.active { box-shadow: 0 3px 10px rgba(15,76,129,.25); }
 
-/* Accessible hidden file input (never display:none so mobile/WebView labels always trigger!) */
+/* Single-click native file input overlay inside <label class="btn"> (never display:none or pointer-events:none!) */
+label.btn { position: relative; overflow: hidden; }
 .file-input-hidden {
-  position: absolute; opacity: 0; width: 1px; height: 1px; overflow: hidden; pointer-events: none;
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px;
 }
 /* In-App Live Camera Modal */
 .cam-overlay {

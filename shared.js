@@ -31,25 +31,43 @@
     return s;
   }
 
+  function toBangkokDateStr(input) {
+    if (input == null || input === '') return '';
+    if (input instanceof Date && !isNaN(input.getTime())) {
+      const bkk = new Date(input.getTime() + 7 * 3600 * 1000);
+      return `${bkk.getUTCFullYear()}-${String(bkk.getUTCMonth() + 1).padStart(2, '0')}-${String(bkk.getUTCDate()).padStart(2, '0')}`;
+    }
+    const s = String(input).trim().replace(/^'+/, '');
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    if (/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+      const dt = new Date(s);
+      if (!isNaN(dt.getTime())) return toBangkokDateStr(dt);
+    }
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) return toBangkokDateStr(parsed);
+    return s.slice(0, 10);
+  }
+
   function todayStr() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return toBangkokDateStr(new Date());
   }
 
   function formatDateDMY(input) {
-    const s = String(input || '').trim();
-    if (!s) return formatDateDMY(todayStr());
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
-    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const iso = toBangkokDateStr(input) || todayStr();
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (m) return `${m[3]}/${m[2]}/${m[1]}`;
-    return s;
+    return String(input || '');
   }
 
   function nowIso() {
-    return new Date().toISOString();
+    const bkk = new Date(Date.now() + 7 * 3600 * 1000);
+    const pad = n => String(n).padStart(2, '0');
+    return `${bkk.getUTCFullYear()}-${pad(bkk.getUTCMonth() + 1)}-${pad(bkk.getUTCDate())}T${pad(bkk.getUTCHours())}:${pad(bkk.getUTCMinutes())}:${pad(bkk.getUTCSeconds())}+07:00`;
   }
 
   function esc(str) {
@@ -574,11 +592,50 @@
     ctx.font = '12.5px "Segoe UI", Tahoma, sans-serif';
     ctx.fillText(`ออกใบเสนอราคาเมื่อ: ${formatTimestampDMYHMS(new Date())}`, 36, height - 20);
 
-    const a = document.createElement('a');
-    a.href = cv.toDataURL('image/png');
-    a.download = `Quotation_${String(dataObj.soNumber || 'PCT').replace(/[^A-Za-z0-9_-]/g, '')}.png`;
-    a.click();
+    const qFileName = `Quotation_${String(dataObj.soNumber || 'PCT').replace(/[^A-Za-z0-9_-]/g, '')}.png`;
+    if (cv.toBlob) {
+      cv.toBlob(blob => {
+        if (blob) downloadBlob(blob, qFileName);
+        else downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
+      }, 'image/png');
+    } else {
+      downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
+    }
     toast('✅ ดาวน์โหลดใบเสนอราคา (PNG) เรียบร้อยแล้ว!', 'success');
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { a.remove(); } catch (_) {}
+      URL.revokeObjectURL(url);
+    }, 60000);
+  }
+
+  function downloadDataUrl(dataUrl, filename, fallbackMime) {
+    try {
+      const parts = String(dataUrl || '').split(',');
+      const mimeMatch = (parts[0] || '').match(/data:([^;]+);/);
+      const mime = (mimeMatch && mimeMatch[1]) || fallbackMime || 'application/octet-stream';
+      const bin = atob(parts[1] || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      downloadBlob(new Blob([bytes], { type: mime }), filename);
+    } catch (_) {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { a.remove(); } catch (__) {} }, 5000);
+    }
   }
 
   function exportCsv(filename, headers, rows) {
@@ -590,11 +647,7 @@
     const lines = [headers.map(csvSafe).join(',')];
     rows.forEach(r => lines.push(r.map(csvSafe).join(',')));
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    downloadBlob(blob, filename);
   }
 
   function toast(msg, type = 'info') {
@@ -805,7 +858,7 @@
     getOrderRule, validateOrderNumber,
     CONFIRMABLE_STOCK_RULES, SURVEY_TEMPLATES, getSurveyTemplate, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
-    round2, fmtMoney, fmtPhone, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
-    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadQuotationPng, exportCsv, toast
+    round2, fmtMoney, fmtPhone, toBangkokDateStr, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
+    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadBlob, downloadDataUrl, downloadQuotationPng, exportCsv, toast
   };
 })(window);

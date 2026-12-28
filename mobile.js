@@ -1387,9 +1387,9 @@
         <div class="line-controls">
           <span class="locked-price-chip">฿${PCT.fmtMoney(l.unitPrice)} / ${PCT.esc(l.unit)}</span>
           <label style="font-size:12px;">${T('s4.col_qty')}:
-            <input type="number" min="0.1" step="0.5" value="${l.qty}" onchange="MobileApp.updateQty(${l.idx}, this.value)" />
+            <input type="number" min="0.1" step="0.5" value="${l.qty}" oninput="MobileApp.updateQty(${l.idx}, this.value, true)" />
           </label>
-          <span style="margin-left:auto;font-weight:800;color:var(--primary);">
+          <span id="sel-line-tot-${l.idx}" style="margin-left:auto;font-weight:800;color:var(--primary);">
             ${l.itemDiscountPct > 0 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;margin-right:4px;">฿${PCT.fmtMoney(l.grossTotal)}</span>` : ''}
             ฿${PCT.fmtMoney(l.lineTotal)}
           </span>
@@ -1398,7 +1398,7 @@
           <span style="font-size:11px;color:var(--muted);font-weight:600;">ลดเฉพาะชิ้นนี้:</span>
           <button type="button" class="survey-opt ${l.itemDiscountPct === 0 ? 'selected' : ''}" style="padding:3px 9px;font-size:11px;" onclick="MobileApp.setItemDiscount(${l.idx}, 0)">0%</button>
           <button type="button" class="survey-opt ${l.itemDiscountPct === 50 ? 'selected' : ''}" style="padding:3px 9px;font-size:11px;" onclick="MobileApp.setItemDiscount(${l.idx}, 50)">50% (มีของเดิม)</button>
-          <input type="number" min="0" max="100" step="1" value="${l.itemDiscountPct || 0}" onchange="MobileApp.setItemDiscount(${l.idx}, this.value)" style="width:58px;padding:3px 6px;border:1px solid #CBD5E1;border-radius:6px;font-size:11px;text-align:right;" />
+          <input type="number" min="0" max="100" step="1" value="${l.itemDiscountPct || 0}" oninput="MobileApp.setItemDiscount(${l.idx}, this.value, true)" style="width:58px;padding:3px 6px;border:1px solid #CBD5E1;border-radius:6px;font-size:11px;text-align:right;" />
           <span style="font-size:11px;color:var(--muted);">%</span>
         </div>
       </div>`).join('');
@@ -2036,7 +2036,7 @@
                     <div style="display:flex;align-items:center;gap:4px;">
                       <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;" onclick="MobileApp.bumpMaterialUsageQty('${PCT.esc(it.sku)}', -${it.step})">−</button>
                       <input type="number" min="${it.billedQty}" step="${it.step}" value="${it.actualQty}"
-                        onchange="MobileApp.setMaterialUsageQty('${PCT.esc(it.sku)}', this.value)"
+                        oninput="MobileApp.setMaterialUsageQty('${PCT.esc(it.sku)}', this.value, true)"
                         style="width:70px;padding:5px 6px;border:1.5px solid #0F4C81;border-radius:8px;font-weight:800;font-size:14px;text-align:center;background:#fff;" />
                       <span style="font-size:12px;font-weight:700;color:#334155;min-width:22px;">${PCT.esc(it.vanUnit)}</span>
                       <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px;" onclick="MobileApp.bumpMaterialUsageQty('${PCT.esc(it.sku)}', ${it.step})">+</button>
@@ -2077,13 +2077,13 @@
     updateSubmitPlateText();
   }
 
-  function setMaterialUsageQty(sku, val) {
+  function setMaterialUsageQty(sku, val, inPlace) {
     const k = String(sku || '').trim().toUpperCase();
     const billed = Number(getBilledQtyBySku()[k] || 0);
     const num = Math.max(billed, PCT.round2(Math.max(0, Number(val || 0))));
     if (!state.materialUsage) state.materialUsage = {};
     state.materialUsage[k] = num;
-    renderMaterialConfirmation();
+    if (!inPlace) renderMaterialConfirmation();
     scheduleAutoSave();
   }
 
@@ -2176,20 +2176,9 @@
       } catch (_) {}
     }
 
-    // 2. Web Browser / PWA -> convert dataUrl to Blob so Android Chrome & iOS Safari reliably save timestamped proof!
+    // 2. Web Browser / PWA -> convert dataUrl to Blob with 60s lifecycle so first click never drops!
     try {
-      const parts = String(dataUrl).split(',');
-      const bin = atob(parts[1] || '');
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const blob = new Blob([bytes], { type: mime });
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { a.remove(); URL.revokeObjectURL(blobUrl); }, 1500);
+      PCT.downloadDataUrl(dataUrl, fileName, mime);
       if (!silent) PCT.toast(`💾 เซฟรูปพร้อมเวลาลงเครื่องแล้ว (${fileName})`, 'success');
     } catch (_) {}
   }
@@ -2224,9 +2213,24 @@
       vid.play().catch(() => {});
     }).catch(() => {
       closeLiveCamera();
-      PCT.toast('เปิดกล้องในแอปไม่ได้ — กำลังเปิดกล้อง/อัลบั้มของเครื่องแทน', 'info');
-      const fb = $('live-cam-fallback-input');
-      if (fb) fb.click();
+      // Show an immediate 1-tap native file picker modal so browser async gesture block never swallows the click
+      $('modal-content').innerHTML = `
+        <div class="modal-header-bar">
+          <h3 style="margin:0;font-size:15px;">📷 เปิดกล้อง/เลือกรูปจากเครื่อง</h3>
+          <button type="button" class="modal-close-btn" onclick="MobileApp.closeModal()">✕ ปิด</button>
+        </div>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:12px;">อุปกรณ์นี้ไม่รองรับกล้องในเว็บโดยตรง กดปุ่มด้านล่างเพื่อเปิดกล้องหรืออัลบั้มของเครื่องได้ทันที:</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <label class="btn btn-primary" style="flex:1;justify-content:center;cursor:pointer;">
+            📷 เปิดกล้องถ่ายรูป
+            <input type="file" accept="image/*" capture="environment" class="file-input-hidden" onchange="MobileApp.closeModal();MobileApp.onLiveCamFallbackFile(this)" />
+          </label>
+          <label class="btn btn-outline" style="flex:1;justify-content:center;cursor:pointer;">
+            🖼️ เลือกจากอัลบั้ม
+            <input type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.closeModal();MobileApp.onLiveCamFallbackFile(this)" />
+          </label>
+        </div>`;
+      $('modal-root').classList.remove('hidden');
     });
   }
 
@@ -2401,11 +2405,11 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
             <label class="btn btn-primary btn-sm" style="cursor:pointer;flex:1;">
               📷 ถ่ายรูปงานซ่อมเพิ่ม
-              <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onRepairPhotosSelected(this)" />
+              <input type="file" accept="image/*" capture="environment" class="file-input-hidden" onchange="MobileApp.onRepairPhotosSelected(this)" />
             </label>
             <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
               🖼️ เลือกหลายรูปจากคลังภาพ
-              <input type="file" accept="image/*" multiple style="display:none;" onchange="MobileApp.onRepairPhotosSelected(this)" />
+              <input type="file" accept="image/*" multiple class="file-input-hidden" onchange="MobileApp.onRepairPhotosSelected(this)" />
             </label>
           </div>
         </div>`;
@@ -2426,15 +2430,15 @@
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
                 📷 ถ่ายรูป
-                <input type="file" accept="image/*" capture="environment" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+                <input type="file" accept="image/*" capture="environment" class="file-input-hidden" onchange="MobileApp.onVideoSelected(this)" />
               </label>
               <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
                 🎥 ถ่ายวิดีโอ
-                <input type="file" accept="video/*" capture="environment" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+                <input type="file" accept="video/*" capture="environment" class="file-input-hidden" onchange="MobileApp.onVideoSelected(this)" />
               </label>
               <label class="btn btn-ghost btn-sm" style="cursor:pointer;flex:1;">
                 🖼️ คลังภาพ/วิดีโอ
-                <input type="file" accept="image/*,video/*" style="display:none;" onchange="MobileApp.onVideoSelected(this)" />
+                <input type="file" accept="image/*,video/*" class="file-input-hidden" onchange="MobileApp.onVideoSelected(this)" />
               </label>
             </div>
           </div>`;
@@ -2736,10 +2740,7 @@
 
   function exportCustomerPng(override) {
     const url = buildCustomerStatementDataUrl(override);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `PCT_Summary_${(override ? override.soNumber : $('j-so').value.trim()) || 'ORDER'}.png`;
-    a.click();
+    PCT.downloadDataUrl(url, `PCT_Summary_${(override ? override.soNumber : $('j-so').value.trim()) || 'ORDER'}.png`, 'image/png');
     PCT.toast('Saved summary image!', 'success');
   }
 
@@ -2994,7 +2995,8 @@
     const soVal = d.soNumber || d.SO_Number || '';
     $('j-so').value = soVal;
     // If restored draft is empty (no SO number yet), ALWAYS default to TODAY so yesterday's date never lingers!
-    $('j-date').value = soVal ? (d.serviceDate || d.Service_Date || PCT.todayStr()) : PCT.todayStr();
+    const savedIso = PCT.toBangkokDateStr(d.serviceDate || d.Service_Date);
+    $('j-date').value = soVal ? (savedIso || PCT.todayStr()) : PCT.todayStr();
     checkJobDateFreshness();
     if ((d.plateNo || d.Plate_No) && !$('j-plate').disabled) $('j-plate').value = d.plateNo || d.Plate_No;
     $('job-plate-badge').textContent = $('j-plate').value;
@@ -3150,7 +3152,7 @@
   function groupByDate(list, dateGetter) {
     const map = {};
     list.forEach(item => {
-      const d = String(dateGetter(item) || PCT.todayStr()).slice(0, 10);
+      const d = PCT.toBangkokDateStr(dateGetter(item)) || PCT.todayStr();
       if (!map[d]) map[d] = [];
       map[d].push(item);
     });
@@ -3175,7 +3177,7 @@
             draftId: cd.Job_ID,
             preSavedJobId: cd.Job_ID,
             soNumber: cd.SO_Number,
-            serviceDate: cd.Service_Date,
+            serviceDate: PCT.toBangkokDateStr(cd.Service_Date) || PCT.todayStr(),
             plateNo: cd.Plate_No,
             category: cd.Category,
             customerName: cd.Customer_Name,
@@ -3187,7 +3189,7 @@
       });
 
       const filtered = merged.filter(d => {
-        if (dFilter && String(d.serviceDate || '').slice(0, 10) !== dFilter) return false;
+        if (dFilter && PCT.toBangkokDateStr(d.serviceDate) !== dFilter) return false;
         if (q && !`${d.soNumber} ${d.customerName} ${d.plateNo}`.toLowerCase().includes(q)) return false;
         return true;
       });
@@ -3220,7 +3222,7 @@
     // Submitted jobs grouped by Date
     const filteredJobs = state.myJobs.filter(j => {
       if (j.Review_Status === 'PRE_INSTALL') return false;
-      if (dFilter && String(j.Service_Date || '').slice(0, 10) !== dFilter) return false;
+      if (dFilter && PCT.toBangkokDateStr(j.Service_Date) !== dFilter) return false;
       if (q && !`${j.SO_Number} ${j.Job_ID} ${j.Customer_Name} ${j.Plate_No}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -3265,10 +3267,11 @@
               <span>${(j.items || []).length} items ${j.Linked_Doc_No ? `• <strong>${PCT.esc(j.Linked_Doc_No)}</strong>` : ''}</span>
               <strong style="color:var(--primary);font-size:15px;">฿${PCT.fmtMoney(j.Grand_Total)}</strong>
             </div>
-            <div class="btn-row" style="margin-top:8px;justify-content:flex-end;">
-              <button class="btn btn-ghost btn-sm" onclick="MobileApp.viewSubmittedJobTextDetail(${realIdx})">📄 ดูข้อความ</button>
-              <button class="btn btn-ghost btn-sm" onclick="MobileApp.previewSubmittedJobSummary(${realIdx})">${T('hist.show_cust')}</button>
-              ${canEdit ? `<button class="btn btn-outline btn-sm" onclick="MobileApp.openEditJobModal(${realIdx})">${T('hist.edit_btn')}</button>` : ''}
+            <div class="btn-row" style="margin-top:8px;justify-content:flex-end;flex-wrap:wrap;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.viewSubmittedJobTextDetail(${realIdx})">📄 ดูข้อความ</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.previewSubmittedJobSummary(${realIdx})">${T('hist.show_cust')}</button>
+              ${j.Review_Status !== 'VOID' && j.Review_Status !== 'INVOICED' ? `<button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.openTechDateEditModal(${realIdx})">📅 แก้วันที่</button>` : ''}
+              ${canEdit ? `<button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.openEditJobModal(${realIdx})">${T('hist.edit_btn')}</button>` : ''}
             </div>
           </div>`;
       }).join('')}
@@ -3451,13 +3454,58 @@
   /* ============================================================
    * EDIT JOB MODAL + SHOW UPDATED CUSTOMER PRICE SUMMARY (Tech #3)
    * ============================================================ */
+  function openTechDateEditModal(idx) {
+    const j = state.myJobs[idx];
+    if (!j) return;
+    const curIso = PCT.toBangkokDateStr(j.Service_Date) || PCT.todayStr();
+    $('modal-content').innerHTML = `
+      <div class="modal-header-bar">
+        <h3 style="margin:0;font-size:15px;">📅 แก้ไขวันที่ให้บริการ: ${PCT.esc(j.SO_Number)}</h3>
+        <button type="button" class="modal-close-btn" onclick="MobileApp.closeModal()">✕ ปิด</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+        ลูกค้า: <strong>${PCT.esc(j.Customer_Name || '-')}</strong> • รถ ${PCT.esc(j.Plate_No || '-')}<br/>
+        เปลี่ยนวันที่ได้ทันทีโดยไม่ต้องใช้รหัส 6 หลัก
+      </div>
+      <div class="field">
+        <label>วันที่ให้บริการใหม่ *</label>
+        <input id="tech-ed-date" type="date" value="${PCT.esc(curIso)}" style="font-size:16px;font-weight:700;" />
+      </div>
+      <div class="btn-row" style="justify-content:space-between;margin-top:12px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="if(document.getElementById('tech-ed-date'))document.getElementById('tech-ed-date').value=PCT.todayStr();">📅 ใช้วันนี้ (${PCT.formatDateDMY(PCT.todayStr())})</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.closeModal()">${T('common.cancel')}</button>
+          <button type="button" id="btn-save-tech-date" class="btn btn-primary btn-sm" onclick="MobileApp.submitTechDateEdit('${PCT.esc(j.Job_ID)}')">💾 บันทึกวันที่</button>
+        </div>
+      </div>`;
+    $('modal-root').classList.remove('hidden');
+  }
+
+  async function submitTechDateEdit(jobId) {
+    const newDate = $('tech-ed-date') ? $('tech-ed-date').value : '';
+    if (!newDate) return PCT.toast('กรุณาเลือกวันที่ให้บริการ', 'error');
+    const btn = $('btn-save-tech-date');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังบันทึก...'; }
+    const res = await PCT.api('techUpdateJobDate', { jobId, serviceDate: newDate });
+    if (!res.ok) {
+      if (btn) { btn.disabled = false; btn.textContent = '💾 บันทึกวันที่'; }
+      if (String(res.error || '').toLowerCase().includes('unknown action')) {
+        return PCT.toast('กรุณาอัปเดต Apps Script (Code.gs v3.9.3) ก่อนใช้งานปุ่มแก้วันที่ฝั่งช่าง', 'warning');
+      }
+      return PCT.toast(res.error || 'บันทึกวันที่ไม่สำเร็จ', 'error');
+    }
+    closeModal();
+    PCT.toast(`✅ อัปเดตวันที่ให้บริการเป็น ${PCT.formatDateDMY(newDate)} เรียบร้อยแล้ว!`, 'success');
+    loadMyJobs();
+  }
+
   function openEditJobModal(idx) {
     const j = state.myJobs[idx];
     if (!j) return;
     state.editDraft = {
       jobId: j.Job_ID,
       soNumber: j.SO_Number,
-      serviceDate: j.Service_Date,
+      serviceDate: PCT.toBangkokDateStr(j.Service_Date) || PCT.todayStr(),
       customerName: j.Customer_Name || '',
       customerPhone: PCT.fmtPhone(j.Customer_Phone || ''),
       discountPct: Number(j.Subtotal) > 0 ? PCT.round2((Number(j.Discount_Amount || 0) / Number(j.Subtotal)) * 100) : 0,
@@ -3497,6 +3545,7 @@
         ? `<div class="badge badge-green" style="margin-bottom:10px;padding:6px 10px;">✅ สิทธิ์ Manager — แก้ไขได้เลยไม่ต้องกรอกรหัส 6 หลัก</div><input id="ed-code" type="hidden" value="MANAGER_BYPASS" />`
         : `<div class="field"><label style="color:var(--danger);">6-Digit Admin Edit Code *</label><input id="ed-code" type="text" inputmode="numeric" maxlength="6" value="${PCT.esc(d.editCode || '')}" oninput="MobileApp.syncEditMeta()" placeholder="กรอกรหัส 6 หลักจากแอดมิน" style="font-size:18px;font-weight:700;letter-spacing:3px;text-align:center;" /></div>`}
       <div class="form-grid">
+        <div class="field"><label>วันที่ให้บริการ</label><input id="ed-date" type="date" value="${PCT.esc(PCT.toBangkokDateStr(d.serviceDate) || PCT.todayStr())}" oninput="MobileApp.syncEditMeta()" /></div>
         <div class="field"><label>${T('s1.cust_name')}</label><input id="ed-cname" value="${PCT.esc(d.customerName)}" oninput="MobileApp.syncEditMeta()" /></div>
         <div class="field"><label>${T('s1.cust_phone')}</label><input id="ed-cphone" value="${PCT.esc(d.customerPhone)}" oninput="MobileApp.syncEditMeta()" /></div>
       </div>
@@ -3596,6 +3645,7 @@
   function syncEditMeta() {
     if (!state.editDraft) return;
     if ($('ed-code')) state.editDraft.editCode = $('ed-code').value;
+    if ($('ed-date')) state.editDraft.serviceDate = $('ed-date').value;
     if ($('ed-cname')) state.editDraft.customerName = $('ed-cname').value;
     if ($('ed-cphone')) state.editDraft.customerPhone = $('ed-cphone').value;
     if ($('ed-disc')) state.editDraft.discountPct = Math.min(100, Math.max(0, Number($('ed-disc').value || 0)));
@@ -3609,7 +3659,7 @@
     $('ed-items-list').innerHTML = tot.lines.map(l => `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 2px;border-bottom:1px solid #F1F5F9;font-size:12px;flex-wrap:wrap;">
         <div style="flex:1;min-width:140px;"><strong>${PCT.esc(l.name)}</strong>${l.itemDiscountPct > 0 ? ` <span class="badge badge-green">-${l.itemDiscountPct}%</span>` : ''}<br/><span style="color:var(--muted);">฿${PCT.fmtMoney(l.unitPrice)}/${PCT.esc(l.unit)} = <strong>฿${PCT.fmtMoney(l.lineTotal)}</strong></span></div>
-        <input type="number" min="0.1" step="0.5" value="${l.qty}" onchange="MobileApp.updateEditQty(${l.idx}, this.value)" style="width:58px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" title="จำนวน" />
+        <input type="number" min="0.1" step="0.5" value="${l.qty}" oninput="MobileApp.updateEditQty(${l.idx}, this.value, true)" style="width:58px;padding:5px;border:1px solid #CBD5E1;border-radius:6px;text-align:right;" title="จำนวน" />
         <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 6px;font-size:11px;${l.itemDiscountPct === 50 ? 'background:#DCFCE7;color:#166534;font-weight:700;' : ''}" onclick="MobileApp.setEditItemDiscount(${l.idx}, ${l.itemDiscountPct === 50 ? 0 : 50})">50%</button>
         <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);padding:4px 8px;" onclick="MobileApp.removeEditItem(${l.idx})">✕</button>
       </div>`).join('') || '<p style="text-align:center;color:var(--muted);font-size:12px;">-</p>';
@@ -3636,6 +3686,7 @@
     const discAmt = state.editDraft ? Number(state.editDraft.computedDiscountAmt || 0) : 0;
     const res = await PCT.api('verifyAndEditJob', {
       jobId, editCode,
+      serviceDate: ($('ed-date') && $('ed-date').value) || '',
       customerName: $('ed-cname').value.trim(),
       customerPhone: $('ed-cphone').value.trim(),
       items,
@@ -3959,13 +4010,35 @@
     openLiveCamera, closeLiveCamera, captureLiveCameraFrame, onLiveCamFallbackFile, openLiveCameraForSlot, openLiveCameraForOldUnit, openLiveCameraForCancel, setJobDateToday, pickNotHomePreset, confirmCxNotAtHomeSurvey, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
-    updateQty(idx, val) {
+    updateQty(idx, val, inPlace) {
       if (state.selectedItems[idx]) state.selectedItems[idx].qty = Math.max(0.1, Number(val || 1));
-      renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave();
+      if (inPlace) {
+        const tot = computeTotals();
+        const line = tot.lines.find(x => x.idx === idx);
+        const el = $('sel-line-tot-' + idx);
+        if (el && line) {
+          el.innerHTML = `${line.itemDiscountPct > 0 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;margin-right:4px;">฿${PCT.fmtMoney(line.grossTotal)}</span>` : ''}฿${PCT.fmtMoney(line.lineTotal)}`;
+        }
+        renderTechTotals();
+        scheduleAutoSave();
+      } else {
+        renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave();
+      }
     },
-    setItemDiscount(idx, pct) {
+    setItemDiscount(idx, pct, inPlace) {
       if (state.selectedItems[idx]) state.selectedItems[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0)));
-      renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
+      if (inPlace) {
+        const tot = computeTotals();
+        const line = tot.lines.find(x => x.idx === idx);
+        const el = $('sel-line-tot-' + idx);
+        if (el && line) {
+          el.innerHTML = `${line.itemDiscountPct > 0 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:11px;margin-right:4px;">฿${PCT.fmtMoney(line.grossTotal)}</span>` : ''}฿${PCT.fmtMoney(line.lineTotal)}`;
+        }
+        renderTechTotals();
+        scheduleAutoSave();
+      } else {
+        renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
+      }
     },
     removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave(); },
     toggleRisk(id, checked) { state.riskWaiver[id] = checked; scheduleAutoSave(); },
@@ -3976,9 +4049,18 @@
     onPhotoSelected, onVideoSelected, onRepairPhotosSelected, removeRepairPhoto, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
     submitTransfer, confirmReceipt,
     resumeDraft, removeLocalDraft, viewDraftTextDetail, viewSubmittedJobTextDetail, copyDetailText,
-    openEditJobModal, syncEditMeta, renderEditItems, addEditItem, submitEditJob,
+    openEditJobModal, openTechDateEditModal, submitTechDateEdit, syncEditMeta, renderEditItems, addEditItem, submitEditJob,
     previewEditCustomerSummary, previewSubmittedJobSummary,
-    updateEditQty(idx, val) { if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].qty = Math.max(0.1, Number(val || 1)); renderEditItems(); },
+    updateEditQty(idx, val, inPlace) {
+      if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].qty = Math.max(0.1, Number(val || 1));
+      if (inPlace) {
+        const tot = computeTotals(state.editDraft.items, state.editDraft.discountPct);
+        state.editDraft.computedDiscountAmt = tot.discount;
+        if ($('ed-totals-preview')) $('ed-totals-preview').innerHTML = `${T('s4.subtotal')} ฿${PCT.fmtMoney(tot.subtotal)} | VAT ${tot.vatRate}% ฿${PCT.fmtMoney(tot.vat)}<br/><strong style="font-size:15px;color:var(--primary);">${T('s4.grand_total')}: ฿${PCT.fmtMoney(tot.grandTotal)}</strong>`;
+      } else {
+        renderEditItems();
+      }
+    },
     setEditItemDiscount(idx, pct) { if (state.editDraft && state.editDraft.items[idx]) state.editDraft.items[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0))); renderEditItems(); },
     removeEditItem(idx) { if (state.editDraft) { state.editDraft.items.splice(idx, 1); renderEditItems(); } },
     saveApiUrl, openQrZoom, openSpecPhotoZoom, closeQrZoom, closeModal

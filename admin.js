@@ -43,18 +43,12 @@
    * DATE, PAGINATION & WORKBOOK DIRECTORY HELPERS (v3.7)
    * ============================================================ */
   function localIsoOffset(daysOffset) {
-    const d = new Date();
-    d.setDate(d.getDate() + (daysOffset || 0));
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ms = Date.now() + (daysOffset || 0) * 86400000;
+    return PCT.toBangkokDateStr(new Date(ms));
   }
 
   function normIsoDate(raw) {
-    const s = String(raw == null ? '' : raw).trim();
-    if (!s) return '';
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-    const dmy = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
-    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
-    return s.slice(0, 10);
+    return PCT.toBangkokDateStr(raw);
   }
 
   function computePresetDates(preset) {
@@ -585,7 +579,7 @@
     });
 
     function matchPeriod(dateStr, period) {
-      const d = String(dateStr || '').slice(0, 10);
+      const d = normIsoDate(dateStr);
       if (!period) return true;
       if (/^\d{4}-\d{2}$/.test(period)) return d.startsWith(period);
       const qm = period.match(/^(\d{4})-Q([1-4])$/);
@@ -1395,6 +1389,108 @@
     await loadJobs();
   }
 
+  async function openRepairTodayDatesModal() {
+    const today = PCT.todayStr();
+    PCT.toast('กำลังตรวจสอบเคสวันนี้ที่วันที่ไม่ตรง...', 'info');
+    let candidates = [];
+    let useServerRepair = true;
+    const res = await PCT.api('repairTodayDates', { mode: 'preview', targetDate: today });
+    if (res && res.ok) {
+      candidates = res.candidates || [];
+    } else if (String((res && res.error) || '').toLowerCase().includes('unknown action')) {
+      useServerRepair = false;
+      if (!state.jobs || !state.jobs.length) await loadJobs();
+      candidates = (state.jobs || []).filter(j => {
+        if (j.Review_Status === 'VOID') return false;
+        const createdDay = normIsoDate(j.Created_At);
+        const svcDay = normIsoDate(j.Service_Date);
+        return createdDay === today && svcDay && svcDay < today;
+      }).map(j => ({
+        jobId: j.Job_ID,
+        soNumber: j.SO_Number,
+        customerName: j.Customer_Name || '-',
+        plateNo: j.Plate_No || '-',
+        techName: j.Tech_Name || '-',
+        status: j.Review_Status,
+        oldServiceDate: normIsoDate(j.Service_Date),
+        newServiceDate: today
+      }));
+    } else {
+      return PCT.toast((res && res.error) || 'ตรวจสอบข้อมูลไม่สำเร็จ', 'error');
+    }
+
+    state._repairDateCandidates = candidates;
+    state._repairDateServerReady = useServerRepair;
+
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <div>
+          <h3 style="margin:0;">🛠️ ตรวจสอบและซ่อมวันที่เคสวันนี้ (${PCT.formatDateDMY(today)})</h3>
+          <div style="font-size:12px;color:var(--muted);">ค้นหาเคสที่ถูกสร้างวันนี้เวลาไทย แต่ช่องวันที่ให้บริการติดเป็นวันก่อนหน้า และซิงก์อัปเดตทุกตารางที่ผูกกันในคลิกเดียว</div>
+        </div>
+        <button type="button" class="adm-close-btn" onclick="AdminApp.closeModal()">✕ ปิด</button>
+      </div>
+      ${!candidates.length
+        ? `<div style="background:#ECFDF5;border:1.5px solid #86EFAC;border-radius:12px;padding:18px;text-align:center;color:#065F46;font-weight:700;">
+            ✅ ไม่พบเคสของวันนี้ (${PCT.formatDateDMY(today)}) ที่วันที่เพี้ยนเป็นวันก่อนหน้าแล้วครับ!
+          </div>`
+        : `
+          <div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;color:#92400E;">
+            พบเคสที่สร้างวันนี้ (<strong>${PCT.formatDateDMY(today)}</strong>) แต่วันที่ให้บริการติดเป็นวันก่อนหน้าจำนวน <strong>${candidates.length}</strong> รายการ — เลือกรายการที่ต้องการซ่อมแล้วกดยืนยันด้านล่าง
+          </div>
+          <div class="table-wrap" style="max-height:320px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;margin-bottom:12px;">
+            <table class="data-table">
+              <thead><tr><th style="width:36px;"><input type="checkbox" checked onchange="document.querySelectorAll('.rep-date-chk').forEach(c=>c.checked=this.checked)" /></th><th>เลข Order (SO)</th><th>ลูกค้า / รถ</th><th>วันที่เดิม</th><th>วันที่ใหม่</th><th>สถานะ</th></tr></thead>
+              <tbody>
+                ${candidates.map(c => `
+                  <tr>
+                    <td><input type="checkbox" class="rep-date-chk" value="${PCT.esc(c.jobId)}" checked /></td>
+                    <td><strong>${PCT.esc(c.soNumber)}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(c.jobId)}</div></td>
+                    <td>${PCT.esc(c.customerName || '-')}<div style="font-size:11px;color:var(--muted);">${PCT.esc(c.plateNo || '-')} • ${PCT.esc(c.techName || '-')}</div></td>
+                    <td><span class="badge badge-red">${PCT.esc(PCT.formatDateDMY(c.oldServiceDate))}</span></td>
+                    <td><span class="badge badge-green">${PCT.esc(PCT.formatDateDMY(c.newServiceDate))}</span></td>
+                    <td><span class="badge badge-blue">${PCT.esc(c.status)}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+            <button type="button" id="btn-confirm-repair-dates" class="btn btn-primary" onclick="AdminApp.confirmRepairTodayDates()">✅ ยืนยันซ่อมวันที่และซิงก์ทุกตาราง</button>
+          </div>`}`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function confirmRepairTodayDates() {
+    const chks = Array.from(document.querySelectorAll('.rep-date-chk:checked'));
+    const jobIds = chks.map(c => c.value);
+    if (!jobIds.length) return PCT.toast('กรุณาเลือกอย่างน้อย 1 รายการ', 'warning');
+    const btn = $('btn-confirm-repair-dates');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังซ่อมวันที่และซิงก์ตาราง...'; }
+    const today = PCT.todayStr();
+    try {
+      if (state._repairDateServerReady) {
+        const res = await PCT.api('repairTodayDates', { mode: 'apply', targetDate: today, jobIds });
+        if (!res.ok) throw new Error(res.error || 'ซ่อมวันที่ไม่สำเร็จ');
+        closeModal();
+        PCT.toast(`✅ ซ่อมวันที่สำเร็จ ${res.repairedCount} รายการเป็น ${PCT.formatDateDMY(today)} และซิงก์ทุกตารางเรียบร้อยแล้ว!`, 'success');
+      } else {
+        let okCount = 0;
+        for (const jid of jobIds) {
+          const r = await PCT.api('adminUpdateJob', { jobId: jid, serviceDate: today });
+          if (r && r.ok) okCount++;
+        }
+        closeModal();
+        PCT.toast(`✅ ซ่อมวันที่สำเร็จ ${okCount}/${jobIds.length} รายการเป็น ${PCT.formatDateDMY(today)} เรียบร้อยแล้ว!`, 'success');
+      }
+      await loadJobs();
+      if (typeof loadDocuments === 'function') loadDocuments();
+    } catch (e) {
+      PCT.toast(e.message || 'เกิดข้อผิดพลาดระหว่างซ่อมวันที่', 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '✅ ยืนยันซ่อมวันที่และซิงก์ทุกตาราง'; }
+    }
+  }
+
   async function deleteJob(jobId, soNumber) {
     const typed = prompt(`⚠️ ยืนยันลบ Order "${soNumber}" (${jobId}) ถาวร?\nระบบจะลบแถวออกจากชีท คืนสต็อกรถ และบันทึกประวัติใน Audit_Log\n\nพิมพ์เลข Order "${soNumber}" เพื่อยืนยัน:`);
     if (typed === null) return;
@@ -1452,7 +1548,7 @@
           <label>เลข Order (ครบ 18 หลัก เช่น ASTH..............) *</label>
           <input id="ao-so" class="input" value="${PCT.esc(src ? src.SO_Number : '')}" placeholder="ASTH.............." style="text-transform:uppercase;font-weight:700;" />
         </div>
-        <div class="field"><label>วันที่ให้บริการ</label><input id="ao-date" type="date" class="input" value="${PCT.esc(src ? src.Service_Date : PCT.todayStr())}" /></div>
+        <div class="field"><label>วันที่ให้บริการ</label><input id="ao-date" type="date" class="input" value="${PCT.esc(src ? (normIsoDate(src.Service_Date) || PCT.todayStr()) : PCT.todayStr())}" /></div>
         <div class="field"><label>ทะเบียนรถ (ตัดสต็อกคันนี้) *</label><select id="ao-plate" class="input">${plates}</select></div>
         <div class="field">
           <label>ประเภทสินค้า</label>
@@ -1489,7 +1585,7 @@
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #F1F5F9;font-size:12.5px;">
           <span style="flex:1;"><strong>${PCT.esc(name)}</strong> (฿${PCT.fmtMoney(price)})</span>
-          <input type="number" class="input" value="${it.qty}" min="0.5" step="0.5" style="width:72px;" onchange="AdminApp.setAdminOrderQty(${i}, this.value)" />
+          <input type="number" class="input" value="${it.qty}" min="0.5" step="0.5" style="width:72px;" oninput="if(AdminApp.setAdminOrderQtyInPlace)AdminApp.setAdminOrderQtyInPlace(${i}, this.value);else AdminApp.setAdminOrderQty(${i}, this.value)" />
           <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.removeAdminOrderItem(${i})">✕</button>
         </div>`;
     }).join('') || '<div style="text-align:center;color:var(--muted);font-size:12px;">ยังไม่มีรายการอุปกรณ์</div>';
@@ -1927,14 +2023,12 @@
 
   function formatShortDateDMYY(raw) {
     if (!raw) return '';
-    const d = new Date(raw);
-    if (!isNaN(d.getTime())) {
-      const dd = d.getDate();
-      const mm = d.getMonth() + 1;
-      const yy = String(d.getFullYear()).slice(-2);
-      return `${dd}/${mm}/${yy}`;
-    }
-    return String(raw);
+    const s = String(raw).trim().replace(/^'+/, '');
+    if (/^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(s)) return s;
+    const iso = normIsoDate(raw);
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return `${Number(m[3])}/${Number(m[2])}/${m[1].slice(-2)}`;
+    return s;
   }
 
   function buildPrintModelFromDoc(doc) {
@@ -2967,19 +3061,30 @@
     navigator.clipboard.writeText(direct).then(() => PCT.toast('คัดลอกลิงก์รูปตรง (เปิดดูได้ไม่ต้องขอสิทธิ์) แล้ว', 'success'));
   }
 
+  const _driveFileCache = new Map();
+  let _zipBusy = false;
+
+  async function fetchDriveFileCached(fileId) {
+    if (!fileId) return { ok: false, error: 'Missing fileId' };
+    if (_driveFileCache.has(fileId)) return _driveFileCache.get(fileId);
+    const res = await PCT.api('fetchDriveFileBase64', { fileId });
+    if (res && res.ok && res.base64) _driveFileCache.set(fileId, res);
+    return res;
+  }
+
   async function copyFeishuImage(ci) {
     const ctx = state._lastFeishuCols;
     if (!ctx || !ctx.cols[ci] || !ctx.cols[ci].item) return;
     const fileId = extractDriveFileId(ctx.cols[ci].item.url);
     if (!fileId) return PCT.toast('ไม่พบ Google Drive File ID', 'error');
     PCT.toast('กำลังดึงรูปเข้า Clipboard...', 'info');
-    const res = await PCT.api('fetchDriveFileBase64', { fileId });
-    if (!res.ok || !res.base64) return PCT.toast(res.error || 'ดึงไฟล์ไม่สำเร็จ (กดเปิดลิงก์แทนได้)', 'error');
-    if (!String(res.mimeType || '').startsWith('image/')) {
-      return PCT.toast('ไฟล์นี้เป็นวิดีโอ (ไม่สามารถ Copy เป็นรูปได้ — กดโหลด ZIP หรือเปิดลิงก์แทน)', 'warning');
-    }
-    try {
-      // Convert image to PNG blob for ClipboardItem compatibility across Chrome/Edge
+
+    const buildPngBlob = async () => {
+      const res = await fetchDriveFileCached(fileId);
+      if (!res || !res.ok || !res.base64) throw new Error((res && res.error) || 'ดึงไฟล์ไม่สำเร็จ');
+      if (!String(res.mimeType || '').startsWith('image/')) {
+        throw new Error('ไฟล์นี้เป็นวิดีโอ (ไม่สามารถ Copy เป็นรูปได้ — กดโหลด ZIP หรือเปิดลิงก์แทน)');
+      }
       const img = new Image();
       await new Promise((resolve, reject) => {
         img.onload = resolve;
@@ -2991,14 +3096,25 @@
       cv.height = img.naturalHeight || img.height;
       cv.getContext('2d').drawImage(img, 0, 0);
       const pngBlob = await new Promise(r => cv.toBlob(r, 'image/png'));
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
-      PCT.toast('✅ Copy รูปลง Clipboard แล้ว! กด Ctrl+V วางในเซลล์ Feishu ได้เลย', 'success');
+      if (!pngBlob) throw new Error('แปลงรูปเป็น PNG ไม่สำเร็จ');
+      return pngBlob;
+    };
+
+    try {
+      // Pass Promise directly into ClipboardItem synchronously inside click gesture so 1st click always works!
+      if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': buildPngBlob() })]);
+        PCT.toast('✅ Copy รูปลง Clipboard แล้ว! กด Ctrl+V วางในเซลล์ Feishu ได้เลย', 'success');
+        return;
+      }
+      throw new Error('เบราว์เซอร์ไม่รองรับ ClipboardItem');
     } catch (e) {
-      PCT.toast('เบราว์เซอร์ไม่อนุญาต Copy รูปอัตโนมัติ: ' + e.message, 'warning');
+      PCT.toast(e.message || 'เบราว์เซอร์ไม่อนุญาต Copy รูปอัตโนมัติ', 'warning');
     }
   }
 
   async function downloadFeishuZip(scope) {
+    if (_zipBusy) return PCT.toast('กำลังสร้างไฟล์ ZIP อยู่ กรุณารอสักครู่...', 'info');
     const ctx = state._lastFeishuCols;
     if (!ctx || !window.PCTExport) return;
     const targets = [];
@@ -3036,25 +3152,33 @@
       });
     }
     if (!targets.length) return PCT.toast('ไม่มีไฟล์สำหรับดาวน์โหลด ZIP', 'warning');
+    _zipBusy = true;
     PCT.toast(`กำลังเตรียมไฟล์ ZIP (${targets.length} ไฟล์)...`, 'info');
 
-    const zipEntries = [];
-    for (let i = 0; i < targets.length; i++) {
-      const t = targets[i];
-      const res = await PCT.api('fetchDriveFileBase64', { fileId: t.fid });
-      if (res.ok && res.base64) {
-        const ext = (res.mimeType && res.mimeType.includes('png')) ? '.png'
-          : ((res.mimeType && res.mimeType.includes('mp4')) ? '.mp4'
-            : ((res.mimeType && res.mimeType.includes('video')) ? '.mp4' : '.jpg'));
-        const fname = /\.[a-z0-9]{2,4}$/i.test(t.name) ? t.name : (t.name + ext);
-        zipEntries.push({ name: fname, data: base64ToUint8Array(res.base64) });
+    try {
+      const zipEntries = [];
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+        const chunk = targets.slice(i, i + BATCH_SIZE);
+        const results = await Promise.all(chunk.map(t => fetchDriveFileCached(t.fid).then(res => ({ t, res })).catch(() => ({ t, res: null }))));
+        results.forEach(({ t, res }) => {
+          if (res && res.ok && res.base64) {
+            const ext = (res.mimeType && res.mimeType.includes('png')) ? '.png'
+              : ((res.mimeType && res.mimeType.includes('mp4')) ? '.mp4'
+                : ((res.mimeType && res.mimeType.includes('video')) ? '.mp4' : '.jpg'));
+            const fname = /\.[a-z0-9]{2,4}$/i.test(t.name) ? t.name : (t.name + ext);
+            zipEntries.push({ name: fname, data: base64ToUint8Array(res.base64) });
+          }
+        });
       }
+      if (!zipEntries.length) return PCT.toast('ไม่สามารถดึงไฟล์จาก Google Drive ได้ (กรุณาอัปเดต Apps Script เป็น v3)', 'error');
+      const zipBlob = PCTExport.buildZip(zipEntries);
+      const soSafe = String((ctx.job && ctx.job.SO_Number) || 'JOB').replace(/[^\w-]/g, '');
+      PCTExport.downloadBlob(zipBlob, `${soSafe}_${scope === 'others' ? 'OtherPhotos' : 'AllFeishuMedia'}.zip`);
+      PCT.toast(`✅ ดาวน์โหลด ZIP เรียบร้อย (${zipEntries.length} ไฟล์)`, 'success');
+    } finally {
+      _zipBusy = false;
     }
-    if (!zipEntries.length) return PCT.toast('ไม่สามารถดึงไฟล์จาก Google Drive ได้ (กรุณาอัปเดต Apps Script เป็น v3)', 'error');
-    const zipBlob = PCTExport.buildZip(zipEntries);
-    const soSafe = String((ctx.job && ctx.job.SO_Number) || 'JOB').replace(/[^\w-]/g, '');
-    PCTExport.downloadBlob(zipBlob, `${soSafe}_${scope === 'others' ? 'OtherPhotos' : 'AllFeishuMedia'}.zip`);
-    PCT.toast(`✅ ดาวน์โหลด ZIP เรียบร้อย (${zipEntries.length} ไฟล์)`, 'success');
   }
 
   /* ============================================================
@@ -3650,7 +3774,7 @@
 
     return (state.ledger || []).filter(r => {
       if (tp && r.Move_Type !== tp) return false;
-      const rd = String(r.Timestamp || '').slice(0, 10);
+      const rd = normIsoDate(r.Timestamp);
       if (dFrom && rd < dFrom) return false;
       if (dTo && rd > dTo) return false;
       if (q && !`${r.Stock_SKU || ''} ${r.Item_Name || ''} ${r.Ref_Doc_No || ''} ${r.Note || ''} ${r.Actor_ID || ''} ${r.Location || ''}`.toLowerCase().includes(q)) return false;
@@ -4529,6 +4653,7 @@
     setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv, exportJobsReportXlsx, loadAuditLog,
     loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc,
     openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
+    openRepairTodayDatesModal, confirmRepairTodayDates,
     addEditJobCatalogItem() {
       const id = $('ej-pick-cat').value;
       if (!id) return;
