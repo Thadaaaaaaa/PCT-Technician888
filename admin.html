@@ -67,6 +67,7 @@
         <span data-i18n="adm.nav_jobs">📥 ตรวจใบงาน & สลิป</span>
         <span id="sb-badge-jobs" class="sb-count-badge hidden">0</span>
       </button>
+      <button class="sb-item" data-page="quotations"><span>📝 ใบเสนอราคา (Quotations)</span></button>
       <button class="sb-item" data-page="documents"><span data-i18n="adm.nav_documents">🧾 ใบกำกับภาษี & ใบเสร็จ</span></button>
       <button class="sb-item" data-page="catalog"><span>🏷️ ตารางราคาสินค้า</span></button>
 
@@ -202,6 +203,32 @@
             <div id="jobs-summary-bar" class="filter-summary-bar"></div>
             <div class="table-wrap" id="jobs-table-wrap"></div>
             <div id="jobs-pager" class="pager-bar"></div>
+          </div>
+        </section>
+
+        <!-- PAGE 2B: QUOTATIONS TEMPLATE & VERSIONED REGISTRY -->
+        <section id="page-quotations" class="adm-page hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">📝 ทะเบียนใบเสนอราคา & Template แก้ไขใบเสนอราคา</h3>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">สร้างหรือดึงจากใบงาน (SO) • แก้ไขรายการ/ราคา/ส่วนลด และกด <strong>เซฟเป็นใบใหม่ (QT-...)</strong> ได้ไม่จำกัด</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" onclick="AdminApp.openNewQuotationModal()">➕ สร้างใบเสนอราคาใหม่</button>
+              </div>
+            </div>
+            <div class="filter-panel">
+              <div class="filter-row">
+                <input id="filter-qt-search" class="input" type="search" placeholder="🔎 ค้นหาเลขใบเสนอราคา (QT-...), เลข Order (ASTH...), ชื่อลูกค้า, เบอร์โทร..." style="flex:1;min-width:240px;" oninput="AdminApp.renderQuotationsTable()" />
+                <select id="filter-qt-status" class="input" onchange="AdminApp.renderQuotationsTable()">
+                  <option value="">ทุกสถานะ</option>
+                  <option value="ACTIVE" selected>ใช้งาน (ACTIVE)</option>
+                  <option value="CANCELLED">ยกเลิก (CANCELLED)</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap" id="quotations-table-wrap"></div>
           </div>
         </section>
 
@@ -747,7 +774,7 @@
   <script src="./i18n.js?v=400"></script>
   <script src="./db.js?v=400"></script>
   <script src="./catalog-seed.js?v=400"></script>
-  <script src="./shared.js?v=400"></script>
-  <script src="./admin.js?v=400"></script>
+  <script src="./shared.js?v=402"></script>
+  <script src="./admin.js?v=402"></script>
 </body>
 </html>

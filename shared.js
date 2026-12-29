@@ -463,13 +463,24 @@
     });
   }
 
-  function downloadQuotationPng(dataObj, comp) {
+  function buildQuotationDataUrl(dataObj, comp) {
     const c = comp || (global.PCT_CONFIG && global.PCT_CONFIG.defaultCompany) || {};
     const lines = dataObj.lines || [];
-    const width = 960;
-    const rowH = 38;
+    const width = 980;
+    const rowH = 40;
     const noteText = String(dataObj.note || '').trim();
-    const height = Math.max(760, 440 + Math.max(1, lines.length) * rowH + (noteText ? 70 : 0));
+    const custAddr = String(dataObj.customerAddress || '').trim();
+    const custTax = String(dataObj.customerTaxId || '').trim().replace(/^'+/, '');
+    const metaBoxH = (custAddr || custTax) ? 132 : 98;
+    const noteLines = noteText ? noteText.split(/\r?\n/).flatMap(p => {
+      const out = [];
+      let s = p.trim();
+      while (s.length > 88) { out.push(s.slice(0, 88)); s = s.slice(88); }
+      if (s) out.push(s);
+      return out;
+    }).slice(0, 4) : [];
+    const noteBoxH = noteLines.length ? (30 + noteLines.length * 22) : 0;
+    const height = Math.max(820, 410 + metaBoxH + Math.max(1, lines.length) * rowH + (noteBoxH ? noteBoxH + 16 : 0) + 120);
     const cv = document.createElement('canvas');
     cv.width = width;
     cv.height = height;
@@ -478,54 +489,77 @@
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
 
-    const grad = ctx.createLinearGradient(0, 0, width, 128);
+    const grad = ctx.createLinearGradient(0, 0, width, 134);
     grad.addColorStop(0, '#0B2D52');
     grad.addColorStop(1, '#0F4C81');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, 128);
+    ctx.fillRect(0, 0, width, 134);
     ctx.fillStyle = '#0EA5E9';
-    ctx.fillRect(0, 124, width, 5);
+    ctx.fillRect(0, 130, width, 5);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 26px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText('ใบเสนอราคา / ประมาณการค่าบริการ (QUOTATION)', 36, 46);
+    ctx.fillText('ใบเสนอราคา / ประมาณการค่าบริการ (QUOTATION)', 36, 44);
+    if (dataObj.quoteNo) {
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 20px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillText(`เลขที่: ${dataObj.quoteNo}`, width - 36, 44);
+      if (dataObj.parentQuoteNo) {
+        ctx.font = '13px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillStyle = '#BAE6FD';
+        ctx.fillText(`(แก้ไขจาก ${dataObj.parentQuoteNo})`, width - 36, 66);
+      }
+      ctx.textAlign = 'left';
+    }
     ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
     ctx.fillStyle = '#E0F2FE';
-    ctx.fillText(c.nameTh || 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี (ประเทศไทย) จำกัด', 36, 78);
-    ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(c.nameTh || 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี จำกัด', 36, 76);
+    ctx.font = '13.5px "Segoe UI", Tahoma, sans-serif';
     ctx.fillStyle = '#BAE6FD';
-    ctx.fillText(`เลขประจำตัวผู้เสียภาษี: ${String(c.taxId || '0105568165636').replace(/^'+/, '')} | โทร: ${c.phone || ''}`, 36, 104);
+    ctx.fillText(`${c.address || 'เลขที่ 465-465/1-2 หมู่ที่ 3 ต.เทพารักษ์ อ.เมืองสมุทรปราการ จ.สมุทรปราการ 10270'}`, 36, 99);
+    ctx.fillText(`เลขประจำตัวผู้เสียภาษี: ${String(c.taxId || '0105568165636').replace(/^'+/, '')} | โทร: ${c.phone || '-'}`, 36, 120);
 
+    // Customer & Document Metadata Box
+    const metaY = 152;
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(36, 148, width - 72, 92);
+    ctx.fillRect(36, metaY, width - 72, metaBoxH);
     ctx.strokeStyle = '#CBD5E1';
-    ctx.strokeRect(36, 148, width - 72, 92);
+    ctx.strokeRect(36, metaY, width - 72, metaBoxH);
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 16px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText(`เลขที่ใบงาน (Order): ${dataObj.soNumber || '-'}`, 52, 178);
-    ctx.fillText(`วันที่: ${formatDateDMY(dataObj.serviceDate)}`, width - 260, 178);
+    ctx.font = 'bold 15.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`อ้างอิง Order: ${dataObj.soNumber || '-'}`, 52, metaY + 28);
+    ctx.fillText(`วันที่เสนอราคา: ${formatDateDMY(dataObj.serviceDate)}`, width - 320, metaY + 28);
     ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText(`ลูกค้า: ${dataObj.customerName || '-'}`, 52, 206);
-    ctx.fillText(`โทร: ${fmtPhone(dataObj.customerPhone) || '-'}`, 52, 228);
-    ctx.fillText(`ทะเบียนรถ/ทีมช่าง: ${dataObj.plateNo || '-'}`, width - 320, 206);
+    ctx.fillText(`ลูกค้า: ${dataObj.customerName || '-'}`, 52, metaY + 55);
+    ctx.fillText(`โทร: ${fmtPhone(dataObj.customerPhone) || '-'}`, 52, metaY + 80);
+    ctx.fillText(`ทีมช่าง / ทะเบียนรถ: ${dataObj.plateNo || '-'}`, width - 320, metaY + 55);
+    ctx.fillText(`ยืนราคา: ${Number(dataObj.validDays || 15)} วัน`, width - 320, metaY + 80);
+    if (custTax || custAddr) {
+      ctx.font = '13.5px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillStyle = '#334155';
+      const extraInfo = [custTax ? `Tax ID: ${custTax}` : '', custAddr ? `ที่อยู่: ${custAddr}` : ''].filter(Boolean).join('  |  ');
+      ctx.fillText(extraInfo.slice(0, 102), 52, metaY + 110);
+    }
 
-    let y = 262;
+    let y = metaY + metaBoxH + 18;
     ctx.fillStyle = '#0F4C81';
-    ctx.fillRect(36, y, width - 72, 36);
+    ctx.fillRect(36, y, width - 72, 38);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 15px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText('รายการอุปกรณ์ / ค่าบริการ', 48, y + 23);
+    ctx.fillText('รายการอุปกรณ์ / ค่าบริการ', 48, y + 24);
     ctx.textAlign = 'right';
-    ctx.fillText('จำนวน', 630, y + 23);
-    ctx.fillText('ราคา/หน่วย', 770, y + 23);
-    ctx.fillText('รวม (บาท)', width - 48, y + 23);
+    ctx.fillText('จำนวน', 600, y + 24);
+    ctx.fillText('ราคา/หน่วย', 735, y + 24);
+    ctx.fillText('ส่วนลด', 830, y + 24);
+    ctx.fillText('รวม (บาท)', width - 48, y + 24);
     ctx.textAlign = 'left';
-    y += 36;
+    y += 38;
 
     if (!lines.length) {
       ctx.fillStyle = '#64748B';
       ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
-      ctx.fillText('ไม่มีค่าใช้จ่ายอุปกรณ์ส่วนเกิน (0.00 บาท)', 48, y + 25);
+      ctx.fillText('ไม่มีค่าใช้จ่ายอุปกรณ์ส่วนเกิน (0.00 บาท)', 48, y + 26);
       y += rowH;
     } else {
       lines.forEach((l, idx) => {
@@ -535,20 +569,25 @@
         ctx.beginPath(); ctx.moveTo(36, y + rowH); ctx.lineTo(width - 36, y + rowH); ctx.stroke();
         ctx.fillStyle = '#0F172A';
         ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
-        const nm = String(l.name || '').slice(0, 48);
-        ctx.fillText(`${idx + 1}. ${nm}`, 48, y + 24);
+        const nm = String(l.name || '').slice(0, 44);
+        ctx.fillText(`${idx + 1}. ${nm}`, 48, y + 25);
         ctx.textAlign = 'right';
-        ctx.fillText(`${l.qty} ${l.unit || ''}`.trim(), 630, y + 24);
-        ctx.fillText(fmtMoney(l.unitPrice), 770, y + 24);
+        ctx.fillText(`${l.qty} ${l.unit || ''}`.trim(), 600, y + 25);
+        ctx.fillText(fmtMoney(l.unitPrice), 735, y + 25);
+        const discPct = Number(l.discountPct || 0);
+        const discAmt = Number(l.discountAmt || 0);
+        ctx.fillStyle = (discPct > 0 || discAmt > 0) ? '#059669' : '#94A3B8';
+        ctx.fillText(discPct > 0 ? `-${discPct}%` : (discAmt > 0 ? `-${fmtMoney(discAmt)}` : '-'), 830, y + 25);
+        ctx.fillStyle = '#0F172A';
         ctx.font = 'bold 14.5px "Segoe UI", Tahoma, sans-serif';
-        ctx.fillText(fmtMoney(l.lineTotal), width - 48, y + 24);
+        ctx.fillText(fmtMoney(l.lineTotal), width - 48, y + 25);
         ctx.textAlign = 'left';
         y += rowH;
       });
     }
 
-    y += 18;
-    const tx = width - 380;
+    y += 20;
+    const tx = width - 390;
     const drawTot = (lbl, val, bold, color) => {
       ctx.fillStyle = color || '#0F172A';
       ctx.font = (bold ? 'bold 19px' : '15px') + ' "Segoe UI", Tahoma, sans-serif';
@@ -558,43 +597,71 @@
       ctx.textAlign = 'left';
       y += bold ? 32 : 25;
     };
-    drawTot('รวมก่อนส่วนลด', '฿' + fmtMoney(dataObj.subtotal), false, '#334155');
+    const beforeVat = dataObj.beforeVat != null
+      ? Number(dataObj.beforeVat)
+      : Math.max(0, Number(dataObj.subtotal || 0) - Number(dataObj.discount || 0));
+    const vatRate = dataObj.vatRate != null ? Number(dataObj.vatRate) : 7;
+
+    drawTot('รวมเป็นเงิน', '฿' + fmtMoney(dataObj.subtotal), false, '#334155');
     if (Number(dataObj.discount || 0) > 0) {
-      drawTot('ส่วนลด', '-฿' + fmtMoney(dataObj.discount), false, '#059669');
+      drawTot('ส่วนลดท้ายบิล', '-฿' + fmtMoney(dataObj.discount), false, '#059669');
+      drawTot('มูลค่าหลังหักส่วนลด', '฿' + fmtMoney(beforeVat), false, '#334155');
     }
-    drawTot(`ภาษีมูลค่าเพิ่ม (VAT ${dataObj.vatRate != null ? dataObj.vatRate : 7}%)`, '฿' + fmtMoney(dataObj.vat), false, '#334155');
+    drawTot(`ภาษีมูลค่าเพิ่ม (VAT ${vatRate}%)`, '฿' + fmtMoney(dataObj.vat), false, '#334155');
     ctx.strokeStyle = '#0F4C81';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(tx, y - 16); ctx.lineTo(width - 48, y - 16); ctx.stroke();
     ctx.lineWidth = 1;
-    drawTot('ยอดรวมสุทธิ', '฿' + fmtMoney(dataObj.grandTotal), true, '#0F4C81');
+    drawTot('ยอดรวมสุทธิทั้งสิ้น', '฿' + fmtMoney(dataObj.grandTotal), true, '#0F4C81');
 
     ctx.fillStyle = '#475569';
-    ctx.font = 'bold 14px "Segoe UI", Tahoma, sans-serif';
+    ctx.font = 'bold 14.5px "Segoe UI", Tahoma, sans-serif';
     ctx.fillText(`(${thaiBahtText(dataObj.grandTotal)})`, 36, y - 10);
 
-    if (noteText) {
+    if (noteLines.length) {
       y += 10;
       ctx.fillStyle = '#FFFBEB';
-      ctx.fillRect(36, y, width - 72, 48);
+      ctx.fillRect(36, y, width - 72, noteBoxH);
       ctx.strokeStyle = '#FDE68A';
-      ctx.strokeRect(36, y, width - 72, 48);
+      ctx.strokeRect(36, y, width - 72, noteBoxH);
       ctx.fillStyle = '#92400E';
+      ctx.font = 'bold 14px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText('หมายเหตุ / เงื่อนไข:', 48, y + 22);
+      ctx.fillStyle = '#78350F';
       ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
-      ctx.fillText('หมายเหตุ: ' + noteText.slice(0, 95), 48, y + 29);
-      y += 58;
+      noteLines.forEach((ln, i) => ctx.fillText(ln, 185, y + 22 + i * 22));
+      y += noteBoxH + 14;
     }
 
-    ctx.fillStyle = '#065F46';
-    ctx.font = 'bold 13.5px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText('ช่องทางชำระเงิน: สแกน QR Code K SHOP (บจก. พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี) เท่านั้น', 36, height - 42);
-    ctx.fillStyle = '#64748B';
-    ctx.font = '12.5px "Segoe UI", Tahoma, sans-serif';
-    ctx.fillText(`ออกใบเสนอราคาเมื่อ: ${formatTimestampDMYHMS(new Date())}`, 36, height - 20);
+    // Signatures Row
+    const sigY = height - 88;
+    ctx.strokeStyle = '#94A3B8';
+    ctx.beginPath();
+    ctx.moveTo(90, sigY); ctx.lineTo(360, sigY);
+    ctx.moveTo(620, sigY); ctx.lineTo(890, sigY);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    ctx.font = '13.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ผู้เสนอราคา / Prepared by (PCT)', 225, sigY + 20);
+    ctx.fillText('ผู้อนุมัติสั่งซื้อ / ลูกค้า (Customer)', 755, sigY + 20);
+    ctx.textAlign = 'left';
 
-    const qFileName = `Quotation_${String(dataObj.soNumber || 'PCT').replace(/[^A-Za-z0-9_-]/g, '')}.png`;
-    // Convert synchronously inside the click tick (0ms) so browser never drops transient user activation!
-    downloadDataUrl(cv.toDataURL('image/png'), qFileName, 'image/png');
+    ctx.fillStyle = '#065F46';
+    ctx.font = 'bold 13px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ช่องทางชำระเงิน: สแกน QR Code K SHOP (บจก. พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี) เท่านั้น', 36, height - 38);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '12px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`ออกใบเสนอราคาเมื่อ: ${formatTimestampDMYHMS(new Date())}`, 36, height - 18);
+
+    return cv.toDataURL('image/png');
+  }
+
+  function downloadQuotationPng(dataObj, comp) {
+    const dataUrl = buildQuotationDataUrl(dataObj, comp);
+    const idPart = dataObj.quoteNo || dataObj.soNumber || 'PCT';
+    const qFileName = `Quotation_${String(idPart).replace(/[^A-Za-z0-9_-]/g, '')}.png`;
+    downloadDataUrl(dataUrl, qFileName, 'image/png');
     toast('✅ ดาวน์โหลดใบเสนอราคา (PNG) เรียบร้อยแล้ว!', 'success');
   }
 
@@ -853,6 +920,6 @@
     CONFIRMABLE_STOCK_RULES, SURVEY_TEMPLATES, getSurveyTemplate, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, fmtPhone, toBangkokDateStr, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
-    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadBlob, downloadDataUrl, downloadQuotationPng, exportCsv, toast
+    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadBlob, downloadDataUrl, buildQuotationDataUrl, downloadQuotationPng, exportCsv, toast
   };
 })(window);

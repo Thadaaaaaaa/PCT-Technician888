@@ -21,6 +21,8 @@
     page: 'dashboard',
     jobs: [],
     docs: [],
+    quotations: [],
+    qtEditor: null,
     matrix: { warehouse: [], vanBalances: [] },
     transfers: [],
     ledger: [],
@@ -333,6 +335,7 @@
       dashboard: '📈 ภาพรวมวันนี้ (Dashboard)',
       'stock-usage': '📊 รายงานสต็อกที่ใช้ & ต้นทุนรายทีม',
       jobs: '📥 ตรวจใบงาน & สลิปโอนเงิน',
+      quotations: '📝 ทะเบียนใบเสนอราคา & Template แก้ไขใบเสนอราคา',
       documents: '🧾 ใบกำกับภาษี & ใบเสร็จรับเงิน',
       catalog: '🏷️ ตารางราคาสินค้าและบริการ',
       warehouse: '🏭 คลังสินค้ากลาง',
@@ -353,6 +356,7 @@
 
   function renderPageFromMemory(page) {
     if (page === 'jobs' && state.jobs.length) { renderJobsTable(true); return true; }
+    if (page === 'quotations' && state.quotations.length) { renderQuotationsTable(); return true; }
     if (page === 'documents' && state.docs.length) { renderDocumentsTable(true); return true; }
     if (page === 'stock-usage' && state.stockUsage.loaded) {
       if (state.stockUsage.tab === 'MOM' && state.analytics) renderAnalytics(state.analytics);
@@ -422,6 +426,7 @@
       const ck = getPageCacheKey(state.page);
       if (state.page === 'dashboard') await loadDashboard();
       else if (state.page === 'jobs') await loadJobs();
+      else if (state.page === 'quotations') await loadQuotations();
       else if (state.page === 'documents') await loadDocuments();
       else if (state.page === 'catalog') await loadCatalogAdmin();
       else if (state.page === 'stock-usage') {
@@ -1179,7 +1184,8 @@
           <div style="font-size:11.5px;font-weight:800;color:#475569;margin-bottom:8px;">1. ตรวจสอบ QA และข้อมูลลูกค้า</div>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button class="btn btn-outline" onclick="AdminApp.downloadJobQuotation(${idx})">📥 ดาวน์โหลดใบเสนอราคา</button>
+              <button class="btn btn-primary" onclick="AdminApp.openQuotationFromJob(${idx})">📝 แก้ไขใบเสนอราคา / เซฟใบใหม่</button>
+              <button class="btn btn-outline" onclick="AdminApp.downloadJobQuotation(${idx})">📥 ดาวน์โหลด PNG เดิม</button>
               ${j.Review_Status !== 'VOID' && (j.Review_Status !== 'INVOICED' || PCT.isManager()) ? `
                 <button class="btn btn-outline" onclick="AdminApp.saveJobCustomerDraft(${idx})">💾 บันทึกข้อมูลลูกค้า</button>
               ` : ''}
@@ -5427,7 +5433,652 @@
   }
 
   function closeModal() { $('adm-modal').classList.add('hidden'); }
-  function closePrint() { $('print-overlay').classList.add('hidden'); }
+  function closePrint() {
+    $('print-overlay').classList.add('hidden');
+    if ($('print-copy-mode')) $('print-copy-mode').classList.remove('hidden');
+    if ($('btn-toggle-print-edit')) $('btn-toggle-print-edit').classList.remove('hidden');
+  }
+
+  /* ============================================================================
+   * QUOTATION TEMPLATE EDITOR & SAVE-AS-NEW REGISTRY (Admin & Manager)
+   * ============================================================================ */
+  const LOCAL_QT_STORAGE = 'pct.v4.localQuotations';
+
+  function getLocalQuotationsBackup() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_QT_STORAGE) || '[]'); } catch (_) { return []; }
+  }
+
+  function saveLocalQuotationBackup(qtObj) {
+    const list = getLocalQuotationsBackup();
+    const idx = list.findIndex(x => x.Quote_No === qtObj.Quote_No);
+    if (idx >= 0) list[idx] = qtObj;
+    else list.unshift(qtObj);
+    localStorage.setItem(LOCAL_QT_STORAGE, JSON.stringify(list.slice(0, 300)));
+  }
+
+  async function loadQuotations() {
+    const res = await PCT.api('getQuotations', {});
+    if (res && res.ok) {
+      const serverList = res.quotations || [];
+      const seen = new Set(serverList.map(q => q.Quote_No));
+      const localExtra = getLocalQuotationsBackup().filter(q => q.Quote_No && !seen.has(q.Quote_No));
+      state.quotations = [...serverList, ...localExtra];
+    } else {
+      state.quotations = getLocalQuotationsBackup();
+    }
+    renderQuotationsTable();
+  }
+
+  function parseQtItems(qt) {
+    try {
+      const raw = typeof qt.Items_JSON === 'string' ? JSON.parse(qt.Items_JSON || '[]') : (qt.items || []);
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) { return []; }
+  }
+
+  function renderQuotationsTable() {
+    const wrap = $('quotations-table-wrap');
+    if (!wrap) return;
+    const q = (($('filter-qt-search') && $('filter-qt-search').value) || '').trim().toLowerCase();
+    const stFilter = ($('filter-qt-status') && $('filter-qt-status').value) || '';
+    const list = (state.quotations || []).filter(qt => {
+      const st = String(qt.Status || 'ACTIVE').toUpperCase();
+      if (stFilter && st !== stFilter) return false;
+      if (q && !`${qt.Quote_No} ${qt.Parent_Quote_No || ''} ${qt.SO_Number || ''} ${qt.Customer_Name || ''} ${qt.Customer_Phone || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>เลขใบเสนอราคา</th>
+            <th>วันที่ / ยืนราคา</th>
+            <th>อ้างอิง Order (SO)</th>
+            <th>ลูกค้า</th>
+            <th class="num">ยอดสุทธิ (฿)</th>
+            <th>ผู้บันทึก</th>
+            <th>สถานะ</th>
+            <th>จัดการ</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(qt => {
+            const realIdx = state.quotations.indexOf(qt);
+            const isVoid = String(qt.Status || 'ACTIVE').toUpperCase() === 'CANCELLED';
+            return `
+              <tr>
+                <td>
+                  <strong>${PCT.esc(qt.Quote_No)}</strong>
+                  ${qt.Parent_Quote_No ? `<div style="font-size:10.5px;color:#0369A1;">↳ สร้างใหม่จาก ${PCT.esc(qt.Parent_Quote_No)}</div>` : ''}
+                </td>
+                <td>${PCT.esc(PCT.formatDateDMY(qt.Quote_Date))}<div style="font-size:10.5px;color:var(--muted);">ยืนราคา ${Number(qt.Valid_Days || 15)} วัน</div></td>
+                <td>${PCT.esc(qt.SO_Number || '-')}<div style="font-size:10.5px;color:var(--muted);">${PCT.esc(qt.Plate_No || '')}</div></td>
+                <td><strong>${PCT.esc(qt.Customer_Name || '-')}</strong><div style="font-size:11px;color:var(--muted);">${PCT.esc(PCT.fmtPhone(qt.Customer_Phone) || '')}</div></td>
+                <td class="num"><strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(qt.Grand_Total)}</strong></td>
+                <td style="font-size:11px;color:var(--muted);">${PCT.esc(qt.Updated_By || qt.Created_By || '-')}</td>
+                <td><span class="badge ${isVoid ? 'badge-red' : 'badge-green'}">${isVoid ? 'CANCELLED' : 'ACTIVE'}</span></td>
+                <td style="white-space:nowrap;">
+                  <button class="btn btn-primary btn-sm" onclick="AdminApp.openEditQuotationByIdx(${realIdx})">✏️ แก้ไข / เซฟใบใหม่</button>
+                  <button class="btn btn-outline btn-sm" onclick="AdminApp.downloadQuotationPngByIdx(${realIdx})">📥 PNG</button>
+                  <button class="btn btn-outline btn-sm" onclick="AdminApp.printQuotationByIdx(${realIdx})">🖨️ A4/PDF</button>
+                  ${!isVoid ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="AdminApp.cancelQuotationByNo('${PCT.esc(qt.Quote_No)}')">✕</button>` : ''}
+                </td>
+              </tr>`;
+          }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">ยังไม่มีใบเสนอราคาที่บันทึกไว้ — กด "➕ สร้างใบเสนอราคาใหม่" หรือเปิดจากหน้าตรวจใบงานได้เลยครับ</td></tr>'}
+        </tbody>
+      </table>`;
+  }
+
+  function openNewQuotationModal() {
+    openQuotationEditorModal({
+      quoteNo: '',
+      parentQuoteNo: '',
+      quoteDate: PCT.todayStr(),
+      validDays: 15,
+      sourceJobId: '',
+      soNumber: '',
+      plateNo: '',
+      customerName: '',
+      customerPhone: '',
+      customerTaxId: '',
+      customerAddress: '',
+      discountAmount: 0,
+      vatRate: 7,
+      note: '',
+      items: [{ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discountPct: 0 }]
+    });
+  }
+
+  function openQuotationFromJob(jobIdx) {
+    const j = state.jobs[jobIdx];
+    if (!j) return;
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    openQuotationEditorModal({
+      quoteNo: '',
+      parentQuoteNo: '',
+      quoteDate: normIsoDate(j.Service_Date) || PCT.todayStr(),
+      validDays: 15,
+      sourceJobId: j.Job_ID || '',
+      soNumber: j.SO_Number || '',
+      plateNo: j.Plate_No || '',
+      customerName: j.Customer_Name || '',
+      customerPhone: PCT.fmtPhone(j.Customer_Phone || ''),
+      customerTaxId: String(j.Customer_Tax_ID || '').replace(/^'+/, ''),
+      customerAddress: j.Customer_Address || '',
+      discountAmount: Number(j.Discount_Amount || 0),
+      vatRate: Number(j.VAT_Rate != null ? j.VAT_Rate : (comp.vatRate || 7)),
+      note: String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim(),
+      items: (j.items || []).length
+        ? (j.items || []).map(it => ({
+            code: it.Item_ID || '',
+            name: it.Item_Name || '',
+            qty: Number(it.Qty || 1),
+            unit: it.Unit || 'ชิ้น',
+            unitPrice: Number(it.Locked_Unit_Price || 0),
+            discountPct: Number(it.Item_Discount_Pct || 0)
+          }))
+        : [{ code: '', name: 'ค่าบริการติดตั้ง / อุปกรณ์', qty: 1, unit: 'งาน', unitPrice: 0, discountPct: 0 }],
+      returnToJobIdx: jobIdx
+    });
+  }
+
+  function openEditQuotationByIdx(qtIdx) {
+    const qt = state.quotations[qtIdx];
+    if (!qt) return;
+    const parsed = parseQtItems(qt);
+    openQuotationEditorModal({
+      quoteNo: qt.Quote_No || '',
+      parentQuoteNo: qt.Parent_Quote_No || '',
+      quoteDate: normIsoDate(qt.Quote_Date) || PCT.todayStr(),
+      validDays: Number(qt.Valid_Days || 15),
+      sourceJobId: qt.Source_Job_ID || '',
+      soNumber: qt.SO_Number || '',
+      plateNo: qt.Plate_No || '',
+      customerName: qt.Customer_Name || '',
+      customerPhone: PCT.fmtPhone(qt.Customer_Phone || ''),
+      customerTaxId: String(qt.Customer_Tax_ID || '').replace(/^'+/, ''),
+      customerAddress: qt.Customer_Address || '',
+      discountAmount: Number(qt.Discount_Amount || 0),
+      vatRate: Number(qt.VAT_Rate != null ? qt.VAT_Rate : 7),
+      note: qt.Note || '',
+      items: parsed.length ? parsed.map(it => ({
+        code: it.code || '',
+        name: it.name || '',
+        qty: Number(it.qty || 1),
+        unit: it.unit || 'ชิ้น',
+        unitPrice: Number(it.unitPrice || 0),
+        discountPct: Number(it.discountPct || 0)
+      })) : [{ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discountPct: 0 }]
+    });
+  }
+
+  function openQuotationEditorModal(draft) {
+    state.qtEditor = JSON.parse(JSON.stringify(draft));
+    const ed = state.qtEditor;
+    const catOpts = ((state.boot && state.boot.catalog) || []).map(c =>
+      `<option value="${PCT.esc(c.id)}">[${PCT.esc(c.category)}] ${PCT.esc(c.nameTh)} (฿${PCT.fmtMoney(c.price || 0)}/${PCT.esc(c.unit)})</option>`
+    ).join('');
+    const plateOpts = '<option value="">- ไม่ระบุ -</option>' + ((state.boot && state.boot.vehicles) || []).map(v =>
+      `<option value="${PCT.esc(v.Plate_No)}" ${ed.plateNo === v.Plate_No ? 'selected' : ''}>${PCT.esc(v.Plate_No)}</option>`
+    ).join('');
+
+    $('adm-modal-body').innerHTML = `
+      <div class="adm-modal-top">
+        <div>
+          <h3 style="margin:0;">📝 Template แก้ไขใบเสนอราคา ${ed.quoteNo ? `(${PCT.esc(ed.quoteNo)})` : '(สร้างใบใหม่)'}</h3>
+          <div style="font-size:12px;color:var(--muted);">แก้ไขชื่อลูกค้า รายการ ราคา ส่วนลด หมายเหตุ แล้วกด <strong>"🆕 เซฟเป็นใบเสนอราคาใบใหม่"</strong> เพื่อออกเลข QT ใหม่ได้ทันที</div>
+        </div>
+        <button type="button" class="adm-close-btn" onclick="${ed.returnToJobIdx != null ? `AdminApp.inspectJob(${ed.returnToJobIdx})` : 'AdminApp.closeModal()'}">✕ ปิด</button>
+      </div>
+
+      <div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:12px;margin-bottom:10px;">
+        <div class="form-grid">
+          <div class="field">
+            <label>อ้างอิงเลข Order (SO)</label>
+            <div style="display:flex;gap:6px;">
+              <input id="qt-so" class="input" value="${PCT.esc(ed.soNumber || '')}" placeholder="ASTH.............." style="text-transform:uppercase;font-weight:700;flex:1;" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.fillQuotationFromSo()" title="ดึงข้อมูลลูกค้าและรายการจากใบงานนี้">🔍 ดึงจาก SO</button>
+            </div>
+          </div>
+          <div class="field"><label>วันที่เสนอราคา *</label><input id="qt-date" type="date" class="input" value="${PCT.esc(ed.quoteDate || PCT.todayStr())}" /></div>
+          <div class="field"><label>ยืนราคา (วัน)</label><input id="qt-valid" type="number" min="1" max="180" class="input" value="${Number(ed.validDays || 15)}" /></div>
+          <div class="field"><label>ทะเบียนรถ / ทีมช่าง</label><select id="qt-plate" class="input">${plateOpts}</select></div>
+          <div class="field"><label>ชื่อลูกค้า / บริษัท *</label><input id="qt-cname" class="input" value="${PCT.esc(ed.customerName || '')}" placeholder="ชื่อ-นามสกุล หรือชื่อบริษัทลูกค้า" /></div>
+          <div class="field"><label>เบอร์โทรลูกค้า</label><input id="qt-cphone" class="input" value="${PCT.esc(ed.customerPhone || '')}" placeholder="08x-xxx-xxxx" /></div>
+          <div class="field"><label>เลขประจำตัวผู้เสียภาษี (ถ้ามี)</label><input id="qt-ctax" class="input" maxlength="13" value="${PCT.esc(ed.customerTaxId || '')}" /></div>
+          <div class="field"><label>อัตราภาษี (VAT)</label>
+            <select id="qt-vat-rate" class="input" onchange="AdminApp.renderQuotationEditorTotals()">
+              <option value="7" ${Number(ed.vatRate) !== 0 ? 'selected' : ''}>คิด VAT 7% (มาตรฐานบริษัท)</option>
+              <option value="0" ${Number(ed.vatRate) === 0 ? 'selected' : ''}>ไม่คิด VAT (0%)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" style="margin-top:6px;"><label>ที่อยู่ลูกค้า (ถ้ามี)</label><input id="qt-caddr" class="input" value="${PCT.esc(ed.customerAddress || '')}" placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์" /></div>
+      </div>
+
+      <div style="border:1.5px solid #93C5FD;background:#F0F9FF;border-radius:10px;padding:12px;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-weight:800;font-size:13px;color:#0F4C81;">📋 รายการสินค้า / ค่าบริการในใบเสนอราคา (แก้ไขได้ทุกช่อง)</div>
+          <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="AdminApp.addQtBlankLine()">➕ เพิ่มรายการพิมพ์เอง</button>
+        </div>
+        <div class="toolbar" style="margin-bottom:8px;">
+          <select id="qt-pick-cat" class="input" style="flex:1;"><option value="">-- เลือกเพิ่มรายการจากตารางราคากลาง --</option>${catOpts}</select>
+          <button type="button" class="btn btn-primary btn-sm" onclick="AdminApp.addQtFromCatalog()">➕ เพิ่มจากราคากลาง</button>
+        </div>
+        <div style="display:grid;grid-template-columns:2.2fr .6fr .6fr .9fr .7fr .9fr auto;gap:6px;font-size:11px;font-weight:700;color:#475569;padding:0 4px 4px;">
+          <div>รายการ</div><div>จำนวน</div><div>หน่วย</div><div>ราคา/หน่วย</div><div>ลด (%)</div><div style="text-align:right;">รวม (฿)</div><div></div>
+        </div>
+        <div id="qt-lines-wrap" style="max-height:240px;overflow-y:auto;"></div>
+
+        <div class="form-grid" style="margin-top:10px;">
+          <div class="field"><label>ส่วนลดท้ายบิลเพิ่มเติม (บาท)</label><input id="qt-disc-amt" type="number" step="0.01" min="0" class="input" value="${Number(ed.discountAmount || 0)}" oninput="AdminApp.renderQuotationEditorTotals()" /></div>
+          <div class="field"><label>หมายเหตุ / เงื่อนไขใบเสนอราคา</label><input id="qt-note" class="input" value="${PCT.esc(ed.note || '')}" placeholder="เช่น ราคารวมค่าแรงติดตั้งแล้ว, รับประกันงานติดตั้ง..." /></div>
+        </div>
+        <div id="qt-totals-preview" style="background:#fff;border:1px solid #BAE6FD;border-radius:8px;padding:10px 12px;margin-top:8px;text-align:right;font-size:13px;"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadCurrentEditorQuotationPng()">📥 ดาวน์โหลด PNG</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.previewCurrentEditorQuotationA4()">🖨️ ดูตัวอย่าง A4 / PDF</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost" onclick="${ed.returnToJobIdx != null ? `AdminApp.inspectJob(${ed.returnToJobIdx})` : 'AdminApp.closeModal()'}">ยกเลิก</button>
+          ${ed.quoteNo ? `<button type="button" class="btn btn-outline" onclick="AdminApp.saveQuotationSubmit('UPDATE')">💾 บันทึกทับใบเดิม (${PCT.esc(ed.quoteNo)})</button>` : ''}
+          <button type="button" id="btn-qt-save-new" class="btn btn-success" onclick="AdminApp.saveQuotationSubmit('NEW')">🆕 เซฟเป็นใบเสนอราคาใบใหม่</button>
+        </div>
+      </div>`;
+
+    renderQuotationEditorLines();
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function fillQuotationFromSo() {
+    const so = (($('qt-so') && $('qt-so').value) || '').trim().toUpperCase();
+    if (!so) return PCT.toast('กรุณาพิมพ์เลข Order (ASTH...) ก่อนกดดึงข้อมูล', 'warning');
+    if (!state.jobs || !state.jobs.length) await loadJobs();
+    const j = (state.jobs || []).find(x => String(x.SO_Number || '').trim().toUpperCase() === so);
+    if (!j) return PCT.toast(`ไม่พบใบงานเลข ${so} ในระบบ`, 'warning');
+    state.qtEditor.sourceJobId = j.Job_ID || '';
+    state.qtEditor.soNumber = j.SO_Number || so;
+    if ($('qt-cname')) $('qt-cname').value = j.Customer_Name || '';
+    if ($('qt-cphone')) $('qt-cphone').value = PCT.fmtPhone(j.Customer_Phone || '');
+    if ($('qt-ctax')) $('qt-ctax').value = String(j.Customer_Tax_ID || '').replace(/^'+/, '');
+    if ($('qt-caddr')) $('qt-caddr').value = j.Customer_Address || '';
+    if ($('qt-plate') && j.Plate_No) $('qt-plate').value = j.Plate_No;
+    if ($('qt-disc-amt')) $('qt-disc-amt').value = Number(j.Discount_Amount || 0);
+    if ($('qt-note')) $('qt-note').value = String(j.Discount_Note || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim();
+    if ((j.items || []).length) {
+      state.qtEditor.items = j.items.map(it => ({
+        code: it.Item_ID || '',
+        name: it.Item_Name || '',
+        qty: Number(it.Qty || 1),
+        unit: it.Unit || 'ชิ้น',
+        unitPrice: Number(it.Locked_Unit_Price || 0),
+        discountPct: Number(it.Item_Discount_Pct || 0)
+      }));
+      renderQuotationEditorLines();
+    }
+    PCT.toast(`✅ ดึงข้อมูลลูกค้าและรายการจาก ${so} เรียบร้อยแล้ว`, 'success');
+  }
+
+  function computeQtEditorSnapshot() {
+    const ed = state.qtEditor || { items: [] };
+    const lines = (ed.items || []).map((it, idx) => {
+      const qty = Math.max(0, Number(it.qty || 0));
+      const unitPrice = Math.max(0, Number(it.unitPrice || 0));
+      const gross = PCT.round2(qty * unitPrice);
+      const discountPct = Math.min(100, Math.max(0, Number(it.discountPct || 0)));
+      const discountAmt = PCT.round2(gross * (discountPct / 100));
+      const lineTotal = PCT.round2(Math.max(0, gross - discountAmt));
+      return {
+        idx, code: it.code || '', name: String(it.name || ''),
+        qty, unit: String(it.unit || 'ชิ้น'), unitPrice, discountPct, discountAmt, lineTotal
+      };
+    });
+    const subtotal = PCT.round2(lines.reduce((s, l) => s + l.lineTotal, 0));
+    const discount = PCT.round2(Math.min(subtotal, Math.max(0, Number(($('qt-disc-amt') && $('qt-disc-amt').value) || 0))));
+    const beforeVat = PCT.round2(Math.max(0, subtotal - discount));
+    const vatRate = Number(($('qt-vat-rate') && $('qt-vat-rate').value) != null ? $('qt-vat-rate').value : 7);
+    const vat = PCT.round2(beforeVat * (vatRate / 100));
+    const grandTotal = PCT.round2(beforeVat + vat);
+    return {
+      quoteNo: ed.quoteNo || '',
+      parentQuoteNo: ed.parentQuoteNo || '',
+      sourceJobId: ed.sourceJobId || '',
+      soNumber: (($('qt-so') && $('qt-so').value) || '').trim().toUpperCase(),
+      serviceDate: ($('qt-date') && $('qt-date').value) || PCT.todayStr(),
+      validDays: Number(($('qt-valid') && $('qt-valid').value) || 15),
+      plateNo: ($('qt-plate') && $('qt-plate').value) || '',
+      customerName: (($('qt-cname') && $('qt-cname').value) || '').trim(),
+      customerPhone: PCT.fmtPhone((($('qt-cphone') && $('qt-cphone').value) || '').trim()),
+      customerTaxId: (($('qt-ctax') && $('qt-ctax').value) || '').trim(),
+      customerAddress: (($('qt-caddr') && $('qt-caddr').value) || '').trim(),
+      note: (($('qt-note') && $('qt-note').value) || '').trim(),
+      lines, subtotal, discount, beforeVat, vatRate, vat, grandTotal,
+      bahtText: PCT.thaiBahtText(grandTotal)
+    };
+  }
+
+  function renderQuotationEditorLines() {
+    const wrap = $('qt-lines-wrap');
+    if (!wrap || !state.qtEditor) return;
+    const snap = computeQtEditorSnapshot();
+    wrap.innerHTML = snap.lines.map((l, i) => `
+      <div style="display:grid;grid-template-columns:2.2fr .6fr .6fr .9fr .7fr .9fr auto;gap:6px;margin-bottom:6px;align-items:center;">
+        <input class="input" value="${PCT.esc(l.name)}" placeholder="ชื่อรายการสินค้า / บริการ" oninput="AdminApp.setQtField(${i},'name',this.value,true)" />
+        <input class="input" type="number" step="0.5" min="0" value="${l.qty}" oninput="AdminApp.setQtField(${i},'qty',Number(this.value),true)" />
+        <input class="input" value="${PCT.esc(l.unit)}" placeholder="หน่วย" oninput="AdminApp.setQtField(${i},'unit',this.value,true)" />
+        <input class="input" type="number" step="0.01" min="0" value="${l.unitPrice}" oninput="AdminApp.setQtField(${i},'unitPrice',Number(this.value),true)" />
+        <input class="input" type="number" step="1" min="0" max="100" value="${l.discountPct}" title="ส่วนลดรายการนี้ (%)" oninput="AdminApp.setQtField(${i},'discountPct',Number(this.value),true)" />
+        <div id="qt-line-sum-${i}" style="text-align:right;font-weight:800;font-size:12.5px;color:#0F4C81;">฿${PCT.fmtMoney(l.lineTotal)}</div>
+        <button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);padding:4px 7px;" onclick="AdminApp.removeQtLine(${i})">✕</button>
+      </div>`).join('') || '<div style="text-align:center;color:var(--muted);padding:10px;font-size:12.5px;">ยังไม่มีรายการ กดเพิ่มรายการด้านบน</div>';
+    renderQuotationEditorTotals();
+  }
+
+  function renderQuotationEditorTotals() {
+    const el = $('qt-totals-preview');
+    if (!el) return;
+    const s = computeQtEditorSnapshot();
+    s.lines.forEach((l, i) => {
+      const cell = $('qt-line-sum-' + i);
+      if (cell) cell.textContent = '฿' + PCT.fmtMoney(l.lineTotal);
+    });
+    el.innerHTML = `
+      รวมเป็นเงิน: <strong>฿${PCT.fmtMoney(s.subtotal)}</strong>
+      ${s.discount > 0 ? ` &nbsp;|&nbsp; ส่วนลดท้ายบิล: <strong style="color:#059669;">-฿${PCT.fmtMoney(s.discount)}</strong> &nbsp;|&nbsp; หลังหักส่วนลด: <strong>฿${PCT.fmtMoney(s.beforeVat)}</strong>` : ''}
+      &nbsp;|&nbsp; VAT ${s.vatRate}%: <strong>฿${PCT.fmtMoney(s.vat)}</strong>
+      &nbsp;|&nbsp; <span style="font-size:15.5px;font-weight:900;color:#059669;">ยอดสุทธิ: ฿${PCT.fmtMoney(s.grandTotal)}</span>
+      <div style="font-size:11.5px;color:#64748B;margin-top:2px;">(${PCT.esc(s.bahtText)})</div>`;
+  }
+
+  function setQtField(i, key, val, inPlace) {
+    if (!state.qtEditor || !state.qtEditor.items[i]) return;
+    state.qtEditor.items[i][key] = val;
+    if (inPlace) renderQuotationEditorTotals();
+    else renderQuotationEditorLines();
+  }
+
+  function addQtFromCatalog() {
+    const id = $('qt-pick-cat') && $('qt-pick-cat').value;
+    if (!id || !state.qtEditor) return;
+    const c = ((state.boot && state.boot.catalog) || []).find(x => x.id === id);
+    if (!c) return;
+    state.qtEditor.items.push({
+      code: c.id, name: c.nameTh, qty: 1, unit: c.unit || 'ชิ้น',
+      unitPrice: Number(c.price || 0), discountPct: 0
+    });
+    $('qt-pick-cat').value = '';
+    renderQuotationEditorLines();
+  }
+
+  function addQtBlankLine() {
+    if (!state.qtEditor) return;
+    state.qtEditor.items.push({ code: 'CUSTOM', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discountPct: 0 });
+    renderQuotationEditorLines();
+  }
+
+  function removeQtLine(i) {
+    if (!state.qtEditor) return;
+    state.qtEditor.items.splice(i, 1);
+    renderQuotationEditorLines();
+  }
+
+  async function saveQuotationSubmit(mode) {
+    const snap = computeQtEditorSnapshot();
+    if (!snap.customerName) {
+      if ($('qt-cname')) $('qt-cname').focus();
+      return PCT.toast('กรุณาระบุชื่อลูกค้าก่อนบันทึกใบเสนอราคา', 'warning');
+    }
+    const validLines = snap.lines.filter(l => l.name.trim() && l.qty > 0);
+    if (!validLines.length) {
+      return PCT.toast('กรุณาระบุรายการสินค้า/บริการอย่างน้อย 1 รายการ', 'warning');
+    }
+
+    const btn = $('btn-qt-save-new');
+    if (btn) btn.disabled = true;
+    try {
+      const payload = {
+        mode: mode === 'UPDATE' ? 'UPDATE' : 'NEW',
+        quoteNo: snap.quoteNo,
+        parentQuoteNo: mode === 'NEW' ? (snap.quoteNo || snap.parentQuoteNo || '') : snap.parentQuoteNo,
+        quoteDate: snap.serviceDate,
+        validDays: snap.validDays,
+        sourceJobId: snap.sourceJobId,
+        soNumber: snap.soNumber,
+        plateNo: snap.plateNo,
+        customerName: snap.customerName,
+        customerPhone: snap.customerPhone,
+        customerTaxId: snap.customerTaxId,
+        customerAddress: snap.customerAddress,
+        items: validLines,
+        discountAmount: snap.discount,
+        vatRate: snap.vatRate,
+        bahtText: snap.bahtText,
+        note: snap.note
+      };
+
+      const res = await PCT.api('saveQuotation', payload);
+      let savedQt = null;
+      if (res && res.ok && res.quotation) {
+        savedQt = res.quotation;
+      } else {
+        // Fallback local versioned quotation if GAS script is awaiting deploy
+        const sess = PCT.getSession() || {};
+        const ym = snap.serviceDate.slice(0, 7).replace('-', '');
+        const seq = String(getLocalQuotationsBackup().length + 1).padStart(4, '0');
+        const newNo = (mode === 'UPDATE' && snap.quoteNo) ? snap.quoteNo : `QT-${ym}-${seq}`;
+        savedQt = {
+          Quote_No: newNo,
+          Parent_Quote_No: payload.parentQuoteNo,
+          Quote_Date: snap.serviceDate,
+          Valid_Days: snap.validDays,
+          Source_Job_ID: snap.sourceJobId,
+          SO_Number: snap.soNumber,
+          Plate_No: snap.plateNo,
+          Customer_Name: snap.customerName,
+          Customer_Phone: snap.customerPhone,
+          Customer_Tax_ID: snap.customerTaxId,
+          Customer_Address: snap.customerAddress,
+          Items_JSON: JSON.stringify(validLines),
+          Subtotal: snap.subtotal,
+          Discount_Amount: snap.discount,
+          Before_VAT: snap.beforeVat,
+          VAT_Rate: snap.vatRate,
+          VAT_Amount: snap.vat,
+          Grand_Total: snap.grandTotal,
+          Baht_Text: snap.bahtText,
+          Note: snap.note,
+          Status: 'ACTIVE',
+          Created_By: sess.userId || 'ADMIN',
+          Updated_By: sess.userId || 'ADMIN'
+        };
+      }
+
+      saveLocalQuotationBackup(savedQt);
+      closeModal();
+      PCT.toast(`✅ ${mode === 'UPDATE' ? 'บันทึกแก้ไข' : 'เซฟเป็นใบเสนอราคาใบใหม่'} (${savedQt.Quote_No}) เรียบร้อยแล้ว!`, 'success');
+      // Auto-download PNG of the newly saved quotation so admin has it immediately!
+      const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+      PCT.downloadQuotationPng(Object.assign({}, snap, { quoteNo: savedQt.Quote_No, parentQuoteNo: savedQt.Parent_Quote_No, lines: validLines }), comp);
+      goPage('quotations');
+      await loadQuotations();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function downloadCurrentEditorQuotationPng() {
+    const snap = computeQtEditorSnapshot();
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    PCT.downloadQuotationPng(Object.assign({}, snap, { lines: snap.lines.filter(l => l.name.trim() && l.qty > 0) }), comp);
+  }
+
+  function qtRecordToSnap(qt) {
+    const items = parseQtItems(qt).map(it => {
+      const qty = Number(it.qty || 0);
+      const unitPrice = Number(it.unitPrice || 0);
+      const gross = PCT.round2(qty * unitPrice);
+      const discountPct = Number(it.discountPct || 0);
+      const discountAmt = it.discountAmt != null ? Number(it.discountAmt) : PCT.round2(gross * (discountPct / 100));
+      const lineTotal = it.lineTotal != null ? Number(it.lineTotal) : PCT.round2(Math.max(0, gross - discountAmt));
+      return { name: it.name, qty, unit: it.unit || 'ชิ้น', unitPrice, discountPct, discountAmt, lineTotal };
+    });
+    return {
+      quoteNo: qt.Quote_No || '',
+      parentQuoteNo: qt.Parent_Quote_No || '',
+      soNumber: qt.SO_Number || '',
+      serviceDate: qt.Quote_Date || PCT.todayStr(),
+      validDays: Number(qt.Valid_Days || 15),
+      plateNo: qt.Plate_No || '',
+      customerName: qt.Customer_Name || '-',
+      customerPhone: PCT.fmtPhone(qt.Customer_Phone || ''),
+      customerTaxId: String(qt.Customer_Tax_ID || '').replace(/^'+/, ''),
+      customerAddress: qt.Customer_Address || '',
+      note: qt.Note || '',
+      lines: items,
+      subtotal: Number(qt.Subtotal || 0),
+      discount: Number(qt.Discount_Amount || 0),
+      beforeVat: qt.Before_VAT != null ? Number(qt.Before_VAT) : Math.max(0, Number(qt.Subtotal || 0) - Number(qt.Discount_Amount || 0)),
+      vatRate: Number(qt.VAT_Rate != null ? qt.VAT_Rate : 7),
+      vat: Number(qt.VAT_Amount || 0),
+      grandTotal: Number(qt.Grand_Total || 0),
+      bahtText: qt.Baht_Text || PCT.thaiBahtText(qt.Grand_Total || 0)
+    };
+  }
+
+  function downloadQuotationPngByIdx(idx) {
+    const qt = state.quotations[idx];
+    if (!qt) return;
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    PCT.downloadQuotationPng(qtRecordToSnap(qt), comp);
+  }
+
+  function openPrintQuotationSnap(snap) {
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    const minRows = Math.max(8, snap.lines.length);
+    const rowsHtml = [];
+    for (let i = 0; i < minRows; i++) {
+      const l = snap.lines[i];
+      if (l) {
+        rowsHtml.push(`
+          <tr>
+            <td style="text-align:center;">${i + 1}</td>
+            <td>${PCT.esc(l.name)}</td>
+            <td class="num">${l.qty}</td>
+            <td style="text-align:center;">${PCT.esc(l.unit || 'ชิ้น')}</td>
+            <td class="num">${PCT.fmtMoney(l.unitPrice)}</td>
+            <td class="num">${l.discountPct > 0 ? `-${l.discountPct}%` : '-'}</td>
+            <td class="num"><strong>${PCT.fmtMoney(l.lineTotal)}</strong></td>
+          </tr>`);
+      } else {
+        rowsHtml.push('<tr><td style="height:22px;">&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>');
+      }
+    }
+
+    if ($('print-toolbar-title')) $('print-toolbar-title').textContent = `ใบเสนอราคา / QUOTATION ${snap.quoteNo ? '(' + snap.quoteNo + ')' : ''}`;
+    if ($('print-copy-mode')) $('print-copy-mode').classList.add('hidden');
+    if ($('btn-toggle-print-edit')) $('btn-toggle-print-edit').classList.add('hidden');
+
+    $('print-pages').innerHTML = `
+      <div class="a4-page" style="position:relative;">
+        <div class="inv-top" style="border-bottom:2px solid #0F4C81;padding-bottom:10px;margin-bottom:10px;">
+          <div style="flex:1;">
+            <div style="font-size:15px;font-weight:800;color:#0F4C81;">${PCT.esc(comp.nameTh)}</div>
+            <div style="font-size:11px;font-weight:700;color:#1E293B;">${PCT.esc(comp.nameEn)}</div>
+            <div style="font-size:10.5px;margin-top:3px;color:#334155;">${PCT.esc(comp.address)}</div>
+            <div style="font-size:10.5px;color:#334155;">เลขประจำตัวผู้เสียภาษี (Tax ID): <strong>${PCT.esc(String(comp.taxId || '0105568165636').replace(/^'+/, ''))}</strong> (${PCT.esc(comp.branch || 'สำนักงานใหญ่')})</div>
+          </div>
+          <div class="inv-doc-badge" style="min-width:230px;background:#EFF6FF;border:2px solid #0F4C81;border-radius:8px;padding:8px 12px;text-align:center;">
+            <div class="title-th" style="font-size:16px;font-weight:800;color:#0F4C81;">ใบเสนอราคา</div>
+            <div style="font-size:11px;font-weight:700;color:#0F4C81;">QUOTATION</div>
+            ${snap.quoteNo ? `<div style="font-size:12px;font-weight:800;color:#B45309;margin-top:3px;">${PCT.esc(snap.quoteNo)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="inv-meta-grid" style="margin-bottom:10px;">
+          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
+            <strong>ชื่อลูกค้า / Customer:</strong> ${PCT.esc(snap.customerName || '-')}<br/>
+            <strong>เบอร์โทร / Tel.:</strong> ${PCT.esc(snap.customerPhone || '-')}<br/>
+            <strong>ที่อยู่ / Address:</strong> ${PCT.esc(snap.customerAddress || '-')}<br/>
+            ${snap.customerTaxId ? `<strong>เลขประจำตัวผู้เสียภาษี:</strong> ${PCT.esc(snap.customerTaxId)}` : ''}
+          </div>
+          <div class="inv-box" style="font-size:11.5px;line-height:1.55;">
+            <strong>เลขที่ใบเสนอราคา / Quote No.:</strong> ${PCT.esc(snap.quoteNo || 'DRAFT')}<br/>
+            ${snap.parentQuoteNo ? `<strong>อ้างอิงใบเดิม:</strong> ${PCT.esc(snap.parentQuoteNo)}<br/>` : ''}
+            <strong>วันที่เสนอราคา / Date:</strong> ${PCT.esc(PCT.formatDateDMY(snap.serviceDate))}<br/>
+            <strong>ยืนราคา / Validity:</strong> ${Number(snap.validDays || 15)} วัน<br/>
+            <strong>อ้างอิง Order / SO:</strong> ${PCT.esc(snap.soNumber || '-')} ${snap.plateNo ? `(${PCT.esc(snap.plateNo)})` : ''}
+          </div>
+        </div>
+
+        <table class="inv-table" style="font-size:11px;">
+          <thead>
+            <tr style="background:#0F4C81;color:#fff;">
+              <th style="width:42px;text-align:center;">ลำดับ</th>
+              <th>รายการสินค้า / บริการ (Description)</th>
+              <th style="width:58px;" class="num">จำนวน</th>
+              <th style="width:58px;text-align:center;">หน่วย</th>
+              <th style="width:86px;" class="num">ราคา/หน่วย</th>
+              <th style="width:68px;" class="num">ส่วนลด</th>
+              <th style="width:94px;" class="num">จำนวนเงิน</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml.join('')}</tbody>
+        </table>
+
+        <div class="inv-summary" style="margin-top:10px;">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="inv-baht-box" style="font-size:12px;font-weight:700;">(${PCT.esc(snap.bahtText || PCT.thaiBahtText(snap.grandTotal))})</div>
+            <div style="border:1px solid #CBD5E1;border-radius:6px;padding:6px 10px;font-size:10.5px;">
+              <strong>หมายเหตุ / เงื่อนไข:</strong> ${PCT.esc(snap.note || `กำหนดยืนราคาภายใน ${Number(snap.validDays || 15)} วัน นับจากวันที่เสนอราคา`)}
+            </div>
+          </div>
+          <table class="inv-totals" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+            <tr><td>รวมเป็นเงิน / Subtotal</td><td class="num">${PCT.fmtMoney(snap.subtotal)}</td></tr>
+            ${snap.discount > 0 ? `<tr><td>ส่วนลดท้ายบิล / Discount</td><td class="num">-${PCT.fmtMoney(snap.discount)}</td></tr>` : ''}
+            <tr><td>มูลค่าก่อนภาษี / Before VAT</td><td class="num">${PCT.fmtMoney(snap.beforeVat)}</td></tr>
+            <tr><td>ภาษีมูลค่าเพิ่ม ${snap.vatRate}% / VAT ${snap.vatRate}%</td><td class="num">${PCT.fmtMoney(snap.vat)}</td></tr>
+            <tr style="font-weight:800;background:#EFF6FF;color:#0F4C81;font-size:13px;"><td>จำนวนเงินรวมทั้งสิ้น / Grand Total</td><td class="num">฿${PCT.fmtMoney(snap.grandTotal)}</td></tr>
+          </table>
+        </div>
+
+        <div class="inv-sigs" style="margin-top:34px;">
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้อนุมัติสั่งซื้อ / ลูกค้า<br/><span style="font-size:9.5px;color:#64748B;">Customer Acceptance</span></div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้เสนอราคา<br/><span style="font-size:9.5px;color:#64748B;">Prepared by</span></div>
+          <div class="inv-sig-box"><div class="inv-sig-line"></div>ผู้อนุมัติ<br/><span style="font-size:9.5px;color:#64748B;">Authorized Signature</span></div>
+        </div>
+      </div>`;
+    $('print-overlay').classList.remove('hidden');
+  }
+
+  function previewCurrentEditorQuotationA4() {
+    const snap = computeQtEditorSnapshot();
+    snap.lines = snap.lines.filter(l => l.name.trim() && l.qty > 0);
+    openPrintQuotationSnap(snap);
+  }
+
+  function printQuotationByIdx(idx) {
+    const qt = state.quotations[idx];
+    if (!qt) return;
+    openPrintQuotationSnap(qtRecordToSnap(qt));
+  }
+
+  async function cancelQuotationByNo(quoteNo) {
+    const reason = prompt(`ระบุเหตุผลการยกเลิกใบเสนอราคา ${quoteNo}:`);
+    if (reason === null) return;
+    await PCT.api('voidQuotation', { quoteNo, reason });
+    const list = getLocalQuotationsBackup();
+    const found = list.find(x => x.Quote_No === quoteNo);
+    if (found) {
+      found.Status = 'CANCELLED';
+      localStorage.setItem(LOCAL_QT_STORAGE, JSON.stringify(list));
+    }
+    PCT.toast(`ยกเลิกใบเสนอราคา ${quoteNo} แล้ว`, 'info');
+    loadQuotations();
+  }
 
   window.AdminApp = {
     toggleSidebar, closeMobileSidebar, goPage, refreshCurrent, setPager,
@@ -5436,6 +6087,9 @@
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
     setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv, exportJobsReportXlsx, loadAuditLog,
     loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc, openLinkedDocFromJob,
+    loadQuotations, renderQuotationsTable, openNewQuotationModal, openQuotationFromJob, openEditQuotationByIdx, fillQuotationFromSo,
+    renderQuotationEditorLines, renderQuotationEditorTotals, setQtField, addQtFromCatalog, addQtBlankLine, removeQtLine,
+    saveQuotationSubmit, downloadCurrentEditorQuotationPng, previewCurrentEditorQuotationA4, downloadQuotationPngByIdx, printQuotationByIdx, cancelQuotationByNo,
     openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
     openRepairTodayDatesModal, confirmRepairTodayDates,
     addEditJobCatalogItem() {

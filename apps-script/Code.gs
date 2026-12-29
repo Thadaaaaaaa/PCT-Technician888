@@ -270,6 +270,7 @@ function doPost(e) {
       case 'getCatalogAdmin':     requireAdmin_(sess); return jsonOut_(handleGetCatalogAdmin_());
       case 'getAuditLog':         requireManager_(sess); return jsonOut_(handleGetAuditLog_(payload));
       case 'getKnowledgeAdmin':   requireAdmin_(sess); return jsonOut_(handleGetKnowledgeAdmin_());
+      case 'getQuotations':       requireAdmin_(sess); return jsonOut_(handleGetQuotations_(payload));
     }
 
     // Write endpoints (Short Script Lock for consistency)
@@ -296,6 +297,8 @@ function doPost(e) {
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
         case 'updateDocumentCustomer': requireAdmin_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
         case 'updateDocumentFull':     requireAdmin_(sess); return jsonOut_(handleUpdateDocumentFull_(sess, payload));
+        case 'saveQuotation':          requireAdmin_(sess); return jsonOut_(handleSaveQuotation_(sess, payload));
+        case 'voidQuotation':          requireAdmin_(sess); return jsonOut_(handleVoidQuotation_(sess, payload));
         case 'saveCatalogItem':        requireAdmin_(sess); invalidateBootstrapCache_(); return jsonOut_(handleSaveCatalogItem_(sess, payload));
         case 'saveKnowledgeItem':      requireAdmin_(sess); return jsonOut_(handleSaveKnowledgeItem_(sess, payload));
         case 'deleteKnowledgeItem':    requireAdmin_(sess); return jsonOut_(handleDeleteKnowledgeItem_(sess, payload));
@@ -4657,4 +4660,173 @@ function setupV38SecurityAndDemo() {
 
   var res = syncAllVanSheetTabs();
   Logger.log('PCT v3.8 Security & Demo Setup Complete! DEMO-TEST initialized, elbow free removed, synced ' + res.count + ' van tabs.');
+}
+
+/* ============================================================================
+ * QUOTATION TEMPLATE & VERSIONED REGISTRY (Admin & Manager — Save as New QT)
+ * ============================================================================ */
+var QUOTATIONS_HEADERS = [
+  'Quote_No', 'Parent_Quote_No', 'Quote_Date', 'Valid_Days',
+  'Source_Job_ID', 'SO_Number', 'Plate_No',
+  'Customer_Name', 'Customer_Phone', 'Customer_Tax_ID', 'Customer_Address',
+  'Items_JSON', 'Subtotal', 'Discount_Amount', 'Before_VAT',
+  'VAT_Rate', 'VAT_Amount', 'Grand_Total', 'Baht_Text',
+  'Note', 'Status', 'Created_By', 'Created_At', 'Updated_By', 'Updated_At'
+];
+
+function getOrCreateQuotationsSheet_() {
+  var wb3 = openWbCached_(WB_IDS.JOBS);
+  var sh = wb3.getSheetByName('Quotations');
+  if (!sh) {
+    sh = wb3.insertSheet('Quotations');
+    sh.appendRow(QUOTATIONS_HEADERS);
+    sh.setFrozenRows(1);
+  } else {
+    ensureHeaders_(sh, QUOTATIONS_HEADERS);
+  }
+  return sh;
+}
+
+function handleGetQuotations_(payload) {
+  var sh = getOrCreateQuotationsSheet_();
+  var list = sheetToObjects_(sh).filter(function (q) { return q.Quote_No; });
+  list.forEach(function (q) {
+    q.Customer_Phone = normalizePhoneDisplay_(q.Customer_Phone);
+    q.Customer_Tax_ID = String(q.Customer_Tax_ID || '').replace(/^'+/, '');
+    q.Quote_Date = normalizeDateStr_(q.Quote_Date);
+  });
+  list.reverse();
+  return { ok: true, quotations: list.slice(0, 400) };
+}
+
+function handleSaveQuotation_(sess, payload) {
+  var sh = getOrCreateQuotationsSheet_();
+  var hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var mode = String(payload.mode || 'NEW').toUpperCase(); // 'NEW' | 'UPDATE'
+  var existingNo = String(payload.quoteNo || '').trim();
+  var parentNo = String(payload.parentQuoteNo || (mode === 'NEW' && existingNo ? existingNo : '')).trim();
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+
+  var rawItems = Array.isArray(payload.items) ? payload.items : [];
+  var items = rawItems.map(function (it) {
+    var qty = Math.max(0, Number(it.qty || 0));
+    var unitPrice = Math.max(0, Number(it.unitPrice || 0));
+    var gross = round2_(qty * unitPrice);
+    var discPct = Math.min(100, Math.max(0, Number(it.discountPct || 0)));
+    var discAmt = it.discountAmt != null ? Math.max(0, Number(it.discountAmt)) : round2_(gross * (discPct / 100));
+    var lineTotal = round2_(Math.max(0, gross - discAmt));
+    return {
+      code: String(it.code || ''),
+      name: String(it.name || '').trim(),
+      qty: qty,
+      unit: String(it.unit || 'ชิ้น').trim(),
+      unitPrice: unitPrice,
+      discountPct: discPct,
+      discountAmt: discAmt,
+      lineTotal: lineTotal
+    };
+  }).filter(function (x) { return x.name && x.qty > 0; });
+
+  if (!items.length) return { ok: false, error: 'กรุณาระบุรายการในใบเสนอราคาอย่างน้อย 1 รายการ' };
+  var custName = String(payload.customerName || '').trim();
+  if (!custName) return { ok: false, error: 'กรุณาระบุชื่อลูกค้า' };
+
+  var subtotal = round2_(items.reduce(function (s, x) { return s + x.lineTotal; }, 0));
+  var discount = round2_(Math.min(subtotal, Math.max(0, Number(payload.discountAmount || 0))));
+  var beforeVat = round2_(Math.max(0, subtotal - discount));
+  var vatRate = payload.vatRate != null ? Number(payload.vatRate) : 7;
+  var vatAmt = round2_(beforeVat * (vatRate / 100));
+  var grandTotal = round2_(beforeVat + vatAmt);
+
+  if (mode === 'UPDATE' && existingNo) {
+    var data = sh.getDataRange().getValues();
+    for (var r = 1; r < data.length; r++) {
+      if (String(data[r][0]).trim() === existingNo) {
+        var updObj = {
+          Quote_Date: payload.quoteDate || todayIso_(),
+          Valid_Days: Number(payload.validDays || 15),
+          Source_Job_ID: String(payload.sourceJobId || data[r][hdr.indexOf('Source_Job_ID')] || ''),
+          SO_Number: String(payload.soNumber || '').trim().toUpperCase(),
+          Plate_No: String(payload.plateNo || '').trim(),
+          Customer_Name: custName,
+          Customer_Phone: formatPhoneForSheet_(payload.customerPhone),
+          Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).trim().replace(/^'+/, '') : '',
+          Customer_Address: String(payload.customerAddress || '').trim(),
+          Items_JSON: JSON.stringify(items),
+          Subtotal: subtotal,
+          Discount_Amount: discount,
+          Before_VAT: beforeVat,
+          VAT_Rate: vatRate,
+          VAT_Amount: vatAmt,
+          Grand_Total: grandTotal,
+          Baht_Text: String(payload.bahtText || ''),
+          Note: String(payload.note || '').trim(),
+          Updated_By: sess.userId,
+          Updated_At: nowIso
+        };
+        writeRowByHeader_(sh, r + 1, hdr, updObj);
+        appendAudit_(sess, 'UPDATE_QUOTATION', 'QUOTATION', existingNo, { soNumber: updObj.SO_Number, grandTotal: grandTotal });
+        updObj.Quote_No = existingNo;
+        updObj.Parent_Quote_No = String(data[r][hdr.indexOf('Parent_Quote_No')] || '');
+        updObj.Status = String(data[r][hdr.indexOf('Status')] || 'ACTIVE');
+        updObj.Customer_Phone = normalizePhoneDisplay_(updObj.Customer_Phone);
+        updObj.Customer_Tax_ID = String(updObj.Customer_Tax_ID || '').replace(/^'+/, '');
+        return { ok: true, mode: 'UPDATE', quotation: updObj };
+      }
+    }
+  }
+
+  // Create NEW Quotation (Save as New)
+  var newQuoteNo = nextSeq_('SEQ_QT', 'QT');
+  var newObj = {
+    Quote_No: newQuoteNo,
+    Parent_Quote_No: parentNo,
+    Quote_Date: payload.quoteDate || todayIso_(),
+    Valid_Days: Number(payload.validDays || 15),
+    Source_Job_ID: String(payload.sourceJobId || ''),
+    SO_Number: String(payload.soNumber || '').trim().toUpperCase(),
+    Plate_No: String(payload.plateNo || '').trim(),
+    Customer_Name: custName,
+    Customer_Phone: formatPhoneForSheet_(payload.customerPhone),
+    Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).trim().replace(/^'+/, '') : '',
+    Customer_Address: String(payload.customerAddress || '').trim(),
+    Items_JSON: JSON.stringify(items),
+    Subtotal: subtotal,
+    Discount_Amount: discount,
+    Before_VAT: beforeVat,
+    VAT_Rate: vatRate,
+    VAT_Amount: vatAmt,
+    Grand_Total: grandTotal,
+    Baht_Text: String(payload.bahtText || ''),
+    Note: String(payload.note || '').trim(),
+    Status: 'ACTIVE',
+    Created_By: sess.userId,
+    Created_At: nowIso,
+    Updated_By: sess.userId,
+    Updated_At: nowIso
+  };
+  appendByHeader_(sh, hdr, newObj);
+  appendAudit_(sess, 'CREATE_QUOTATION', 'QUOTATION', newQuoteNo, { parentQuoteNo: parentNo, soNumber: newObj.SO_Number, grandTotal: grandTotal });
+  newObj.Customer_Phone = normalizePhoneDisplay_(newObj.Customer_Phone);
+  newObj.Customer_Tax_ID = String(newObj.Customer_Tax_ID || '').replace(/^'+/, '');
+  return { ok: true, mode: 'NEW', quotation: newObj };
+}
+
+function handleVoidQuotation_(sess, payload) {
+  var qNo = String(payload.quoteNo || '').trim();
+  if (!qNo) return { ok: false, error: 'Missing quoteNo' };
+  var sh = getOrCreateQuotationsSheet_();
+  var data = sh.getDataRange().getValues();
+  var hdr = data[0];
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][0]).trim() === qNo) {
+      sh.getRange(r + 1, hdr.indexOf('Status') + 1).setValue('CANCELLED');
+      sh.getRange(r + 1, hdr.indexOf('Updated_By') + 1).setValue(sess.userId);
+      sh.getRange(r + 1, hdr.indexOf('Updated_At') + 1).setValue(nowIso);
+      appendAudit_(sess, 'VOID_QUOTATION', 'QUOTATION', qNo, { reason: payload.reason || '' });
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Quotation not found' };
 }
