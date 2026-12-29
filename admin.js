@@ -887,10 +887,67 @@
     setJobDatePreset('ALL');
   }
 
+  const LOCAL_MEDIA_OVERRIDES_KEY = 'pct.v4.mediaOverrides';
+
+  function getLocalMediaOverridesMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(LOCAL_MEDIA_OVERRIDES_KEY) || '{}');
+      return (m && typeof m === 'object') ? m : {};
+    } catch (_) { return {}; }
+  }
+
+  function saveLocalMediaOverride(jobId, tag, entry) {
+    if (!jobId || !tag || !entry || !entry.url) return;
+    const map = getLocalMediaOverridesMap();
+    if (!map[jobId]) map[jobId] = {};
+    map[jobId][tag] = entry;
+    try { localStorage.setItem(LOCAL_MEDIA_OVERRIDES_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+
+  function applyMediaOverridesToJob(j) {
+    if (!j || !j.Job_ID) return j;
+    const map = getLocalMediaOverridesMap();
+    const ov = map[j.Job_ID];
+    if (!ov || typeof ov !== 'object') return j;
+    if (!j.forms) j.forms = {};
+    let arr = [];
+    try { arr = JSON.parse(j.forms.Photos_JSON || '[]'); } catch (_) { arr = []; }
+    if (!Array.isArray(arr)) arr = [];
+    Object.keys(ov).forEach(tag => {
+      const entry = ov[tag];
+      if (!entry || !entry.url) return;
+      const idx = arr.findIndex(p => p && p.tag === tag);
+      if (idx >= 0) arr[idx] = Object.assign({}, arr[idx], entry);
+      else arr.push(entry);
+      if (tag === 'SLIP') j.Slip_Drive_URL = entry.url;
+      if (tag === 'SURVEY_PHOTO') j.forms.Survey_Photo_URL = entry.url;
+    });
+    j.forms.Photos_JSON = JSON.stringify(arr);
+    return j;
+  }
+
+  async function persistJobMediaTagReplacement(job, tag, label, mediaUrl, mediaType) {
+    if (!job || !job.Job_ID || !tag || !mediaUrl) return false;
+    const entry = { tag, label: label || tag, type: mediaType || 'image', url: mediaUrl };
+    saveLocalMediaOverride(job.Job_ID, tag, entry);
+    applyMediaOverridesToJob(job);
+    try {
+      await PCT.api('replaceJobMedia', {
+        jobId: job.Job_ID,
+        soNumber: job.SO_Number || '',
+        tag,
+        label: label || tag,
+        type: mediaType || 'image',
+        url: mediaUrl
+      });
+    } catch (_) {}
+    return true;
+  }
+
   async function loadJobs() {
     const res = await PCT.api('getMyJobs', { limit: 800 });
     if (!res.ok) return PCT.toast(res.error, 'error');
-    state.jobs = res.jobs || [];
+    state.jobs = (res.jobs || []).map(applyMediaOverridesToJob);
     const pendingCnt = state.jobs.filter(j => j.Review_Status === 'PENDING_REVIEW').length;
     updateSidebarBadges(pendingCnt, null);
     renderJobsTable();
@@ -1167,7 +1224,13 @@
           ${imgPreview(j.Slip_Drive_URL)}
         </div>
         <div style="border:1px solid var(--border);border-radius:10px;padding:10px;">
-          <div style="font-weight:700;font-size:12px;margin-bottom:6px;">📂 หลักฐานปิดงาน (${photos.length} ไฟล์)</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <div style="font-weight:700;font-size:12px;">📂 หลักฐานปิดงาน (${photos.length} ไฟล์)</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" id="btn-regen-svc-img" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;background:#EFF6FF;border-color:#93C5FD;color:#0F4C81;" onclick="AdminApp.regenerateJobServiceChargeImg(${idx})" title="วาดรูปใบสรุปราคาใหม่ตามยอดปัจจุบัน ฿${PCT.fmtMoney(j.Grand_Total || 0)} แล้วบันทึกลงเคส">🔄 อัปเดตรูปใบสรุปราคา (฿${PCT.fmtMoney(j.Grand_Total || 0)})</button>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;background:#F0FDF4;border-color:#86EFAC;color:#065F46;" onclick="AdminApp.triggerAdminUploadJobMedia(${idx}, 'CLEANING_VIDEO', 'Video of cleaning the room', 'video/*,image/*')">🎥 แนบ/เปลี่ยนวิดีโอทำความสะอาด</button>
+            </div>
+          </div>
           <div style="font-size:12px;line-height:1.6;">
             ${photos.map(ph => ph.url ? `<div>• <a href="${PCT.esc(ph.url)}" target="_blank">${PCT.esc(ph.label || ph.tag)}</a></div>` : '').join('')}
             ${f.Survey_Photo_URL ? `<div>• <a href="${PCT.esc(f.Survey_Photo_URL)}" target="_blank">⭐ รูปใบประเมินความพึงพอใจ</a></div>` : ''}
@@ -1471,6 +1534,154 @@
     }
   }
 
+  async function buildAndUploadServiceChargeForJobData(meta) {
+    if (!PCT.buildServiceChargeSummaryDataUrl) return '';
+    const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+    const vatRate = Number(meta.vatRate != null ? meta.vatRate : (comp.vatRate || 7));
+    const lines = (meta.items || []).map(it => {
+      const qty = Number(it.qty != null ? it.qty : (it.Qty || 0));
+      const unitPrice = Number(it.unitPrice != null ? it.unitPrice : (it.Locked_Unit_Price || 0));
+      const discPct = Number(it.itemDiscountPct != null ? it.itemDiscountPct : (it.Item_Discount_Pct || it.discountPct || 0));
+      const gross = PCT.round2(qty * unitPrice);
+      const discAmt = PCT.round2(gross * (discPct / 100));
+      const lineTotal = it.lineTotal != null ? Number(it.lineTotal) : (it.Line_Total != null ? Number(it.Line_Total) : PCT.round2(Math.max(0, gross - discAmt)));
+      return {
+        name: it.name || it.Item_Name || '',
+        qty,
+        unit: it.unit || it.Unit || 'ชิ้น',
+        unitPrice,
+        itemDiscountPct: discPct,
+        lineTotal
+      };
+    }).filter(x => x.name && x.qty > 0);
+
+    const subtotal = PCT.round2(lines.reduce((s, x) => s + x.lineTotal, 0));
+    const discount = PCT.round2(Math.min(subtotal, Math.max(0, Number(meta.extraDiscount || 0))));
+    const beforeVat = PCT.round2(Math.max(0, subtotal - discount));
+    const vat = PCT.round2(beforeVat * (vatRate / 100));
+    const grandTotal = PCT.round2(beforeVat + vat);
+
+    const dataUrl = PCT.buildServiceChargeSummaryDataUrl({
+      soNumber: meta.soNumber || meta.jobId || '-',
+      serviceDate: meta.serviceDate || PCT.todayStr(),
+      customerName: meta.customerName || '-',
+      customerPhone: meta.customerPhone || '',
+      note: meta.discountNote || '',
+      lines,
+      subtotal,
+      discount,
+      beforeVat,
+      vatRate,
+      vat,
+      grandTotal
+    }, comp);
+
+    const up = await PCT.uploadMediaList([{
+      tag: 'SERVICE_CHARGE_IMG',
+      label: 'Service Charge Form',
+      type: 'image',
+      fileName: `ServiceCharge_${String(meta.soNumber || meta.jobId || 'JOB').replace(/[^\w-]/g, '')}.png`,
+      dataUrl
+    }], {
+      soNumber: meta.soNumber || meta.jobId || 'JOB',
+      serviceDate: meta.serviceDate || PCT.todayStr()
+    });
+    if (up && up.ok && up.results && up.results.SERVICE_CHARGE_IMG) {
+      return up.results.SERVICE_CHARGE_IMG.url || '';
+    }
+    return '';
+  }
+
+  async function regenerateJobServiceChargeImg(idx) {
+    const j = state.jobs[idx];
+    if (!j) return;
+    const btn = $('btn-regen-svc-img');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังสร้างรูปใหม่...'; }
+    try {
+      const url = await buildAndUploadServiceChargeForJobData({
+        jobId: j.Job_ID,
+        soNumber: j.SO_Number,
+        serviceDate: normIsoDate(j.Service_Date) || PCT.todayStr(),
+        customerName: j.Customer_Name,
+        customerPhone: j.Customer_Phone,
+        extraDiscount: Number(j.Discount_Amount || 0),
+        discountNote: j.Discount_Note || '',
+        vatRate: Number(j.VAT_Rate != null ? j.VAT_Rate : 7),
+        items: j.items || []
+      });
+      if (!url) {
+        PCT.toast('อัปโหลดรูปใบสรุปราคาขึ้น Google Drive ไม่สำเร็จ', 'error');
+        return;
+      }
+      await persistJobMediaTagReplacement(j, 'SERVICE_CHARGE_IMG', 'Service Charge Form', url, 'image');
+      PCT.toast(`✅ อัปเดตรูปใบสรุปราคาในเคส ${j.SO_Number} (ยอด ฿${PCT.fmtMoney(j.Grand_Total || 0)}) เรียบร้อยแล้ว!`, 'success');
+      inspectJob(idx);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = `🔄 อัปเดตรูปใบสรุปราคา (฿${PCT.fmtMoney(j.Grand_Total || 0)})`; }
+    }
+  }
+
+  function triggerAdminUploadJobMedia(jobIdx, tag, label, acceptStr) {
+    const j = state.jobs[jobIdx];
+    if (!j) return;
+    let inp = document.getElementById('adm-hidden-media-picker');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.type = 'file';
+      inp.id = 'adm-hidden-media-picker';
+      inp.style.display = 'none';
+      document.body.appendChild(inp);
+    }
+    inp.value = '';
+    inp.accept = acceptStr || 'image/*,video/*';
+    inp.onchange = async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      const isVid = String(file.type || '').startsWith('video/') || /\.(mp4|mov|webm|m4v|3gp)$/i.test(file.name || '');
+      const sizeMB = PCT.round2(file.size / (1024 * 1024));
+      if (sizeMB > 35) {
+        return PCT.toast(`ไฟล์ขนาด ${sizeMB} MB ใหญ่เกินลิมิต 35 MB กรุณาใช้คลิปสั้นลง`, 'error');
+      }
+      PCT.toast(`⏳ กำลังอัปโหลด ${isVid ? 'วิดีโอ' : 'รูปภาพ'} (${sizeMB} MB) เข้าเคส ${j.SO_Number}...`, 'info');
+      try {
+        let dataUrl = '';
+        let ext = ((file.name && file.name.includes('.')) ? file.name.split('.').pop() : (isVid ? 'mp4' : 'jpg')).toLowerCase();
+        if (!isVid && String(file.type || '').startsWith('image/')) {
+          dataUrl = await PCT.compressImageFile(file, 1300, 0.82, { watermarkTimestamp: false });
+          ext = 'jpg';
+        } else {
+          dataUrl = await new Promise((resolve, reject) => {
+            const rd = new FileReader();
+            rd.onload = e => resolve(String(e.target.result || ''));
+            rd.onerror = () => reject(new Error('อ่านไฟล์ไม่สำเร็จ'));
+            rd.readAsDataURL(file);
+          });
+        }
+        const up = await PCT.uploadMediaList([{
+          tag,
+          label: label || tag,
+          type: isVid ? 'video' : 'image',
+          ext,
+          fileName: `${tag}_${String(j.SO_Number || j.Job_ID).replace(/[^\w-]/g, '')}.${ext}`,
+          dataUrl
+        }], {
+          soNumber: j.SO_Number || j.Job_ID,
+          serviceDate: normIsoDate(j.Service_Date) || PCT.todayStr()
+        });
+        if (!up || !up.ok || !up.results || !up.results[tag]) {
+          return PCT.toast('อัปโหลดไฟล์ไม่สำเร็จ: ' + ((up && up.error) || 'Network error'), 'error');
+        }
+        const mediaUrl = up.results[tag].url;
+        await persistJobMediaTagReplacement(j, tag, label || tag, mediaUrl, isVid ? 'video' : 'image');
+        PCT.toast(`✅ แนบ${isVid ? 'วิดีโอ (ลิงก์สาธารณะพร้อมวาง Feishu)' : 'รูปภาพ'} ในช่อง "${label || tag}" เรียบร้อยแล้ว!`, 'success');
+        inspectJob(jobIdx);
+      } catch (err) {
+        PCT.toast('เกิดข้อผิดพลาด: ' + ((err && err.message) || err), 'error');
+      }
+    };
+    inp.click();
+  }
+
   async function submitAdminEditJob() {
     const j = state.jobs[state.editJobIdx];
     if (!j) return;
@@ -1481,35 +1692,60 @@
     const cname = $('ej-cname').value.trim();
     if (!cname) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
 
+    const cleanItems = state.editJobItems.filter(it => it.name && Number(it.qty) > 0);
+    const svcDate = $('ej-date').value || PCT.todayStr();
+    const cphone = PCT.fmtPhone($('ej-cphone').value.trim());
+    const extraDisc = Number($('ej-disc').value || 0);
+    const discNote = $('ej-disc-note').value.trim();
+
+    PCT.toast('⏳ กำลังบันทึกใบงานและสร้างรูปใบสรุปราคาใหม่...', 'info');
+    let serviceChargeImgUrl = '';
+    try {
+      serviceChargeImgUrl = await buildAndUploadServiceChargeForJobData({
+        jobId: j.Job_ID,
+        soNumber: check.normalized,
+        serviceDate: svcDate,
+        customerName: cname,
+        customerPhone: cphone,
+        extraDiscount: extraDisc,
+        discountNote: discNote,
+        items: cleanItems
+      });
+    } catch (_) {}
+
     const payload = {
       jobId: j.Job_ID,
       soNumber: check.normalized,
-      serviceDate: $('ej-date').value || PCT.todayStr(),
+      serviceDate: svcDate,
       plateNo: $('ej-plate').value,
       category: $('ej-cat').value,
       techName: $('ej-tech').value.trim(),
       paymentMethod: $('ej-pay').value,
       customerName: cname,
-      customerPhone: PCT.fmtPhone($('ej-cphone').value.trim()),
+      customerPhone: cphone,
       customerTaxId: $('ej-ctax').value.trim(),
       customerBranch: $('ej-cbranch').value.trim() || 'สำนักงานใหญ่',
       customerAddress: $('ej-caddr').value.trim(),
-      extraDiscount: Number($('ej-disc').value || 0),
-      discountNote: $('ej-disc-note').value.trim(),
-      items: state.editJobItems.filter(it => it.name && Number(it.qty) > 0),
+      extraDiscount: extraDisc,
+      discountNote: discNote,
+      items: cleanItems,
       actualMaterials: state.editJobMaterials.filter(m => m.stockSku && Number(m.actualQty) > 0),
-      useActualMaterials: state.editJobMaterials.length > 0
+      useActualMaterials: state.editJobMaterials.length > 0,
+      serviceChargeImgUrl
     };
 
     const res = await PCT.api('adminUpdateJob', payload);
     if (!res.ok) {
       if (String(res.error || '').toLowerCase().includes('unknown action')) {
-        return PCT.toast('กรุณาอัปเดตโค้ดไฟล์ apps-script/Code.gs (v3.7) บน Google Apps Script ก่อนใช้งานแก้ไขใบงานเต็มรูปแบบ', 'warning');
+        return PCT.toast('กรุณาอัปเดตโค้ดไฟล์ apps-script/Code.gs บน Google Apps Script ก่อนใช้งานแก้ไขใบงานเต็มรูปแบบ', 'warning');
       }
       return PCT.toast(res.error || 'บันทึกการแก้ไขไม่สำเร็จ', 'error');
     }
+    if (serviceChargeImgUrl) {
+      await persistJobMediaTagReplacement(j, 'SERVICE_CHARGE_IMG', 'Service Charge Form', serviceChargeImgUrl, 'image');
+    }
     closeModal();
-    PCT.toast(`✅ บันทึกการแก้ไขใบงาน ${res.soNumber} (ยอดสุทธิ ฿${PCT.fmtMoney(res.grandTotal)}) และปรับสต็อกรถเรียบร้อยแล้ว!`, 'success');
+    PCT.toast(`✅ บันทึกการแก้ไขใบงาน ${res.soNumber} (ยอดสุทธิ ฿${PCT.fmtMoney(res.grandTotal)}) + อัปเดตรูปใบสรุปราคาและสต็อกรถเรียบร้อยแล้ว!`, 'success');
     await loadJobs();
   }
 
@@ -3085,6 +3321,36 @@
     return toDirectPublicImageUrl(rawUrl, mayBeVideo);
   }
 
+  const FEISHU_KEY_TO_MEDIA_TAG = {
+    miHome: { tag: 'MI_HOME_APP', label: 'Connected to Mi Home App？', accept: 'image/*' },
+    satisfaction: { tag: 'SURVEY_PHOTO', label: 'SatisfactionForm', accept: 'image/*' },
+    riskSig: { tag: 'RISK_WAIVER_IMG', label: 'Service Order Signature', accept: 'image/*' },
+    lineOa: { tag: 'LINE_OA_PHOTO', label: 'Phone number on the User Manual', accept: 'image/*' },
+    cleaning: { tag: 'CLEANING_VIDEO', label: 'Video of cleaning the room', accept: 'video/*,image/*' },
+    serviceChg: { tag: 'SERVICE_CHARGE_IMG', label: 'Service Charge Form', accept: 'image/*' },
+    invoiceSlip: { tag: 'SLIP', label: 'Invoice No (Slip)', accept: 'image/*' },
+    acIdu: { tag: 'IDU_16C', label: 'IDU (AC)', accept: 'image/*' },
+    acOdu: { tag: 'ODU_WIDE', label: 'ODU (AC)', accept: 'image/*' },
+    acVacuum: { tag: 'VACUUM_APP', label: 'Vacuum (AC)', accept: 'image/*' },
+    acSn: { tag: 'REMOTE_SN', label: 'SN (AC)', accept: 'image/*' },
+    prodSn: { tag: 'PRODUCT_SN', label: 'Product SN', accept: 'image/*' }
+  };
+
+  function isVideoMediaItem(item, colKey) {
+    if (!item || !item.url) return false;
+    if (item.type === 'video' || item.isVideo) return true;
+    const u = String(item.url || '');
+    if (/\.(mp4|mov|webm|m4v|3gp)(\?|$)/i.test(u)) return true;
+    if (colKey === 'cleaning' && u.includes('drive.google.com/file/d/')) return true;
+    return false;
+  }
+
+  function toPublicDriveVideoLink(rawUrl) {
+    const fid = extractDriveFileId(rawUrl);
+    if (!fid) return String(rawUrl || '');
+    return `https://drive.google.com/file/d/${fid}/view?usp=sharing`;
+  }
+
   function buildFeishuQaPanelHtml(idx, j, f, photos, customRiskNote) {
     const cols = mapJobToFeishu9Cols(j, f, photos, customRiskNote);
     const otherPhotos = (photos || []).filter(p => p && p.url && !['MI_HOME_APP','SURVEY_PHOTO','RISK_WAIVER_IMG','LINE_OA_PHOTO','CLEANING_VIDEO','SERVICE_CHARGE_IMG','SLIP'].includes(p.tag));
@@ -3097,8 +3363,8 @@
       <div style="background:#F0FDF4;border:1.5px solid #10B981;border-radius:12px;padding:12px;margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <div>
-            <div style="font-size:13.5px;font-weight:800;color:#065F46;">🚀 ส่งรูป+ข้อมูลเข้าแถว Feishu อัตโนมัติ (${cols.length} คอลัมน์ — รูปฝังในเซลล์)</div>
-            <div style="font-size:11.5px;color:#047857;">รองรับชีท Xiaomi <code>WHY0De</code> • กด Tab ข้ามช่อง Time Consuming..QA Result อัตโนมัติไม่ทับข้อมูลเดิม</div>
+            <div style="font-size:13.5px;font-weight:800;color:#065F46;">🚀 ส่งรูป+ข้อมูลเข้าแถว Feishu อัตโนมัติ (${cols.length} คอลัมน์ — รูปฝังในเซลล์ + ลิงก์วิดีโอสาธารณะ)</div>
+            <div style="font-size:11.5px;color:#047857;">รองรับชีท Xiaomi <code>WHY0De</code> • วิดีโอทำความสะอาดวางเป็นลิงก์สาธารณะอัตโนมัติ (เปิดดูได้ทันทีไม่ต้องขอสิทธิ์)</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <a href="${FEISHU_SHEET_URL_DEFAULT}" target="_blank" class="btn btn-outline btn-sm" style="text-decoration:none;background:#fff;">🔗 เปิดชีท Feishu (WHY0De)</a>
@@ -3147,17 +3413,34 @@
                 </div>`;
             }
             const has = Boolean(c.item && c.item.url);
-            const directUrl = has ? toDirectPublicImageUrl(c.item.url, c.key === 'cleaning') : '';
-            const isVid = has && (c.item.type === 'video' || /\.mp4$/i.test(c.item.url || ''));
+            const isVid = has && isVideoMediaItem(c.item, c.key);
+            const directUrl = has ? (isVid ? toPublicDriveVideoLink(c.item.url) : toDirectPublicImageUrl(c.item.url, c.key === 'cleaning')) : '';
+            const uploadMeta = FEISHU_KEY_TO_MEDIA_TAG[c.key] || null;
+            const uploadBtnHtml = uploadMeta
+              ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10px;" title="อัปโหลดหรือเปลี่ยนไฟล์ช่องนี้" onclick="AdminApp.triggerAdminUploadJobMedia(${idx}, '${uploadMeta.tag}', '${PCT.esc(uploadMeta.label)}', '${uploadMeta.accept}')">📤 ${has ? 'เปลี่ยน' : 'แนบ'}</button>`
+              : '';
+            const regenSvcBtnHtml = (c.key === 'serviceChg')
+              ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px;font-size:10px;background:#EFF6FF;" title="วาดรูปใบสรุปราคาใหม่ตามยอดปัจจุบัน ฿${PCT.fmtMoney(j.Grand_Total || 0)}" onclick="AdminApp.regenerateJobServiceChargeImg(${idx})">🔄 วาดใหม่</button>`
+              : '';
             return `
               <div style="background:#fff;border:1.5px solid ${has ? '#86EFAC' : '#E2E8F0'};border-radius:8px;padding:8px;font-size:11.5px;${dimStyle}">
                 <div style="font-weight:700;color:#0F4C81;">#${ci + 1} ${PCT.esc(c.col)}</div>
                 <div style="margin-top:5px;display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;">
                   ${has
-                    ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:700;text-decoration:none;">✅ ${isVid ? 'วิดีโอ' : 'เปิดรูป'}</a>
-                       ${!isVid ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป</button>` : ''}`
+                    ? `<a href="${PCT.esc(directUrl)}" target="_blank" style="color:#059669;font-weight:700;text-decoration:none;">✅ ${isVid ? '🎬 ลิงก์วิดีโอ' : 'เปิดรูป'}</a>
+                       <div style="display:flex;gap:3px;flex-wrap:wrap;">
+                         ${isVid
+                           ? `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuLink(${ci})">🔗 Copy ลิงก์</button>`
+                           : `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="AdminApp.copyFeishuImage(${ci})">🖼️ Copy รูป</button>`}
+                         ${regenSvcBtnHtml}
+                         ${uploadBtnHtml}
+                       </div>`
                     : `<span class="badge badge-gray">No</span>
-                       <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10px;" onclick="AdminApp.copyLiteralNo()">📋 No</button>`}
+                       <div style="display:flex;gap:3px;flex-wrap:wrap;">
+                         ${regenSvcBtnHtml}
+                         ${uploadBtnHtml}
+                         <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;font-size:10px;" onclick="AdminApp.copyLiteralNo()">📋 No</button>
+                       </div>`}
                 </div>
               </div>`;
           }).join('')}
@@ -3228,7 +3511,7 @@
     const fid = extractDriveFileId(url);
     if (!fid) return String(url || '');
     if (mayBeVideo && String(url || '').indexOf('drive.google.com') >= 0) {
-      return `https://drive.google.com/file/d/${fid}/view`;
+      return `https://drive.google.com/file/d/${fid}/view?usp=sharing`;
     }
     return `https://lh3.googleusercontent.com/d/${fid}`;
   }
@@ -3337,11 +3620,11 @@
     try {
       const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'admin-bridge.js', 'README_TH.txt'];
       const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=383`).then(r => {
+        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=403`).then(r => {
           if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
           return r.text().then(text => ({ name: f, text }));
         }))),
-        fetch('./chrome-extension/icon.png?v=383').then(r => r.ok ? r.arrayBuffer() : null)
+        fetch('./chrome-extension/icon.png?v=403').then(r => r.ok ? r.arrayBuffer() : null)
       ]);
       const te = new TextEncoder();
       const entries = fetched.map(item => ({
@@ -3386,6 +3669,17 @@
           };
         }
         const has = Boolean(c.item && c.item.url);
+        if (has && isVideoMediaItem(c.item, c.key)) {
+          const publicVideoLink = toPublicDriveVideoLink(c.item.url);
+          return {
+            key: c.key,
+            col: c.col,
+            type: 'text',
+            isVideoLink: true,
+            text: publicVideoLink,
+            url: publicVideoLink
+          };
+        }
         return {
           key: c.key,
           col: c.col,
@@ -5679,9 +5973,14 @@
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border);">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.downloadCurrentEditorQuotationPng()">📥 ดาวน์โหลด PNG</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="AdminApp.previewCurrentEditorQuotationA4()">🖨️ ดูตัวอย่าง A4 / PDF</button>
+          ${ed.sourceJobId ? `
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#065F46;background:#ECFDF5;border:1px solid #A7F3D0;padding:5px 9px;border-radius:8px;cursor:pointer;">
+              <input type="checkbox" id="qt-sync-case-img" checked />
+              <span>อัปเดตรูปใบเสนอราคานี้เข้าเคส ${PCT.esc(ed.soNumber || ed.sourceJobId)} ด้วย</span>
+            </label>` : ''}
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost" onclick="${ed.returnToJobIdx != null ? `AdminApp.inspectJob(${ed.returnToJobIdx})` : 'AdminApp.closeModal()'}">ยกเลิก</button>
@@ -5898,11 +6197,35 @@
       }
 
       saveLocalQuotationBackup(savedQt);
+      const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
+      const finalQtSnap = Object.assign({}, snap, { quoteNo: savedQt.Quote_No, parentQuoteNo: savedQt.Parent_Quote_No, lines: validLines });
+
+      // Optionally sync this Quotation PNG directly into the linked Job's SERVICE_CHARGE_IMG slot!
+      const syncCaseChk = $('qt-sync-case-img');
+      if (snap.sourceJobId && syncCaseChk && syncCaseChk.checked) {
+        try {
+          const qtDataUrl = PCT.buildQuotationDataUrl(finalQtSnap, comp);
+          const upQt = await PCT.uploadMediaList([{
+            tag: 'SERVICE_CHARGE_IMG',
+            label: 'Service Charge Form',
+            type: 'image',
+            fileName: `Quotation_${savedQt.Quote_No}_${snap.soNumber || snap.sourceJobId}.png`,
+            dataUrl: qtDataUrl
+          }], {
+            soNumber: snap.soNumber || snap.sourceJobId,
+            serviceDate: snap.serviceDate || PCT.todayStr()
+          });
+          if (upQt && upQt.ok && upQt.results && upQt.results.SERVICE_CHARGE_IMG) {
+            const linkedJob = (state.jobs || []).find(x => x.Job_ID === snap.sourceJobId) || { Job_ID: snap.sourceJobId, SO_Number: snap.soNumber };
+            await persistJobMediaTagReplacement(linkedJob, 'SERVICE_CHARGE_IMG', 'Service Charge Form', upQt.results.SERVICE_CHARGE_IMG.url, 'image');
+          }
+        } catch (_) {}
+      }
+
       closeModal();
       PCT.toast(`✅ ${mode === 'UPDATE' ? 'บันทึกแก้ไข' : 'เซฟเป็นใบเสนอราคาใบใหม่'} (${savedQt.Quote_No}) เรียบร้อยแล้ว!`, 'success');
       // Auto-download PNG of the newly saved quotation so admin has it immediately!
-      const comp = (state.boot && state.boot.company) || window.PCT_CONFIG.defaultCompany;
-      PCT.downloadQuotationPng(Object.assign({}, snap, { quoteNo: savedQt.Quote_No, parentQuoteNo: savedQt.Parent_Quote_No, lines: validLines }), comp);
+      PCT.downloadQuotationPng(finalQtSnap, comp);
       goPage('quotations');
       await loadQuotations();
     } finally {
@@ -6086,7 +6409,7 @@
     jumpToPendingJobs, jumpToPendingTransfers,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
     setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv, exportJobsReportXlsx, loadAuditLog,
-    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc, openLinkedDocFromJob,
+    loadJobs, renderJobsTable, inspectJob, regenerateJobServiceChargeImg, triggerAdminUploadJobMedia, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc, openLinkedDocFromJob,
     loadQuotations, renderQuotationsTable, openNewQuotationModal, openQuotationFromJob, openEditQuotationByIdx, fillQuotationFromSo,
     renderQuotationEditorLines, renderQuotationEditorTotals, setQtField, addQtFromCatalog, addQtBlankLine, removeQtLine,
     saveQuotationSubmit, downloadCurrentEditorQuotationPng, previewCurrentEditorQuotationA4, downloadQuotationPngByIdx, printQuotationByIdx, cancelQuotationByNo,

@@ -68,6 +68,26 @@
     return DEFAULT_18_HEADERS.slice();
   }
 
+  function extractDriveFileIdFromAny(rawUrl) {
+    const s = String(rawUrl || '');
+    const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&](?:id|fileId)=([a-zA-Z0-9_-]+)/);
+    return m ? m[1] : '';
+  }
+
+  function toPublicDriveVideoUrl(rawUrl) {
+    const fid = extractDriveFileIdFromAny(rawUrl);
+    return fid ? `https://drive.google.com/file/d/${fid}/view?usp=sharing` : String(rawUrl || 'No');
+  }
+
+  function isLikelyVideoEntry(item, colKey) {
+    if (!item || !item.url) return false;
+    if (item.type === 'video' || item.isVideo) return true;
+    const u = String(item.url || '');
+    if (/\.(mp4|mov|webm|m4v|3gp)(\?|$)/i.test(u)) return true;
+    if (colKey === 'cleaning' && u.includes('drive.google.com/file/d/')) return true;
+    return false;
+  }
+
   function resolveCol(headerRaw, idx, j, f, byTag, probDesc) {
     const h = String(headerRaw || '').replace(/\s+/g, ' ').trim();
     const hl = h.toLowerCase();
@@ -105,7 +125,12 @@
     if (/service\s*order\s*signature/.test(hl)) return fileC('riskSig', byTag.RISK_WAIVER_IMG, 'RiskWaiver');
     if (/problem\s*description|问题描述/.test(hl)) return textC('probDesc', probDesc || 'No');
     if (/user\s*manual|phone\s*number\s*on|用户号码注册/.test(hl)) return fileC('lineOa', byTag.LINE_OA_PHOTO, 'LineOA');
-    if (/cleaning\s*the\s*room|video\s*of\s*cleaning|清洁视频/.test(hl)) return fileC('cleaning', byTag.CLEANING_VIDEO, 'Cleaning');
+    if (/cleaning\s*the\s*room|video\s*of\s*cleaning|清洁视频/.test(hl)) {
+      if (byTag.CLEANING_VIDEO && isLikelyVideoEntry(byTag.CLEANING_VIDEO, 'cleaning')) {
+        return textC('cleaning', toPublicDriveVideoUrl(byTag.CLEANING_VIDEO.url));
+      }
+      return fileC('cleaning', byTag.CLEANING_VIDEO, 'Cleaning');
+    }
     if (/invoice\s*no|发票单号/.test(hl)) {
       const slip = byTag.SLIP || (j.Slip_Drive_URL ? { tag: 'SLIP', url: j.Slip_Drive_URL } : null);
       return (slip && slip.url) ? fileC('invoiceSlip', slip, 'InvoiceSlip') : textC('invoiceNo', linkedDoc || 'No');
@@ -241,7 +266,12 @@
     if (!files.length) return setStatus(`⚠️ โหลดรูปไม่สำเร็จสำหรับ ${col.code}`);
     const f = files[0];
     if (String(f.mimeType || '').startsWith('video/')) {
-      return armAttachment(colIdx);
+      const vidLink = col.items[0] ? toPublicDriveVideoUrl(col.items[0].url) : 'No';
+      await navigator.clipboard.writeText(vidLink);
+      col.done = true;
+      setStatus(`🎬 คัดลอกลิงก์วิดีโอสาธารณะ "${col.col}" แล้ว! กด Ctrl+V วางในเซลล์ Feishu ได้เลย`);
+      renderBody();
+      return;
     }
     try {
       await writePngClipboard(f);
@@ -357,8 +387,12 @@
       if (c.type === 'text') {
         return { idx, code: `#${idx + 1}`, key: c.key || ('txt_' + idx), col: c.col, type: 'text', text: sanitizeSingleLine(c.text), items: [], done: false, cache: null };
       }
-      const url = c.proxyUrl || c.url || (Array.isArray(c.urls) ? c.urls[0] : '');
-      const items = url ? [{ tag: c.key || 'MEDIA', url }] : [];
+      const rawUrl = c.url || (Array.isArray(c.urls) ? c.urls[0] : '') || '';
+      if (c.isVideoLink || isLikelyVideoEntry({ url: rawUrl, type: c.mediaType }, c.key)) {
+        return { idx, code: `#${idx + 1}`, key: c.key || ('vid_' + idx), col: c.col, type: 'text', text: toPublicDriveVideoUrl(rawUrl), items: [], done: false, cache: null };
+      }
+      const url = c.proxyUrl || rawUrl;
+      const items = url ? [{ tag: c.key || 'MEDIA', url, rawUrl }] : [];
       return { idx, code: `#${idx + 1}`, key: c.key || ('file_' + idx), col: c.col, type: 'file', items, prefix: c.key || 'File', done: false, cache: null };
     });
     state.armedColIdx = -1;
@@ -440,7 +474,14 @@
               c.done = true;
               await sleep(280);
             } else if (String(f.mimeType || '').startsWith('video/')) {
-              videoCols.push(c.col);
+              const rawVidUrl = (c.items[0] && (c.items[0].rawUrl || c.items[0].url)) || '';
+              const publicVidLink = toPublicDriveVideoUrl(rawVidUrl);
+              await navigator.clipboard.writeText(publicVidLink);
+              await sleep(100);
+              const p = await sendBg({ type: 'PCT_CDP_PRESS_KEY', key: 'Paste' });
+              if (!p.ok) throw new Error(p.error || 'วางลิงก์วิดีโอไม่สำเร็จ');
+              c.done = true;
+              await sleep(340);
             } else {
               await writePngClipboard(f);
               await sleep(140);

@@ -290,7 +290,11 @@ $btnLoad.Add_Click({
                         $dl = Download-FeishuMediaSafe $col.proxyUrl $col.url $destBase
                         $entry.FilePaths = @($dl.Path)
                         $entry.IsVideo = [bool]$dl.IsVideo
-                        $kindTxt = if ($dl.IsVideo) { "วิดีโอ MP4" } else { "รูปฝังในเซลล์" }
+                        if ($dl.IsVideo) {
+                            $entry.Type = "text"
+                            $entry.Text = if ($col.url) { [string]$col.url } else { "No" }
+                        }
+                        $kindTxt = if ($dl.IsVideo) { "ลิงก์วิดีโอสาธารณะ" } else { "รูปฝังในเซลล์" }
                         [void]$listCols.Items.Add("#$idx $($col.col) -> [OK] $kindTxt ($($dl.SizeKB) KB)")
                     } catch {
                         $entry.Type = "text"
@@ -368,10 +372,11 @@ $btnRun.Add_Click({
                 Start-Sleep -Milliseconds 340
             } elseif ($col.Type -eq "file") {
                 if ($col.IsVideo) {
-                    Set-ClipboardFilesSafe $col.FilePaths
-                    Start-Sleep -Milliseconds 220
+                    $vidLink = if ($col.Text -and $col.Text -ne "No") { $col.Text } else { "No" }
+                    Set-ClipboardTextSafe $vidLink
+                    Start-Sleep -Milliseconds 140
                     [System.Windows.Forms.SendKeys]::SendWait("^v")
-                    Start-Sleep -Milliseconds ($imgDelay + 900)
+                    Start-Sleep -Milliseconds 360
                 } else {
                     Set-ClipboardImageSafe $col.FilePaths[0]
                     Start-Sleep -Milliseconds 220

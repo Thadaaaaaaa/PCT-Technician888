@@ -216,8 +216,8 @@ function handleFeishuMediaGet_(rawFileId) {
       };
     }
     var bytes = blob.getBytes();
-    if (bytes.length > 22 * 1024 * 1024) {
-      return { ok: false, error: 'Video larger than 22MB' };
+    if (bytes.length > 36 * 1024 * 1024) {
+      return { ok: false, error: 'Video larger than 36MB' };
     }
     return {
       ok: true,
@@ -285,6 +285,7 @@ function doPost(e) {
         case 'submitJob':              return jsonOut_(handleSubmitJob_(sess, payload));
         case 'verifyAndEditJob':       return jsonOut_(handleVerifyAndEditJob_(sess, payload));
         case 'techUpdateJobDate':      return jsonOut_(handleTechUpdateJobDate_(sess, payload));
+        case 'replaceJobMedia':        requireAdmin_(sess); return jsonOut_(handleReplaceJobMedia_(sess, payload));
         case 'requestTransfer':        return jsonOut_(handleRequestTransfer_(sess, payload));
         case 'confirmTransferReceipt': return jsonOut_(handleConfirmTransferReceipt_(sess, payload));
 
@@ -705,22 +706,34 @@ function getOrCreateJobFolder_(soNumber, serviceDate, existingFolderId) {
 
 function handleUploadJobMedia_(sess, payload) {
   const dataUrl = String(payload.dataUrl || '');
-  const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-  if (!m) return { ok: false, error: 'Invalid base64 dataUrl' };
-  const mime = m[1];
-  const bytes = Utilities.base64Decode(m[2]);
+  const marker = ';base64,';
+  const markerIdx = dataUrl.indexOf(marker);
+  if (dataUrl.indexOf('data:') !== 0 || markerIdx < 5) {
+    return { ok: false, error: 'Invalid base64 dataUrl' };
+  }
+  const rawHeader = dataUrl.slice(5, markerIdx); // Handles "video/mp4;codecs=avc1..." cleanly without regex failure
+  const mime = String(rawHeader.split(';')[0] || 'application/octet-stream').trim().toLowerCase();
+  const b64Body = dataUrl.slice(markerIdx + marker.length);
+  const bytes = Utilities.base64Decode(b64Body);
   const folder = getOrCreateJobFolder_(payload.soNumber, payload.serviceDate, payload.folderId);
   try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
-  const fileName = String(payload.fileName || ((payload.tag || 'MEDIA') + '.jpg'));
-  const blob = Utilities.newBlob(bytes, mime, fileName);
+  const isImg = mime.indexOf('image/') === 0;
+  const isVid = !isImg && (mime.indexOf('video/') === 0 || payload.type === 'video' || /\.(mp4|mov|webm|m4v|3gp)$/i.test(String(payload.fileName || '')));
+  const defaultExt = isImg ? '.jpg' : (isVid ? '.mp4' : '.bin');
+  const fileName = String(payload.fileName || ((payload.tag || 'MEDIA') + defaultExt));
+  const effectiveMime = (isVid && (mime === 'application/octet-stream' || !mime)) ? 'video/mp4' : mime;
+  const blob = Utilities.newBlob(bytes, effectiveMime, fileName);
   const file = folder.createFile(blob);
   try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
   const fid = file.getId();
-  const isImg = String(mime).indexOf('image/') === 0;
-  const publicUrl = isImg ? ('https://lh3.googleusercontent.com/d/' + fid) : ('https://drive.google.com/file/d/' + fid + '/view');
+  const publicUrl = isImg
+    ? ('https://lh3.googleusercontent.com/d/' + fid)
+    : ('https://drive.google.com/file/d/' + fid + '/view?usp=sharing');
   return {
     ok: true,
     fileId: fid,
+    mimeType: effectiveMime,
+    isVideo: !isImg,
     url: publicUrl,
     driveUrl: file.getUrl(),
     folderId: folder.getId(),
@@ -2068,6 +2081,122 @@ function handleRegenerateEditCode_(sess, payload) {
   return { ok: false, error: 'Job not found' };
 }
 
+function upsertJobMediaTagInSheets_(wb3, jobId, soNumber, tag, label, mediaUrl, mediaType) {
+  var cleanTag = String(tag || '').trim();
+  var cleanUrl = String(mediaUrl || '').trim();
+  if (!jobId || !cleanTag || !cleanUrl) return false;
+
+  // 1. Update Digital_Forms.Photos_JSON (+ Survey_Photo_URL if SURVEY_PHOTO)
+  var shF = wb3.getSheetByName('Digital_Forms');
+  if (shF && shF.getLastRow() >= 2) {
+    var fData = shF.getDataRange().getValues();
+    var fHdr = fData[0];
+    var iFJob = fHdr.indexOf('Job_ID');
+    var iFSo = fHdr.indexOf('SO_Number');
+    var iFPhotos = fHdr.indexOf('Photos_JSON');
+    var iFSurvey = fHdr.indexOf('Survey_Photo_URL');
+    var foundFormRow = -1;
+    for (var r = fData.length - 1; r >= 1; r--) {
+      if (String(fData[r][iFJob]) === String(jobId) || (soNumber && iFSo >= 0 && String(fData[r][iFSo]) === String(soNumber))) {
+        foundFormRow = r + 1;
+        var arr = [];
+        try { arr = JSON.parse(String(fData[r][iFPhotos] || '[]')); } catch (_) { arr = []; }
+        if (!Array.isArray(arr)) arr = [];
+        var entry = {
+          tag: cleanTag,
+          label: String(label || cleanTag),
+          type: String(mediaType || (cleanTag === 'CLEANING_VIDEO' && cleanUrl.indexOf('drive.google.com/file/d/') >= 0 ? 'video' : 'image')),
+          url: cleanUrl
+        };
+        var idx = -1;
+        for (var k = 0; k < arr.length; k++) {
+          if (arr[k] && arr[k].tag === cleanTag) { idx = k; break; }
+        }
+        if (idx >= 0) arr[idx] = Object.assign({}, arr[idx], entry);
+        else arr.push(entry);
+        if (iFPhotos >= 0) shF.getRange(foundFormRow, iFPhotos + 1).setValue(JSON.stringify(arr));
+        if (cleanTag === 'SURVEY_PHOTO' && iFSurvey >= 0) shF.getRange(foundFormRow, iFSurvey + 1).setValue(cleanUrl);
+        break;
+      }
+    }
+    if (foundFormRow < 0 && iFPhotos >= 0) {
+      var nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+      appendByHeader_(shF, fHdr, {
+        Job_ID: jobId,
+        SO_Number: soNumber || '',
+        Photos_JSON: JSON.stringify([{ tag: cleanTag, label: String(label || cleanTag), type: String(mediaType || 'image'), url: cleanUrl }]),
+        Submitted_At: nowIso
+      });
+    }
+  }
+
+  // 2. Update Jobs_Header.Slip_Drive_URL if SLIP
+  if (cleanTag === 'SLIP') {
+    var shH = wb3.getSheetByName('Jobs_Header');
+    if (shH && shH.getLastRow() >= 2) {
+      var hData = shH.getDataRange().getValues();
+      var hHdr = hData[0];
+      var iSlip = hHdr.indexOf('Slip_Drive_URL');
+      if (iSlip >= 0) {
+        for (var hr = 1; hr < hData.length; hr++) {
+          if (String(hData[hr][0]) === String(jobId)) {
+            shH.getRange(hr + 1, iSlip + 1).setValue(cleanUrl);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Update Feishu_QA_Export matching column
+  var tagToFeishuCol = {
+    'MI_HOME_APP': 'Connected to Mi Home App？',
+    'SURVEY_PHOTO': 'SatisfactionForm',
+    'RISK_WAIVER_IMG': 'Service Order Signature',
+    'LINE_OA_PHOTO': 'Phone number on the User Manual',
+    'CLEANING_VIDEO': 'Video of cleaning the room',
+    'SERVICE_CHARGE_IMG': 'Service Charge Form',
+    'SLIP': 'Invoice No',
+    'IDU_16C': 'IDU (AC)',
+    'ODU_WIDE': 'ODU (AC)',
+    'VACUUM_APP': 'Vacuum (AC)',
+    'REMOTE_SN': 'SN (AC/Product)',
+    'PRODUCT_SN': 'SN (AC/Product)'
+  };
+  var targetCol = tagToFeishuCol[cleanTag] || '';
+  var shFq = wb3.getSheetByName('Feishu_QA_Export');
+  if (shFq && shFq.getLastRow() >= 2 && targetCol) {
+    var fqData = shFq.getDataRange().getValues();
+    var fqHdr = fqData[0];
+    var iFqJob = fqHdr.indexOf('Job_ID');
+    var iFqSo = fqHdr.indexOf('SO_Number');
+    var iTarget = fqHdr.indexOf(targetCol);
+    if (iTarget >= 0) {
+      for (var fr = fqData.length - 1; fr >= 1; fr--) {
+        if ((iFqJob >= 0 && String(fqData[fr][iFqJob]) === String(jobId)) || (soNumber && iFqSo >= 0 && String(fqData[fr][iFqSo]) === String(soNumber))) {
+          shFq.getRange(fr + 1, iTarget + 1).setValue(cleanUrl);
+          break;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function handleReplaceJobMedia_(sess, payload) {
+  var jobId = String(payload.jobId || '').trim();
+  var soNumber = String(payload.soNumber || '').trim();
+  var tag = String(payload.tag || '').trim();
+  var mediaUrl = String(payload.url || '').trim();
+  var label = String(payload.label || tag);
+  var mediaType = String(payload.type || 'image');
+  if (!jobId || !tag || !mediaUrl) return { ok: false, error: 'ข้อมูลไม่ครบ (jobId, tag, url)' };
+  var wb3 = openWbCached_(WB_IDS.JOBS);
+  upsertJobMediaTagInSheets_(wb3, jobId, soNumber, tag, label, mediaUrl, mediaType);
+  appendAudit_(sess, 'REPLACE_JOB_MEDIA', 'JOB', jobId, { soNumber: soNumber, tag: tag, type: mediaType, url: mediaUrl });
+  return { ok: true, jobId: jobId, tag: tag, url: mediaUrl };
+}
+
 function handleVerifyAndEditJob_(sess, payload) {
   const isMgr = normalizeUserRole_(sess.userId, sess.role) === 'MANAGER';
   const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
@@ -2079,20 +2208,23 @@ function handleVerifyAndEditJob_(sess, payload) {
       if (!isMgr && String(data[r][hdr.indexOf('Edit_Code')]).trim() !== String(payload.editCode || '').trim()) {
         return { ok: false, error: 'รหัสสุ่ม 6 หลักไม่ถูกต้อง' };
       }
-      shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
-      if (payload.serviceDate) {
-        const cleanDate = normalizeDateStr_(payload.serviceDate);
-        if (cleanDate) {
-          const iDate = hdr.indexOf('Service_Date');
-          if (iDate >= 0) shH.getRange(r + 1, iDate + 1).setNumberFormat('@').setValue("'" + cleanDate);
-          syncLinkedDatesForJob_(wb3, payload.jobId, String(data[r][hdr.indexOf('SO_Number')] || ''), cleanDate, false);
+      // Delegate full item, total & van stock recalculation to handleAdminUpdateJob_ while preserving tech auth
+      const delegated = handleAdminUpdateJob_(
+        { userId: sess.userId, fullName: sess.fullName, role: 'MANAGER' },
+        {
+          jobId: payload.jobId,
+          serviceDate: payload.serviceDate || normalizeDateStr_(data[r][hdr.indexOf('Service_Date')]),
+          customerName: payload.customerName,
+          customerPhone: payload.customerPhone,
+          extraDiscount: payload.extraDiscount,
+          discountNote: payload.discountNote,
+          items: Array.isArray(payload.items) ? payload.items : undefined,
+          serviceChargeImgUrl: payload.serviceChargeImgUrl || ''
         }
-      }
-      if (payload.customerName) shH.getRange(r + 1, hdr.indexOf('Customer_Name') + 1).setValue(payload.customerName);
-      if (payload.customerPhone != null) shH.getRange(r + 1, hdr.indexOf('Customer_Phone') + 1).setValue(formatPhoneForSheet_(payload.customerPhone));
-      if (payload.discountNote != null) shH.getRange(r + 1, hdr.indexOf('Discount_Note') + 1).setValue(payload.discountNote);
+      );
+      shH.getRange(r + 1, hdr.indexOf('Edit_Code') + 1).setValue(String(Math.floor(100000 + Math.random() * 900000)));
       appendAudit_(sess, 'EDIT_JOB', 'JOB', payload.jobId, { itemsCount: (payload.items || []).length, serviceDate: payload.serviceDate || '' });
-      return { ok: true };
+      return delegated && delegated.ok ? delegated : { ok: true };
     }
   }
   return { ok: false, error: 'Job not found' };
@@ -3860,6 +3992,13 @@ function handleAdminUpdateJob_(sess, payload) {
     Payment_Method: payMethod
   });
 
+  // Update Digital_Forms & Feishu_QA_Export media if serviceChargeImgUrl was regenerated
+  if (payload.serviceChargeImgUrl) {
+    try {
+      upsertJobMediaTagInSheets_(wb3, jobId, newSo, 'SERVICE_CHARGE_IMG', 'Service Charge Form', payload.serviceChargeImgUrl, 'image');
+    } catch (_) {}
+  }
+
   // Update Feishu_QA_Export row if present
   try {
     var shFq = wb3.getSheetByName('Feishu_QA_Export');
@@ -3869,7 +4008,7 @@ function handleAdminUpdateJob_(sess, payload) {
       var iFqJob = fqHdr.indexOf('Job_ID');
       for (var fr = 1; fr < fqData.length; fr++) {
         if (String(fqData[fr][iFqJob]) === jobId) {
-          writeRowByHeader_(shFq, fr + 1, fqHdr, {
+          var fqPatch = {
             'SO_Number': newSo,
             'Service_Date': newDate,
             'Category': newCat,
@@ -3878,7 +4017,11 @@ function handleAdminUpdateJob_(sess, payload) {
             'Customer_Name': cname,
             'Service charge (Have / No have)': grandTotal > 0 ? 'Have' : 'No have',
             'Total Price 总价': grandTotal > 0 ? String(grandTotal) : '0'
-          });
+          };
+          if (payload.serviceChargeImgUrl) {
+            fqPatch['Service Charge Form'] = payload.serviceChargeImgUrl;
+          }
+          writeRowByHeader_(shFq, fr + 1, fqHdr, fqPatch);
           break;
         }
       }

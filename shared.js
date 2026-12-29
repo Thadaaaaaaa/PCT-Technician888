@@ -297,6 +297,17 @@
   /* ============================================================
    * LOCK-FREE SEQUENTIAL MEDIA UPLOADER (Prevents GAS 30-concurrent Lock Bottleneck)
    * ============================================================ */
+  function normalizeMediaDataUrl(raw) {
+    const s = String(raw || '');
+    const marker = ';base64,';
+    const idx = s.indexOf(marker);
+    if (!s.startsWith('data:') || idx < 5) return s;
+    const header = s.slice(5, idx);
+    const cleanMime = (header.split(';')[0] || 'application/octet-stream').trim();
+    if (cleanMime === header) return s;
+    return 'data:' + cleanMime + marker + s.slice(idx + marker.length);
+  }
+
   async function uploadMediaList(mediaList, meta, onProgress) {
     const results = {};
     const valid = (mediaList || []).filter(m => m && m.dataUrl && String(m.dataUrl).startsWith('data:'));
@@ -306,6 +317,7 @@
     for (let i = 0; i < valid.length; i++) {
       const m = valid[i];
       if (onProgress) onProgress(i + 1, valid.length, m.label || m.tag);
+      const normalizedDataUrl = normalizeMediaDataUrl(m.dataUrl);
       const res = await api('uploadJobMedia', {
         soNumber: meta.soNumber,
         serviceDate: meta.serviceDate,
@@ -313,7 +325,7 @@
         tag: m.tag,
         fileName: m.fileName || (m.tag + (m.type === 'video' ? '.' + (m.ext || 'mp4') : '.jpg')),
         type: m.type || 'image',
-        dataUrl: m.dataUrl
+        dataUrl: normalizedDataUrl
       }, { retries: 3 });
 
       if (!res.ok) {
@@ -321,14 +333,15 @@
         if (String(res.error || '').toLowerCase().includes('unknown action')) {
           return { ok: false, unsupported: true, results, folderId, folderUrl };
         }
-        return { ok: false, error: res.error || 'Upload failed: ' + m.tag, results, folderId, folderUrl };
+        return { ok: false, error: res.error || 'Upload failed: ' + m.tag, failedTag: m.tag, results, folderId, folderUrl };
       }
       if (res.folderId) folderId = res.folderId;
       if (res.folderUrl) folderUrl = res.folderUrl;
       results[m.tag] = {
         tag: m.tag,
         label: m.label || m.tag,
-        type: m.type || 'image',
+        type: (res.isVideo || m.type === 'video') ? 'video' : (m.type || 'image'),
+        mimeType: res.mimeType || (m.type === 'video' ? 'video/mp4' : 'image/jpeg'),
         url: res.url,
         fileId: res.fileId || ''
       };
@@ -657,6 +670,170 @@
     return cv.toDataURL('image/png');
   }
 
+  let _sharedQrImg = null;
+  function preloadSharedKShopQr() {
+    if (_sharedQrImg) return _sharedQrImg;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.src = 'assets/qr-payment.jpg?v=4';
+      _sharedQrImg = img;
+    } catch (_) {}
+    return _sharedQrImg;
+  }
+  if (typeof window !== 'undefined') setTimeout(preloadSharedKShopQr, 50);
+
+  function wrapSimpleCanvasText(ctx, text, maxW) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    const lines = [];
+    raw.split(/\r?\n/).forEach(p => {
+      let cur = '';
+      for (const ch of p) {
+        if (ctx.measureText(cur + ch).width > maxW && cur.length > 0) {
+          lines.push(cur);
+          cur = ch;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur) lines.push(cur);
+    });
+    return lines;
+  }
+
+  function buildServiceChargeSummaryDataUrl(dataObj, comp, qrImgOpt) {
+    const defComp = (global.PCT_CONFIG && global.PCT_CONFIG.defaultCompany) || {};
+    const c = Object.assign({}, defComp, comp || {});
+    const lines = Array.isArray(dataObj && dataObj.lines) ? dataObj.lines : [];
+    const cleanNote = String((dataObj && dataObj.note) || '').replace(/^\[ลด\s*[\d.]+%\]\s*/, '').trim();
+
+    const W = 1000;
+    const rowH = 44;
+    const tmpC = document.createElement('canvas');
+    const tmpCtx = tmpC.getContext('2d');
+    tmpCtx.font = '15px "Segoe UI", Tahoma, sans-serif';
+    const noteLines = cleanNote ? wrapSimpleCanvasText(tmpCtx, cleanNote, W - 110).slice(0, 6) : [];
+    const noteBoxH = noteLines.length ? (44 + noteLines.length * 24) : 0;
+
+    const H = 810 + Math.max(1, lines.length) * rowH + (noteBoxH ? noteBoxH + 18 : 0);
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0F4C81'; ctx.fillRect(0, 0, W, 126);
+    ctx.fillStyle = '#00A8E8'; ctx.fillRect(0, 126, W, 6);
+
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 26px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(c.nameTh || 'บริษัท พรีซิชั่น คอมมิวนิเคชั่น เทคโนโลยี จำกัด', 36, 48);
+    ctx.font = '15px "Segoe UI", Tahoma, sans-serif'; ctx.fillStyle = '#BAE6FD';
+    ctx.fillText(`${c.nameEn || 'PRECISION COMMUNICATION TECHNOLOGY CO., LTD.'} | Tax ID: ${String(c.taxId || '0105568165636').replace(/^'+/, '')}`, 36, 78);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 18px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ใบสรุปค่าอุปกรณ์ส่วนเกินและค่าบริการ (Service Charge Summary)', 36, 110);
+
+    let y = 166;
+    const soText = (dataObj && dataObj.soNumber) || '-';
+    const dateText = formatDateDMY((dataObj && dataObj.serviceDate) || todayStr());
+    const custName = (dataObj && dataObj.customerName) || '-';
+    const custPhone = fmtPhone((dataObj && dataObj.customerPhone) || '');
+
+    ctx.fillStyle = '#0F172A'; ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`Order: ${soText}   |   Date: ${dateText}`, 36, y); y += 28;
+    ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`Customer: ${custName} ${custPhone ? '(' + custPhone + ')' : ''}`, 36, y); y += 34;
+
+    ctx.fillStyle = '#EFF6FF'; ctx.fillRect(32, y - 22, W - 64, 34);
+    ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 15px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('รายการ', 44, y);
+    ctx.textAlign = 'right';
+    ctx.fillText('จำนวน', 680, y);
+    ctx.fillText('ราคา/หน่วย', 810, y);
+    ctx.fillText('รวม (฿)', W - 44, y);
+    ctx.textAlign = 'left';
+    y += 32;
+
+    ctx.fillStyle = '#0F172A'; ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
+    if (!lines.length) {
+      ctx.fillStyle = '#64748B';
+      ctx.fillText('ไม่มีค่าใช้จ่ายอุปกรณ์ส่วนเกิน (0.00 บาท)', 44, y);
+      y += rowH;
+    } else {
+      lines.forEach(l => {
+        const discPct = Number(l.itemDiscountPct != null ? l.itemDiscountPct : (l.discountPct || 0));
+        const nameDisp = discPct > 0 ? `${String(l.name || '').slice(0, 34)} (-${discPct}%)` : String(l.name || '').slice(0, 44);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillText(nameDisp, 44, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${l.qty} ${l.unit || ''}`.trim(), 680, y);
+        ctx.fillText(fmtMoney(l.unitPrice), 810, y);
+        ctx.fillText(fmtMoney(l.lineTotal), W - 44, y);
+        ctx.textAlign = 'left';
+        ctx.strokeStyle = '#E2E8F0'; ctx.beginPath(); ctx.moveTo(32, y + 12); ctx.lineTo(W - 32, y + 12); ctx.stroke();
+        y += rowH;
+      });
+    }
+
+    const subtotal = round2(Number((dataObj && dataObj.subtotal) != null ? dataObj.subtotal : lines.reduce((s, x) => s + Number(x.lineTotal || 0), 0)));
+    const discount = round2(Math.max(0, Number((dataObj && dataObj.discount) || 0)));
+    const beforeVat = round2(Math.max(0, (dataObj && dataObj.beforeVat) != null ? Number(dataObj.beforeVat) : (subtotal - discount)));
+    const vatRate = Number((dataObj && dataObj.vatRate) != null ? dataObj.vatRate : (c.vatRate || 7));
+    const vat = round2((dataObj && dataObj.vat) != null ? Number(dataObj.vat) : (beforeVat * (vatRate / 100)));
+    const grandTotal = round2((dataObj && dataObj.grandTotal) != null ? Number(dataObj.grandTotal) : (beforeVat + vat));
+
+    y += 16;
+    ctx.fillStyle = '#F8FAFC'; ctx.fillRect(32, y - 10, W - 64, 150);
+    ctx.fillStyle = '#0F172A'; ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('รวมค่าอุปกรณ์/บริการ', 52, y + 20); ctx.textAlign = 'right'; ctx.fillText(`฿${fmtMoney(subtotal)}`, W - 52, y + 20); ctx.textAlign = 'left';
+    if (discount > 0) {
+      ctx.fillStyle = '#059669';
+      ctx.fillText('ส่วนลดท้ายบิล', 52, y + 48); ctx.textAlign = 'right'; ctx.fillText(`-฿${fmtMoney(discount)}`, W - 52, y + 48); ctx.textAlign = 'left';
+      ctx.fillStyle = '#0F172A';
+    }
+    ctx.fillText(`VAT ${vatRate}%`, 52, y + 76); ctx.textAlign = 'right'; ctx.fillText(`฿${fmtMoney(vat)}`, W - 52, y + 76); ctx.textAlign = 'left';
+    ctx.fillStyle = '#0F4C81'; ctx.font = 'bold 24px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ยอดชำระสุทธิ (รวม VAT)', 52, y + 120); ctx.textAlign = 'right'; ctx.fillText(`฿${fmtMoney(grandTotal)}`, W - 52, y + 120); ctx.textAlign = 'left';
+
+    y += 156;
+    if (noteLines.length) {
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fillRect(32, y, W - 64, noteBoxH);
+      ctx.strokeStyle = '#F59E0B';
+      ctx.strokeRect(32, y, W - 64, noteBoxH);
+      ctx.fillStyle = '#92400E'; ctx.font = 'bold 15px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText('หมายเหตุ / เงื่อนไข:', 48, y + 24);
+      ctx.fillStyle = '#0F172A'; ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
+      noteLines.forEach((ln, idx) => ctx.fillText(ln, 48, y + 48 + idx * 24));
+      y += noteBoxH + 22;
+    } else {
+      y += 20;
+    }
+
+    const ks = getKShopDisplay(c);
+    ctx.fillStyle = '#F0FDF4';
+    ctx.fillRect(32, y - 8, W - 64, 210);
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(32, y - 8, W - 64, 210);
+
+    const qrImg = qrImgOpt || preloadSharedKShopQr();
+    if (qrImg && qrImg.complete && qrImg.naturalWidth > 0) {
+      try { ctx.drawImage(qrImg, W - 216, y + 4, 168, 186); } catch (_) {}
+    }
+
+    ctx.fillStyle = '#065F46'; ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(ks.channel, 48, y + 28);
+    ctx.fillStyle = '#0F172A'; ctx.font = 'bold 15px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`ชื่อร้านค้า: ${ks.merchantTh}`, 48, y + 58);
+    ctx.fillStyle = '#475569'; ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`Ref / Biller ID: ${ks.refNo}`, 48, y + 84);
+    ctx.fillStyle = '#64748B'; ctx.font = '12.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`อัปเดตล่าสุด: ${formatTimestampDMYHMS(new Date())}`, 48, y + 178);
+
+    return cv.toDataURL('image/png');
+  }
+
   function downloadQuotationPng(dataObj, comp) {
     const dataUrl = buildQuotationDataUrl(dataObj, comp);
     const idPart = dataObj.quoteNo || dataObj.soNumber || 'PCT';
@@ -920,6 +1097,6 @@
     CONFIRMABLE_STOCK_RULES, SURVEY_TEMPLATES, getSurveyTemplate, getSeedConsumMap, formatRollBalance, getKShopDisplay,
     isLiveMode: () => Boolean(getApiUrl()),
     round2, fmtMoney, fmtPhone, toBangkokDateStr, todayStr, formatDateDMY, nowIso, esc, thaiBahtText,
-    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadBlob, downloadDataUrl, buildQuotationDataUrl, downloadQuotationPng, exportCsv, toast
+    createSignaturePad, compressImageFile, formatTimestampDMYHMS, downloadBlob, downloadDataUrl, buildQuotationDataUrl, buildServiceChargeSummaryDataUrl, downloadQuotationPng, exportCsv, toast
   };
 })(window);

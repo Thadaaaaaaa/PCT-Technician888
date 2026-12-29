@@ -211,8 +211,12 @@
     survey: {},
     surveySigDataUrl: '',
     photos: {},
+    serviceChargeCustomPhoto: false,
     repairPhotos: [],
     cleaningVideo: null,
+    videoReading: false,
+    videoUploading: false,
+    videoUploadError: '',
     editDraft: null,
     kb: { errors: [], articles: [], specs: [], prod: 'all', type: 'specs', loadedLive: false },
     activeTab: 'job',
@@ -292,7 +296,31 @@
   /* ============================================================
    * CONTINUOUS INDEXEDDB AUTO-SAVE & OFFLINE SYNC QUEUE
    * ============================================================ */
+  function invalidateAutoServiceChargeImg() {
+    if (!state.serviceChargeCustomPhoto) {
+      if (state.photos && state.photos.SERVICE_CHARGE_IMG) {
+        delete state.photos.SERVICE_CHARGE_IMG;
+      }
+      if (state.preUploadedPhotos && state.preUploadedPhotos.SERVICE_CHARGE_IMG) {
+        delete state.preUploadedPhotos.SERVICE_CHARGE_IMG;
+      }
+    }
+  }
+
   function collectCurrentDraft() {
+    const preUp = Object.assign({}, state.preUploadedPhotos || {});
+    let savedVideo = state.cleaningVideo;
+    if (savedVideo && !savedVideo.isImage && preUp.CLEANING_VIDEO && preUp.CLEANING_VIDEO.url && Number(savedVideo.sizeMB || 0) > 4) {
+      // Video is already safely uploaded to Google Drive; keep lightweight reference in IndexedDB so mobile browsers never hit quota limits
+      savedVideo = {
+        dataUrl: '',
+        remoteUrl: preUp.CLEANING_VIDEO.url,
+        ext: savedVideo.ext || 'mp4',
+        sizeMB: savedVideo.sizeMB,
+        name: savedVideo.name || 'cleaning.mp4',
+        isImage: false
+      };
+    }
     return {
       draftId: state.draftId,
       preSavedJobId: state.preSavedJobId || '',
@@ -326,8 +354,12 @@
       miHomeWaiver: JSON.parse(JSON.stringify(state.miHomeWaiver || { enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' })),
       paymentMethod: ($('j-pay-method') ? $('j-pay-method').value : 'TRANSFER'),
       photos: Object.assign({}, state.photos),
+      serviceChargeCustomPhoto: Boolean(state.serviceChargeCustomPhoto),
+      preUploadedPhotos: preUp,
+      driveFolderId: state.driveFolderId || '',
+      driveFolderUrl: state.driveFolderUrl || '',
       repairPhotos: (state.repairPhotos || []).slice(),
-      cleaningVideo: state.cleaningVideo,
+      cleaningVideo: savedVideo,
       sigsData: {
         waiver: state.sigs.waiver ? state.sigs.waiver.toDataURL() : '',
         cust: state.sigs.cust ? state.sigs.cust.toDataURL() : '',
@@ -576,6 +608,9 @@
       const el = $(id);
       if (el) el.addEventListener('input', () => {
         if (id === 'j-so') checkOrderInput(false);
+        if (['j-so', 'j-date', 'j-cust-name', 'j-cust-phone', 'j-discount-note'].includes(id)) {
+          invalidateAutoServiceChargeImg();
+        }
         scheduleAutoSave();
       });
     });
@@ -624,6 +659,7 @@
     });
     $('catalog-search').addEventListener('input', renderCatalog);
     $('j-discount').addEventListener('input', () => {
+      invalidateAutoServiceChargeImg();
       syncDiscountPresetPills();
       renderTechTotals();
       scheduleAutoSave();
@@ -981,7 +1017,10 @@
     if (step === 7) {
       const tot = computeTotals();
       $('j-final-total-readonly').value = `฿${PCT.fmtMoney(tot.grandTotal)}`;
-      if (!state.photos.SERVICE_CHARGE_IMG) state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+      if (!state.serviceChargeCustomPhoto || !state.photos.SERVICE_CHARGE_IMG) {
+        state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+        if (state.preUploadedPhotos) delete state.preUploadedPhotos.SERVICE_CHARGE_IMG;
+      }
       if ($('rw-enabled').checked && !state.photos.RISK_WAIVER_IMG) state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
       renderPhotoSlots();
     }
@@ -1351,6 +1390,7 @@
       if (ex) ex.qty = PCT.round2(ex.qty + 1);
       else state.selectedItems.push({ itemId, qty: 1, accessoryBasePrice: 0 });
     }
+    invalidateAutoServiceChargeImg();
     renderSelectedItems();
     renderTechTotals();
     scheduleAutoSave();
@@ -1386,6 +1426,7 @@
       openEditJobModalFromDraft();
     } else {
       state.selectedItems.push(obj);
+      invalidateAutoServiceChargeImg();
       closeModal();
       renderSelectedItems();
       renderTechTotals();
@@ -1479,6 +1520,7 @@
 
   function setDiscountPct(pct) {
     $('j-discount').value = pct;
+    invalidateAutoServiceChargeImg();
     syncDiscountPresetPills();
     renderTechTotals();
     scheduleAutoSave();
@@ -2363,6 +2405,8 @@
   function openLiveCameraForSlot(tag) {
     openLiveCamera(`📸 ถ่ายรูป: ${tag}`, (dataUrl) => {
       state.photos[tag] = dataUrl;
+      if (tag === 'SERVICE_CHARGE_IMG') state.serviceChargeCustomPhoto = true;
+      if (state.preUploadedPhotos && state.preUploadedPhotos[tag]) delete state.preUploadedPhotos[tag];
       if (tag === 'MI_HOME_APP' && state.miHomeWaiver) state.miHomeWaiver.enabled = false;
       saveMediaToPhoneDevice(dataUrl, tag, 'jpg', false);
       renderPhotoSlots();
@@ -2489,13 +2533,34 @@
       if (slot.kind === 'video' || slot.kind === 'media') {
         const vid = state.cleaningVideo;
         const isImg = vid && vid.isImage;
+        const preVid = state.preUploadedPhotos && state.preUploadedPhotos.CLEANING_VIDEO;
+        const hasCloudVid = Boolean(preVid && preVid.url);
+        let vidStatusHtml = '<div style="font-size:11px;color:var(--muted);">รองรับทั้งรูปภาพและวิดีโอ (MP4/MOV/JPG ≤ 35 MB • แนะนำคลิป 10-15 วินาที)</div>';
+        if (state.videoReading) {
+          vidStatusHtml = '<div style="font-size:11.5px;color:#1D4ED8;font-weight:700;background:#EFF6FF;padding:6px 8px;border-radius:6px;">⏳ กำลังอ่านและเตรียมไฟล์วิดีโอ กรุณารอสักครู่...</div>';
+        } else if (vid) {
+          const mediaPreview = isImg
+            ? `<img src="${vid.dataUrl || preVid.url}" class="photo-thumb" alt="cleaning" />`
+            : (vid.dataUrl
+              ? `<video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video>`
+              : `<div style="background:#0F172A;color:#fff;padding:12px;border-radius:8px;font-size:12px;text-align:center;">🎬 ${PCT.esc(vid.name || 'CLEANING_VIDEO.mp4')} (${vid.sizeMB || '-'} MB)</div>`);
+          let cloudBadge = '';
+          if (state.videoUploading) {
+            cloudBadge = `<div style="font-size:11px;color:#1D4ED8;font-weight:700;margin-top:3px;">☁️ กำลังอัปโหลดขึ้น Google Drive ล่วงหน้า...</div>`;
+          } else if (hasCloudVid) {
+            cloudBadge = `<div style="font-size:11px;color:#059669;font-weight:700;margin-top:3px;">☁️ อัปโหลดขึ้น Google Drive สำเร็จแล้ว! (พร้อมบันทึกเข้าชีท 100%)</div>`;
+          } else if (state.videoUploadError) {
+            cloudBadge = `<div style="font-size:11px;color:#DC2626;font-weight:700;margin-top:3px;">⚠️ อัปโหลดล่วงหน้าไม่สำเร็จ (${PCT.esc(state.videoUploadError)}) <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:10.5px;margin-left:4px;" onclick="MobileApp.retryCleaningVideoUpload()">🔄 ลองอัปโหลดใหม่</button></div>`;
+          }
+          vidStatusHtml = `${mediaPreview}<div style="font-size:11px;color:var(--success);font-weight:600;">✅ ${isImg ? `รูปทำความสะอาด (${vid.sizeMB} MB)` : `วิดีโอ ${vid.sizeMB} MB (${PCT.esc(vid.name)})`} • เซฟลงเครื่องแล้ว</div>${cloudBadge}`;
+        }
         return `
           <div class="photo-slot ${vid ? 'has-img' : ''}">
-            <div style="font-size:12px;font-weight:700;">🧹 ${PCT.esc(label)}</div>
-            ${vid ? (isImg
-              ? `<img src="${vid.dataUrl}" class="photo-thumb" alt="cleaning" /><div style="font-size:11px;color:var(--success);font-weight:600;">✅ รูปทำความสะอาด (${vid.sizeMB} MB) • เซฟลงเครื่องแล้ว</div>`
-              : `<video src="${vid.dataUrl}" controls playsinline class="photo-thumb" style="background:#000;"></video><div style="font-size:11px;color:var(--success);font-weight:600;">✅ วิดีโอ ${vid.sizeMB} MB (${PCT.esc(vid.name)}) • เซฟลงเครื่องแล้ว</div>`)
-              : '<div style="font-size:11px;color:var(--muted);">รองรับทั้งรูปภาพและวิดีโอ (MP4/MOV/JPG ≤ 20 MB)</div>'}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div style="font-size:12px;font-weight:700;">🧹 ${PCT.esc(label)}</div>
+              ${hasCloudVid ? '<span class="badge badge-green">☁️ บน Drive แล้ว</span>' : (state.videoUploading ? '<span class="badge badge-blue">⏳ กำลังอัปโหลด</span>' : '')}
+            </div>
+            ${vidStatusHtml}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">
                 📷 ถ่ายรูป
@@ -2575,9 +2640,69 @@
     scheduleAutoSave();
   }
 
+  function stripDataUrlCodecParams(raw) {
+    const s = String(raw || '');
+    const marker = ';base64,';
+    const idx = s.indexOf(marker);
+    if (!s.startsWith('data:') || idx < 5) return s;
+    const cleanMime = (s.slice(5, idx).split(';')[0] || 'video/mp4').trim();
+    return 'data:' + cleanMime + marker + s.slice(idx + marker.length);
+  }
+
+  async function preUploadCleaningMediaNow() {
+    if (!state.cleaningVideo || !state.cleaningVideo.dataUrl || !navigator.onLine) return;
+    const vid = state.cleaningVideo;
+    const soRaw = ($('j-so') && $('j-so').value.trim().toUpperCase()) || 'TEMP';
+    state.videoUploading = true;
+    state.videoUploadError = '';
+    renderPhotoSlots();
+    try {
+      const ext = vid.ext || (vid.isImage ? 'jpg' : 'mp4');
+      const up = await PCT.uploadMediaList([{
+        tag: 'CLEANING_VIDEO',
+        label: 'Video of cleaning the room',
+        type: vid.isImage ? 'image' : 'video',
+        ext,
+        fileName: `CLEANING_VIDEO_${soRaw}.${ext}`,
+        dataUrl: vid.dataUrl
+      }], {
+        soNumber: soRaw,
+        serviceDate: ($('j-date') && $('j-date').value) || PCT.todayStr(),
+        folderId: state.driveFolderId || '',
+        folderUrl: state.driveFolderUrl || ''
+      });
+      if (up && up.ok && up.results && up.results.CLEANING_VIDEO) {
+        if (!state.preUploadedPhotos) state.preUploadedPhotos = {};
+        state.preUploadedPhotos.CLEANING_VIDEO = up.results.CLEANING_VIDEO;
+        if (up.folderId) state.driveFolderId = up.folderId;
+        if (up.folderUrl) state.driveFolderUrl = up.folderUrl;
+        state.videoUploadError = '';
+        PCT.toast('✅ อัปโหลดวิดีโอทำความสะอาดขึ้น Google Drive สำเร็จแล้ว!', 'success');
+      } else {
+        state.videoUploadError = (up && up.error) || 'อัปโหลดไม่สำเร็จ';
+      }
+    } catch (err) {
+      state.videoUploadError = (err && err.message) || 'Network error';
+    } finally {
+      state.videoUploading = false;
+      renderPhotoSlots();
+      scheduleAutoSave();
+    }
+  }
+
+  function retryCleaningVideoUpload() {
+    if (!state.cleaningVideo || !state.cleaningVideo.dataUrl) {
+      return PCT.toast('กรุณาเลือกไฟล์วิดีโอใหม่อีกครั้ง', 'warning');
+    }
+    preUploadCleaningMediaNow();
+  }
+
   async function onVideoSelected(input) {
     const file = input.files && input.files[0];
     if (!file) return;
+    if (!state.preUploadedPhotos) state.preUploadedPhotos = {};
+    delete state.preUploadedPhotos.CLEANING_VIDEO;
+    state.videoUploadError = '';
     const isImage = String(file.type || '').startsWith('image/');
     if (isImage) {
       try {
@@ -2587,25 +2712,39 @@
         saveMediaToPhoneDevice(compressed, 'CLEANING_PHOTO', 'jpg', false);
         renderPhotoSlots();
         scheduleAutoSave();
+        preUploadCleaningMediaNow();
       } catch (e) {
         PCT.toast('Image error: ' + e.message, 'error');
       }
+      input.value = '';
       return;
     }
     const sizeMB = PCT.round2(file.size / (1024 * 1024));
-    if (sizeMB > 20) {
+    if (sizeMB > 35) {
       input.value = '';
-      return PCT.toast(`Video too large (${sizeMB} MB > 20 MB)`, 'error');
+      alert(`⚠️ ไฟล์วิดีโอขนาด ${sizeMB} MB ใหญ่เกินลิมิต 35 MB\nกรุณาถ่ายคลิปทำความสะอาดสั้นลง (ประมาณ 10–15 วินาที) หรือแนบรูปภาพทำความสะอาดแทน เพื่อให้ระบบอัปโหลดเข้าชีทได้ 100% ครับ`);
+      return;
     }
+    state.videoReading = true;
+    renderPhotoSlots();
     const reader = new FileReader();
+    reader.onerror = () => {
+      state.videoReading = false;
+      renderPhotoSlots();
+      PCT.toast('ไม่สามารถอ่านไฟล์วิดีโอได้ กรุณาลองถ่ายใหม่', 'error');
+    };
     reader.onload = e => {
-      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
-      state.cleaningVideo = { dataUrl: e.target.result, ext, sizeMB, name: file.name, isImage: false };
-      saveMediaToPhoneDevice(e.target.result, 'CLEANING_VIDEO', ext, false);
+      state.videoReading = false;
+      const ext = ((file.name && file.name.includes('.')) ? file.name.split('.').pop() : 'mp4').toLowerCase();
+      const cleanDataUrl = stripDataUrlCodecParams(e.target.result);
+      state.cleaningVideo = { dataUrl: cleanDataUrl, ext, sizeMB, name: file.name || ('cleaning.' + ext), isImage: false };
+      saveMediaToPhoneDevice(cleanDataUrl, 'CLEANING_VIDEO', ext, false);
       renderPhotoSlots();
       scheduleAutoSave();
+      preUploadCleaningMediaNow();
     };
     reader.readAsDataURL(file);
+    input.value = '';
   }
 
   async function onPhotoSelected(tag, input, fromCamera) {
@@ -2614,6 +2753,8 @@
     try {
       const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
       state.photos[tag] = compressed;
+      if (tag === 'SERVICE_CHARGE_IMG') state.serviceChargeCustomPhoto = true;
+      if (state.preUploadedPhotos && state.preUploadedPhotos[tag]) delete state.preUploadedPhotos[tag];
       if (tag === 'MI_HOME_APP' && state.miHomeWaiver) state.miHomeWaiver.enabled = false;
       // ALWAYS save captured/selected photo to phone storage as safety backup!
       saveMediaToPhoneDevice(compressed, tag, 'jpg', false);
@@ -2625,15 +2766,23 @@
   }
 
   function regenSystemImage(which) {
-    if (which === 'statement') state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
-    else if (which === 'waiver') state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
+    if (which === 'statement') {
+      state.serviceChargeCustomPhoto = false;
+      if (state.preUploadedPhotos) delete state.preUploadedPhotos.SERVICE_CHARGE_IMG;
+      state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+    }
+    else if (which === 'waiver') {
+      if (state.preUploadedPhotos) delete state.preUploadedPhotos.RISK_WAIVER_IMG;
+      state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
+    }
     else if (which === 'mihome' && state.miHomeWaiver && state.miHomeWaiver.enabled) {
+      if (state.preUploadedPhotos) delete state.preUploadedPhotos.MI_HOME_APP;
       const catKey = ($('j-category') && $('j-category').value) || 'air';
       state.photos.MI_HOME_APP = buildMiHomeWaiverDocDataUrl(catKey, state.miHomeWaiver);
     }
     renderPhotoSlots();
     scheduleAutoSave();
-    PCT.toast('Regenerated system image!', 'success');
+    PCT.toast('สร้างรูปเอกสารระบบใหม่ตามยอดล่าสุดแล้ว!', 'success');
   }
 
   /* ============================================================
@@ -3461,6 +3610,7 @@
       const slip = mediaList.find(m => m.tag === 'SLIP');
       if (slip) finalPayload.slipDataUrl = slip.dataUrl;
     } else {
+      PCT.toast(`⚠️ อัปโหลดไฟล์ ${up.failedTag || ''} ไม่สำเร็จ: ${up.error || 'Network error'}`, 'error');
       return false;
     }
 
@@ -3479,6 +3629,18 @@
       goStep(7);
       return PCT.toast('📷 บังคับถ่ายรูป "จุดติดตั้ง / จุดแอร์เก่า" ทุกงานแอร์ก่อนปิดงาน', 'warning');
     }
+    if (state.videoReading) {
+      goStep(7);
+      return PCT.toast('⏳ กรุณารอสักครู่ ระบบกำลังอ่านไฟล์วิดีโอทำความสะอาด...', 'warning');
+    }
+    if (state.videoUploading) {
+      PCT.toast('⏳ กำลังรออัปโหลดวิดีโอทำความสะอาดให้เสร็จสิ้น...', 'info');
+      let waited = 0;
+      while (state.videoUploading && waited < 45000) {
+        await new Promise(r => setTimeout(r, 400));
+        waited += 400;
+      }
+    }
     if (!state.materialUsageConfirmed) {
       goStep(8);
       setTimeout(() => {
@@ -3488,7 +3650,11 @@
       return PCT.toast(T('s6.mat_must_confirm'), 'warning');
     }
 
-    if (!state.photos.SERVICE_CHARGE_IMG) state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+    // ALWAYS regenerate SERVICE_CHARGE_IMG from final items & totals (unless tech shot a custom photo) so it NEVER stays stuck at 0.00 Baht!
+    if (!state.serviceChargeCustomPhoto || !state.photos.SERVICE_CHARGE_IMG) {
+      state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
+      if (state.preUploadedPhotos) delete state.preUploadedPhotos.SERVICE_CHARGE_IMG;
+    }
     if ($('rw-enabled').checked && !state.photos.RISK_WAIVER_IMG) state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
 
     const tot = computeTotals();
@@ -3502,7 +3668,8 @@
     });
     getActivePhotoSlots().forEach(s => {
       if (s.kind === 'video' || s.kind === 'media') {
-        if (state.cleaningVideo) {
+        const preVid = state.preUploadedPhotos && state.preUploadedPhotos.CLEANING_VIDEO;
+        if (state.cleaningVideo && state.cleaningVideo.dataUrl) {
           mediaList.push({
             tag: s.tag,
             label: L(s.label),
@@ -3510,6 +3677,10 @@
             ext: state.cleaningVideo.ext || (state.cleaningVideo.isImage ? 'jpg' : 'mp4'),
             dataUrl: state.cleaningVideo.dataUrl
           });
+        } else if (preVid && preVid.url) {
+          // Already pre-uploaded and restored from draft
+          preVid.tag = s.tag;
+          preVid.label = preVid.label || L(s.label);
         }
       } else if (state.photos[s.tag]) {
         const customName = s.filePrefix ? `${s.filePrefix}_${so}.jpg` : undefined;
@@ -3646,8 +3817,12 @@
     state.surveyLocked = false;
     state.surveyCompleted = false;
     state.photos = {};
+    state.serviceChargeCustomPhoto = false;
     state.repairPhotos = [];
     state.cleaningVideo = null;
+    state.videoReading = false;
+    state.videoUploading = false;
+    state.videoUploadError = '';
     ['j-so', 'j-cust-name', 'j-cust-phone', 'j-cust-taxid', 'j-cust-addr', 'rw-custom-note', 'rw-cust-name', 'j-discount-note', 'survey-private-note'].forEach(id => {
       if ($(id)) $(id).value = '';
     });
@@ -3707,8 +3882,15 @@
     state.surveyCompleted = Boolean(d.surveyCompleted);
     state.miHomeWaiver = Object.assign({ enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' }, d.miHomeWaiver || {});
     state.photos = Object.assign({}, d.photos || {});
+    state.serviceChargeCustomPhoto = Boolean(d.serviceChargeCustomPhoto);
+    state.preUploadedPhotos = Object.assign({}, d.preUploadedPhotos || {});
+    state.driveFolderId = d.driveFolderId || '';
+    state.driveFolderUrl = d.driveFolderUrl || '';
     state.repairPhotos = Array.isArray(d.repairPhotos) ? d.repairPhotos.slice() : [];
     state.cleaningVideo = d.cleaningVideo || null;
+    state.videoReading = false;
+    state.videoUploading = false;
+    state.videoUploadError = '';
     if (d.paymentMethod) $('j-pay-method').value = d.paymentMethod;
     if (d.sigsData) {
       if (d.sigsData.waiver && state.sigs.waiver) state.sigs.waiver.loadDataURL(d.sigsData.waiver);
@@ -4360,9 +4542,32 @@
   async function submitEditJob(jobId) {
     const editCode = $('ed-code') ? $('ed-code').value.trim() : '';
     if (!PCT.isManager() && !editCode) return PCT.toast('Enter 6-digit edit code', 'error');
+    syncEditMeta();
     const items = (state.editDraft ? state.editDraft.items : []).filter(i => Number(i.qty) > 0);
     const discPct = Math.min(100, Math.max(0, Number($('ed-disc').value || 0)));
     const discAmt = state.editDraft ? Number(state.editDraft.computedDiscountAmt || 0) : 0;
+
+    // Regenerate & upload updated Service Charge Summary image so case photo never stays 0 Baht!
+    let serviceChargeImgUrl = '';
+    try {
+      if (state.editDraft) {
+        const stmtDataUrl = buildCustomerStatementDataUrl(state.editDraft);
+        const up = await PCT.uploadMediaList([{
+          tag: 'SERVICE_CHARGE_IMG',
+          label: 'Service Charge Form',
+          type: 'image',
+          fileName: `ServiceCharge_${state.editDraft.soNumber || jobId}_Edited.png`,
+          dataUrl: stmtDataUrl
+        }], {
+          soNumber: state.editDraft.soNumber || jobId,
+          serviceDate: ($('ed-date') && $('ed-date').value) || state.editDraft.serviceDate || PCT.todayStr()
+        });
+        if (up && up.ok && up.results && up.results.SERVICE_CHARGE_IMG) {
+          serviceChargeImgUrl = up.results.SERVICE_CHARGE_IMG.url || '';
+        }
+      }
+    } catch (_) {}
+
     const res = await PCT.api('verifyAndEditJob', {
       jobId, editCode,
       serviceDate: ($('ed-date') && $('ed-date').value) || '',
@@ -4370,7 +4575,8 @@
       customerPhone: $('ed-cphone').value.trim(),
       items,
       extraDiscount: discAmt,
-      discountNote: (discPct > 0 ? `[ลด ${discPct}%] ` : '') + $('ed-dnote').value.trim()
+      discountNote: (discPct > 0 ? `[ลด ${discPct}%] ` : '') + $('ed-dnote').value.trim(),
+      serviceChargeImgUrl
     });
     if (!res.ok) return PCT.toast(res.error || 'Invalid edit code', 'error');
     closeModal();
@@ -4720,6 +4926,7 @@
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val, inPlace) {
       if (state.selectedItems[idx]) state.selectedItems[idx].qty = Math.max(0.1, Number(val || 1));
+      invalidateAutoServiceChargeImg();
       if (inPlace) {
         const tot = computeTotals();
         const line = tot.lines.find(x => x.idx === idx);
@@ -4735,6 +4942,7 @@
     },
     setItemDiscount(idx, pct, inPlace) {
       if (state.selectedItems[idx]) state.selectedItems[idx].itemDiscountPct = Math.min(100, Math.max(0, Number(pct || 0)));
+      invalidateAutoServiceChargeImg();
       if (inPlace) {
         const tot = computeTotals();
         const line = tot.lines.find(x => x.idx === idx);
@@ -4748,13 +4956,13 @@
         renderSelectedItems(); renderTechTotals(); scheduleAutoSave();
       }
     },
-    removeItem(idx) { state.selectedItems.splice(idx, 1); renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave(); },
+    removeItem(idx) { state.selectedItems.splice(idx, 1); invalidateAutoServiceChargeImg(); renderSelectedItems(); renderTechTotals(); renderMaterialConfirmation(); scheduleAutoSave(); },
     toggleRisk(id, checked) { state.riskWaiver[id] = checked; scheduleAutoSave(); },
     toggleCheck(id, checked) { state.checklist[id] = checked; scheduleAutoSave(); },
     pickSurvey(qid, val) { state.survey[qid] = val; renderSurvey(); scheduleAutoSave(); },
     showLineOaPostScreen,
     clearSig(k) { if (state.sigs[k]) state.sigs[k].clear(); },
-    onPhotoSelected, onVideoSelected, onRepairPhotosSelected, removeRepairPhoto, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
+    onPhotoSelected, onVideoSelected, retryCleaningVideoUpload, onRepairPhotosSelected, removeRepairPhoto, backupAllMediaToPhone, regenSystemImage, exportCustomerPng,
     submitTransfer, confirmReceipt,
     resumeDraft, removeLocalDraft, viewDraftTextDetail, viewSubmittedJobTextDetail, copyDetailText,
     openEditJobModal, openTechDateEditModal, submitTechDateEdit, syncEditMeta, renderEditItems, addEditItem, submitEditJob,
