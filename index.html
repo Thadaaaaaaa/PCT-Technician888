@@ -7,7 +7,7 @@
   <title>PCT Technician</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/icon-192.png" type="image/png" />
-  <link rel="stylesheet" href="./mobile.css?v=394" />
+  <link rel="stylesheet" href="./mobile.css?v=400" />
 </head>
 <body>
   <!-- TOPBAR (APK button removed — shown ONLY inside Settings tab) -->
@@ -59,10 +59,13 @@
         <button id="btn-login" type="submit" class="btn btn-primary btn-block" style="margin-top:4px;" data-i18n="login.btn">เข้าสู่ระบบ</button>
       </form>
       <button type="button" id="btn-open-kb-guest" class="btn btn-outline btn-block" style="margin-top:8px;" data-i18n="login.kb_guest">📖 คลังความรู้, Error Code & ขนาดสินค้า (เปิดดูได้ทันที)</button>
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <a href="./admin.html" class="btn btn-ghost btn-sm" style="text-decoration:none;" data-i18n="login.admin_link">🖥️ หลังบ้าน (Admin)</a>
-        <button id="btn-config-api-login" class="btn btn-ghost btn-sm" data-i18n="login.api_btn">⚙️ ลิงก์ Google Script</button>
-      </div>
+      <details style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);">
+        <summary style="cursor:pointer;text-align:center;list-style:none;">สำหรับผู้ดูแลระบบ (Admin) ▾</summary>
+        <div style="margin-top:8px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;">
+          <a href="./admin.html" class="btn btn-ghost btn-sm" style="text-decoration:none;" data-i18n="login.admin_link">🖥️ หลังบ้าน (Admin)</a>
+          <button id="btn-config-api-login" type="button" class="btn btn-ghost btn-sm" data-i18n="login.api_btn">⚙️ ลิงก์ Google Script</button>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -224,9 +227,8 @@
             </div>
           </div>
 
-          <div class="btn-row" id="step1-normal-actions" style="margin-top:12px;justify-content:space-between;">
-            <button type="button" class="btn btn-outline" onclick="MobileApp.preSaveCase()" data-i18n="s1.save_sync">💾 บันทึกข้อมูล & ซิงก์</button>
-            <button class="btn btn-primary" onclick="MobileApp.goStep(2)" data-i18n="s1.next">ถัดไป: ใบความเสี่ยงก่อนติดตั้ง →</button>
+          <div class="btn-row step-nav-bar" id="step1-normal-actions" style="margin-top:14px;">
+            <button class="btn btn-primary btn-next-cta" onclick="MobileApp.goStep(2)" data-i18n="s1.next">ถัดไป: ใบความเสี่ยงก่อนติดตั้ง →</button>
           </div>
         </div>
       </div>
@@ -414,8 +416,9 @@
           </table>
           <div class="totals-box" id="cust-totals-box"></div>
 
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.downloadCurrentQuotation()">📥 ดาวน์โหลดใบเสนอราคา (แนบให้ลูกค้า)</button>
+          <div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-export-png" data-i18n="s4.export_png">🖼️ บันทึกภาพสรุปยอด</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.downloadCurrentQuotation()">📄 ใบเสนอราคา</button>
           </div>
           <div id="cust-note-box" class="hidden" style="margin-top:10px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#78350F;line-height:1.55;"></div>
 
@@ -444,10 +447,9 @@
           </div>
         </div>
 
-        <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
+        <div class="btn-row step-nav-bar" style="margin-top:14px;justify-content:space-between;">
           <button class="btn btn-ghost" onclick="MobileApp.goStep(3)" data-i18n="common.back">← ย้อนกลับ</button>
-          <button class="btn btn-outline" id="btn-export-png" data-i18n="s4.export_png">🖼️ บันทึกภาพส่งลูกค้า</button>
-          <button class="btn btn-primary" onclick="MobileApp.goStep(5)" data-i18n="s4.next">ถัดไป: แบบประเมินลูกค้า →</button>
+          <button class="btn btn-primary btn-next-cta" onclick="MobileApp.goStep(5)" data-i18n="s4.next">ถัดไป: แบบประเมินลูกค้า →</button>
         </div>
       </div>
 
@@ -699,33 +701,38 @@
       </div>
     </section>
 
-    <!-- TAB 4: SERVICE CENTER & SETTINGS (APK DOWNLOAD SHOWN ONLY HERE!) -->
+    <!-- TAB 4: SERVICE CENTER & SETTINGS (CLEAN COMPACT LAYOUT — NO DUPLICATE FULL-PAGE QRS) -->
     <section id="tab-service" class="tab-panel hidden">
-      <div class="card" style="text-align:center;">
-        <div class="card-title"><span data-i18n="svc.apk_title">📲 ดาวน์โหลดแอป Android (APK / PWA)</span></div>
-        <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;" data-i18n="svc.apk_desc">แสดงเฉพาะในหน้าการตั้งค่านี้ — ดาวน์โหลดไฟล์ APK หรือดูคู่มือติดตั้ง</p>
-        <a href="./download.html" class="btn btn-primary btn-block" style="text-decoration:none;" data-i18n="svc.apk_btn">⬇️ ไปหน้าดาวน์โหลด APK & คู่มือติดตั้ง</a>
-      </div>
-      <div class="card" style="text-align:center;border:1.5px solid #10B981;background:#F0FDF4;">
-        <div class="card-title"><span data-i18n="svc.qr_title">💳 QR ชำระเงิน K SHOP (บริษัท)</span></div>
-        <img src="assets/qr-payment.jpg?v=4" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-payment.jpg?v=4';" alt="K SHOP Payment QR" class="qr-img" style="max-width:250px;border:2px solid #10B981;border-radius:12px;" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('payment_svc')" />
-        <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอสำหรับสแกน (ชำระผ่าน K SHOP เท่านั้น)</div>
-        <div id="svc-bank-info" style="margin-top:10px;line-height:1.65;"></div>
-      </div>
-      <div class="card" style="text-align:center;">
-        <div class="card-title"><span data-i18n="svc.line_title">💬 LINE OA ศูนย์บริการ</span></div>
-        <img src="assets/qr-line-oa.png?v=2" onerror="this.onerror=null;this.src='https://thadaaaaaaa.github.io/PCT-Technician888/assets/qr-line-oa.png';" alt="LINE OA" class="qr-img" loading="eager" decoding="sync" onclick="MobileApp.openQrZoom('line')" />
-        <div class="qr-tap-hint" data-i18n="s4.qr_hint">🔍 แตะที่ภาพ QR เพื่อขยายเต็มจอ</div>
-        <div style="font-size:13px;margin-top:6px;">LINE ID: <strong>@703mukgs</strong></div>
-      </div>
       <div class="card">
-        <div class="card-title"><span data-i18n="svc.acc_title">⚙️ การเชื่อมต่อ & บัญชีผู้ใช้</span></div>
-        <div id="svc-user-info" style="font-size:13px;margin-bottom:12px;line-height:1.6;"></div>
-        <div class="btn-row">
-          <button class="btn btn-outline btn-sm" id="btn-config-api" data-i18n="login.api_btn">🔗 ตั้งค่า Google Apps Script URL</button>
-          <a href="./admin.html" class="btn btn-primary btn-sm" style="text-decoration:none;" data-i18n="login.admin_link">🖥️ ไปหน้าหลังบ้าน (Admin)</a>
-          <button class="btn btn-danger btn-sm" id="btn-logout" data-i18n="common.logout">ออกจากระบบ</button>
+        <div class="card-title"><span data-i18n="svc.acc_title">👤 บัญชีผู้ใช้งาน & รถประจำตัว</span></div>
+        <div id="svc-user-info" style="font-size:13.5px;margin-bottom:14px;line-height:1.65;background:#F8FAFC;padding:12px;border-radius:12px;border:1px solid #E2E8F0;"></div>
+        <div class="btn-row" style="justify-content:space-between;">
+          <button class="btn btn-danger btn-block" id="btn-logout" data-i18n="common.logout">🚪 ออกจากระบบ</button>
         </div>
+        <div id="adm-only-service-tools" class="hidden" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--border);display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="./admin.html" class="btn btn-primary btn-sm" style="flex:1;text-decoration:none;" data-i18n="login.admin_link">🖥️ ไปหน้าหลังบ้าน (Admin)</a>
+          <button class="btn btn-outline btn-sm" id="btn-config-api" data-i18n="login.api_btn">🔗 ตั้งค่า Script URL</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>⚡ เครื่องมือด่วนหน้างาน (แตะเพื่อเปิดเต็มจอ)</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button type="button" class="btn btn-outline" style="flex-direction:column;padding:14px 10px;height:auto;border-color:#10B981;color:#065F46;background:#F0FDF4;" onclick="MobileApp.openQrZoom('payment_svc')">
+            <span style="font-size:22px;">💳</span>
+            <span style="font-size:13px;font-weight:800;">QR รับเงิน K SHOP</span>
+          </button>
+          <button type="button" class="btn btn-outline" style="flex-direction:column;padding:14px 10px;height:auto;border-color:#06C755;color:#047857;background:#F0FDF4;" onclick="MobileApp.openQrZoom('line')">
+            <span style="font-size:22px;">💬</span>
+            <span style="font-size:13px;font-weight:800;">QR LINE OA ศูนย์</span>
+          </button>
+        </div>
+        <div id="svc-bank-info" class="hidden"></div>
+      </div>
+
+      <div class="card" style="text-align:center;">
+        <div class="card-title"><span data-i18n="svc.apk_title">📲 ติดตั้งแอปบนมือถือ (APK / PWA)</span></div>
+        <a href="./download.html" class="btn btn-outline btn-block" style="text-decoration:none;" data-i18n="svc.apk_btn">⬇️ หน้าดาวน์โหลด APK & คู่มือติดตั้ง</a>
       </div>
     </section>
 
@@ -803,14 +810,13 @@
   </div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script src="./config.js?v=394"></script>
-  <script src="./i18n.js?v=394"></script>
-  <script src="./db.js?v=394"></script>
-  <script src="./catalog-seed.js?v=394"></script>
-  <script src="./knowledge-seed.js?v=394"></script>
-  <script src="./product-specs-seed.js?v=394"></script>
-  <script src="./shared.js?v=394"></script>
-  <script src="./mobile.js?v=394"></script>
+  <script src="./config.js?v=400"></script>
+  <script src="./i18n.js?v=400"></script>
+  <script src="./db.js?v=400"></script>
+  <script src="./catalog-seed.js?v=400"></script>
+  <!-- Heavy Knowledge Base & Product Specs (~770KB) are lazy-loaded on demand when opening the KB tab! -->
+  <script src="./shared.js?v=400"></script>
+  <script src="./mobile.js?v=401"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

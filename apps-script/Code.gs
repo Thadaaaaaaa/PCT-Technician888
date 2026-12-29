@@ -252,7 +252,7 @@ function doPost(e) {
 
     // Read endpoints (Lock-Free)
     switch (action) {
-      case 'bootstrap':           return jsonOut_(handleBootstrap_(sess));
+      case 'bootstrap':           return jsonOut_(handleBootstrap_(sess, payload));
       case 'getMyVanStock':       return jsonOut_(handleGetMyVanStock_(sess, payload));
       case 'getTransfers':        return jsonOut_(handleGetTransfers_(sess, payload));
       case 'getMyJobs':           return jsonOut_(handleGetMyJobs_(sess, payload));
@@ -261,6 +261,7 @@ function doPost(e) {
       case 'getDocuments':        requireAdmin_(sess); return jsonOut_(handleGetDocuments_());
       case 'getInventoryMatrix':  requireAdmin_(sess); return jsonOut_(handleGetInventoryMatrix_());
       case 'getStockLedger':      requireAdmin_(sess); return jsonOut_(handleGetStockLedger_(payload));
+      case 'getStockUsageReport': requireAdmin_(sess); return jsonOut_(handleGetStockUsageReport_(payload));
       case 'getAudits':           requireAdmin_(sess); return jsonOut_(handleGetAudits_());
       case 'getDriveHealth':      requireAdmin_(sess); return jsonOut_(handleGetDriveHealth_());
       case 'listDriveMediaDates': requireAdmin_(sess); return jsonOut_(handleListDriveMediaDates_());
@@ -295,10 +296,10 @@ function doPost(e) {
         case 'issueDocument':          requireAdmin_(sess); return jsonOut_(handleIssueDocument_(sess, payload));
         case 'updateDocumentCustomer': requireAdmin_(sess); return jsonOut_(handleUpdateDocumentCustomer_(sess, payload));
         case 'updateDocumentFull':     requireAdmin_(sess); return jsonOut_(handleUpdateDocumentFull_(sess, payload));
-        case 'saveCatalogItem':        requireAdmin_(sess); return jsonOut_(handleSaveCatalogItem_(sess, payload));
+        case 'saveCatalogItem':        requireAdmin_(sess); invalidateBootstrapCache_(); return jsonOut_(handleSaveCatalogItem_(sess, payload));
         case 'saveKnowledgeItem':      requireAdmin_(sess); return jsonOut_(handleSaveKnowledgeItem_(sess, payload));
         case 'deleteKnowledgeItem':    requireAdmin_(sess); return jsonOut_(handleDeleteKnowledgeItem_(sess, payload));
-        case 'syncVanStockSheets':     requireAdmin_(sess); return jsonOut_(handleSyncVanStockSheets_(sess, payload));
+        case 'syncVanStockSheets':     requireAdmin_(sess); invalidateBootstrapCache_(); return jsonOut_(handleSyncVanStockSheets_(sess, payload));
         case 'importVanSheetAudit':    requireAdmin_(sess); return jsonOut_(handleImportVanSheetAudit_(sess, payload));
 
         // MANAGER-ONLY ACTIONS (ADMIN01 / MANAGER — Strict Cost, Stock, Auth & System Control)
@@ -306,18 +307,19 @@ function doPost(e) {
         case 'adminCreateJob':         requireManager_(sess); return jsonOut_(handleAdminCreateJob_(sess, payload));
         case 'regenerateEditCode':     requireManager_(sess); return jsonOut_(handleRegenerateEditCode_(sess, payload));
         case 'voidDocument':           requireManager_(sess); return jsonOut_(handleVoidDocument_(sess, payload));
-        case 'createWarehouseSku':     requireManager_(sess); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
-        case 'updateWarehouseSku':     requireManager_(sess); return jsonOut_(handleUpdateWarehouseSku_(sess, payload));
+        case 'voidDuplicateDocuments': requireManager_(sess); return jsonOut_(handleVoidDuplicateDocuments_(sess, payload));
+        case 'createWarehouseSku':     requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleCreateWarehouseSku_(sess, payload));
+        case 'updateWarehouseSku':     requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleUpdateWarehouseSku_(sess, payload));
         case 'stockInPO':              requireManager_(sess); return jsonOut_(handleStockInPO_(sess, payload));
         case 'updateVehicleCap':       requireManager_(sess); return jsonOut_(handleUpdateVehicleCap_(sess, payload));
         case 'approveTransfer':        requireManager_(sess); return jsonOut_(handleApproveTransfer_(sess, payload));
         case 'submitStockAudit':       requireManager_(sess); return jsonOut_(handleSubmitStockAudit_(sess, payload));
-        case 'saveVehicle':            requireManager_(sess); return jsonOut_(handleSaveVehicle_(sess, payload));
+        case 'saveVehicle':            requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleSaveVehicle_(sess, payload));
         case 'cleanupDailyMedia':      requireManager_(sess); return jsonOut_(handleCleanupDailyMedia_(sess, payload));
         case 'cleanupApprovedDailyMedia': requireManager_(sess); return jsonOut_(handleCleanupApprovedDailyMedia_(sess, payload));
-        case 'saveUser':               requireManager_(sess); return jsonOut_(handleSaveUser_(sess, payload));
-        case 'updateCompanyConfig':    requireManager_(sess); return jsonOut_(handleUpdateCompanyConfig_(sess, payload));
-        case 'migrateTo7Workbooks':    requireManager_(sess); return jsonOut_(handleMigrateTo7Workbooks_(sess));
+        case 'saveUser':               requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleSaveUser_(sess, payload));
+        case 'updateCompanyConfig':    requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleUpdateCompanyConfig_(sess, payload));
+        case 'migrateTo7Workbooks':    requireManager_(sess); invalidateBootstrapCache_(); return jsonOut_(handleMigrateTo7Workbooks_(sess));
 
         default:
           return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
@@ -514,97 +516,153 @@ function handleSaveUser_(sess, payload) {
 }
 
 /* ============================================================
- * BOOTSTRAP & CONFIG
+ * BOOTSTRAP & CONFIG (5-MIN APPS SCRIPT RAM CACHE + AUTO-INVALIDATION)
  * ============================================================ */
-function handleBootstrap_(sess) {
-  const cfg = getConfigMap_();
-  const wb1 = SpreadsheetApp.openById(WB_IDS.CATALOG);
-  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
-  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+const BOOT_CACHE_KEY_SHARED_ = 'BOOT_SHARED_V396';
+const BOOT_CACHE_KEY_USERS_  = 'BOOT_USERS_V396';
 
-  const catRows = sheetToObjects_(wb1.getSheetByName('ราคาและประวัติ'));
-  const catalog = catRows.filter(r => String(r['เปิดใช้'] || '').trim() !== 'ไม่' && r['รหัสรายการ']).map(r => ({
-    id: String(r['รหัสรายการ']),
-    category: String(r['หมวด'] || 'air').toLowerCase(),
-    nameTh: String(r['ชื่อไทย'] || ''),
-    nameEn: String(r['ชื่ออังกฤษ'] || ''),
-    nameZh: String(r['ชื่อจีน'] || ''),
-    price: Number(r['ราคา THB'] || 0),
-    unit: String(r['หน่วย'] || 'ชิ้น'),
-    pricingMode: String(r['วิธีคิด'] || 'fixed'),
-    stockSku: String(r['รหัสสต็อก (Consum)'] || '').trim()
-  }));
+function invalidateBootstrapCache_() {
+  try {
+    const c = CacheService.getScriptCache();
+    c.removeAll([BOOT_CACHE_KEY_SHARED_, BOOT_CACHE_KEY_USERS_]);
+  } catch (_) {}
+}
 
-  const pkgRows = sheetToObjects_(wb1.getSheetByName('แพ็กเกจและประวัติ'));
-  const packages = pkgRows.filter(r => r['รหัสแพ็กเกจ']).map(r => ({
-    id: String(r['รหัสแพ็กเกจ']),
-    category: String(r['หมวด'] || 'air').toLowerCase(),
-    name: String(r['รายการมาตรฐาน'] || ''),
-    includedQty: Number(r['จำนวนที่รวม'] || 0),
-    unit: String(r['หน่วย'] || '')
-  }));
-
-  const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
+function handleBootstrap_(sess, payload) {
   const userRole = normalizeUserRole_(sess.userId, sess.role);
-  const sysWb = getSystemWb_(wb3);
-  let users = [];
-  if (userRole !== 'TECHNICIAN') {
-    users = sheetToObjects_(sysWb.getSheetByName('Users_Auth')).filter(u => u.User_ID).map(u => ({
-      userId: String(u.User_ID),
-      fullName: String(u.Full_Name || ''),
-      role: normalizeUserRole_(u.User_ID, u.Role),
-      defaultPlate: String(u.Default_Plate || ''),
-      active: String(u.Active || 'ใช่'),
-      note: String(u.Note || '')
-    }));
+  const force = Boolean(payload && payload.forceRefresh);
+  const scriptCache = CacheService.getScriptCache();
+
+  let shared = null;
+  if (!force) {
+    try {
+      const raw = scriptCache.get(BOOT_CACHE_KEY_SHARED_);
+      if (raw) shared = JSON.parse(raw);
+    } catch (_) { shared = null; }
   }
 
-  const props = PropertiesService.getScriptProperties();
-  const wb5Id = String(cfg.TAX_INVOICE_SHEET_ID || WB_IDS.DEFAULT_WB5 || '').trim();
-  const wb5Url = cfg.TAX_INVOICE_SHEET_URL || (wb5Id ? 'https://docs.google.com/spreadsheets/d/' + wb5Id + '/edit' : '');
-  const wb6Id = String(props.getProperty('VAN_STOCK_SHEET_ID') || cfg.VAN_STOCK_SHEET_ID || '').trim();
-  const wb6Url = cfg.VAN_STOCK_SHEET_URL || (wb6Id ? 'https://docs.google.com/spreadsheets/d/' + wb6Id + '/edit' : '');
-  const wb7Id = String(props.getProperty('SYSTEM_AUTH_SHEET_ID') || cfg.SYSTEM_AUTH_SHEET_ID || '').trim();
-  const wb7Url = cfg.SYSTEM_AUTH_SHEET_URL || (wb7Id ? 'https://docs.google.com/spreadsheets/d/' + wb7Id + '/edit' : '');
+  if (!shared) {
+    const cfg = getConfigMap_();
+    const wb1 = openWbCached_(WB_IDS.CATALOG);
+    const wb2 = openWbCached_(WB_IDS.INVENTORY);
 
+    const catRows = sheetToObjects_(wb1.getSheetByName('ราคาและประวัติ'));
+    const catalog = catRows.filter(r => String(r['เปิดใช้'] || '').trim() !== 'ไม่' && r['รหัสรายการ']).map(r => ({
+      id: String(r['รหัสรายการ']),
+      category: String(r['หมวด'] || 'air').toLowerCase(),
+      nameTh: String(r['ชื่อไทย'] || ''),
+      nameEn: String(r['ชื่ออังกฤษ'] || ''),
+      nameZh: String(r['ชื่อจีน'] || ''),
+      price: Number(r['ราคา THB'] || 0),
+      unit: String(r['หน่วย'] || 'ชิ้น'),
+      pricingMode: String(r['วิธีคิด'] || 'fixed'),
+      stockSku: String(r['รหัสสต็อก (Consum)'] || '').trim()
+    }));
+
+    const pkgRows = sheetToObjects_(wb1.getSheetByName('แพ็กเกจและประวัติ'));
+    const packages = pkgRows.filter(r => r['รหัสแพ็กเกจ']).map(r => ({
+      id: String(r['รหัสแพ็กเกจ']),
+      category: String(r['หมวด'] || 'air').toLowerCase(),
+      name: String(r['รายการมาตรฐาน'] || ''),
+      includedQty: Number(r['จำนวนที่รวม'] || 0),
+      unit: String(r['หน่วย'] || '')
+    })).filter(p => !/ข้องอ|elbow/i.test(String(p.name || '')));
+
+    const vehicles = sheetToObjects_(wb2.getSheetByName('Vehicles')).filter(v => v.Plate_No);
+    const props = PropertiesService.getScriptProperties();
+    const wb5Id = String(cfg.TAX_INVOICE_SHEET_ID || WB_IDS.DEFAULT_WB5 || '').trim();
+    const wb5Url = cfg.TAX_INVOICE_SHEET_URL || (wb5Id ? 'https://docs.google.com/spreadsheets/d/' + wb5Id + '/edit' : '');
+    const wb6Id = String(props.getProperty('VAN_STOCK_SHEET_ID') || cfg.VAN_STOCK_SHEET_ID || '').trim();
+    const wb6Url = cfg.VAN_STOCK_SHEET_URL || (wb6Id ? 'https://docs.google.com/spreadsheets/d/' + wb6Id + '/edit' : '');
+    const wb7Id = String(props.getProperty('SYSTEM_AUTH_SHEET_ID') || cfg.SYSTEM_AUTH_SHEET_ID || '').trim();
+    const wb7Url = cfg.SYSTEM_AUTH_SHEET_URL || (wb7Id ? 'https://docs.google.com/spreadsheets/d/' + wb7Id + '/edit' : '');
+
+    shared = {
+      companyBase: {
+        nameTh: cfg.COMPANY_NAME_TH || '',
+        nameEn: cfg.COMPANY_NAME_EN || '',
+        taxId: String(cfg.COMPANY_TAX_ID || '0105568165636').replace(/^'/, ''),
+        branch: cfg.COMPANY_BRANCH || 'สำนักงานใหญ่',
+        address: cfg.COMPANY_ADDRESS || '',
+        phone: cfg.COMPANY_PHONE || '-',
+        site: cfg.SITE_NAME || 'Bangna 邦纳',
+        bankName: cfg.BANK_NAME || '',
+        bankAccountNo: cfg.BANK_ACCOUNT_NO || '',
+        bankAccountName: cfg.BANK_ACCOUNT_NAME || '',
+        vatRate: Number(cfg.DEFAULT_VAT_RATE || 7),
+        orderPrefix: cfg.ORDER_PREFIX || 'ASTH',
+        orderLength: Number(cfg.ORDER_LENGTH || 18),
+        managerDriveEmail: cfg.MANAGER_DRIVE_EMAIL || DEFAULT_MANAGER_EMAIL,
+        taxInvoiceSheetId: wb5Id,
+        taxInvoiceSheetUrl: wb5Url,
+        vanStockSheetId: wb6Id,
+        vanStockSheetUrl: wb6Url
+      },
+      wb7Meta: { id: wb7Id, url: wb7Url },
+      migrated7: Boolean(wb6Id && wb7Id),
+      wb5: { id: wb5Id, url: wb5Url },
+      wb6: { id: wb6Id, url: wb6Url },
+      catalog,
+      packages,
+      vehicles,
+      vanSheetGids: getVanSheetGidsMap_(wb2, getVanStockWb_(wb2))
+    };
+    try {
+      const serialized = JSON.stringify(shared);
+      if (serialized.length < 95000) scriptCache.put(BOOT_CACHE_KEY_SHARED_, serialized, 300);
+    } catch (_) {}
+  }
+
+  let users = [];
+  if (userRole !== 'TECHNICIAN') {
+    let cachedUsers = null;
+    if (!force) {
+      try {
+        const uRaw = scriptCache.get(BOOT_CACHE_KEY_USERS_);
+        if (uRaw) cachedUsers = JSON.parse(uRaw);
+      } catch (_) { cachedUsers = null; }
+    }
+    if (cachedUsers) {
+      users = cachedUsers;
+    } else {
+      const wb3 = openWbCached_(WB_IDS.JOBS);
+      const sysWb = getSystemWb_(wb3);
+      users = sheetToObjects_(sysWb.getSheetByName('Users_Auth')).filter(u => u.User_ID).map(u => ({
+        userId: String(u.User_ID),
+        fullName: String(u.Full_Name || ''),
+        role: normalizeUserRole_(u.User_ID, u.Role),
+        defaultPlate: String(u.Default_Plate || ''),
+        active: String(u.Active || 'ใช่'),
+        note: String(u.Note || '')
+      }));
+      try {
+        const uSer = JSON.stringify(users);
+        if (uSer.length < 95000) scriptCache.put(BOOT_CACHE_KEY_USERS_, uSer, 300);
+      } catch (_) {}
+    }
+  }
+
+  const isMgr = userRole === 'MANAGER';
   return {
     ok: true,
-    company: {
-      nameTh: cfg.COMPANY_NAME_TH || '',
-      nameEn: cfg.COMPANY_NAME_EN || '',
-      taxId: String(cfg.COMPANY_TAX_ID || '0105568165636').replace(/^'/, ''),
-      branch: cfg.COMPANY_BRANCH || 'สำนักงานใหญ่',
-      address: cfg.COMPANY_ADDRESS || '',
-      phone: cfg.COMPANY_PHONE || '-',
-      site: cfg.SITE_NAME || 'Bangna 邦纳',
-      bankName: cfg.BANK_NAME || '',
-      bankAccountNo: cfg.BANK_ACCOUNT_NO || '',
-      bankAccountName: cfg.BANK_ACCOUNT_NAME || '',
-      vatRate: Number(cfg.DEFAULT_VAT_RATE || 7),
-      orderPrefix: cfg.ORDER_PREFIX || 'ASTH',
-      orderLength: Number(cfg.ORDER_LENGTH || 18),
-      managerDriveEmail: cfg.MANAGER_DRIVE_EMAIL || DEFAULT_MANAGER_EMAIL,
-      taxInvoiceSheetId: wb5Id,
-      taxInvoiceSheetUrl: wb5Url,
-      vanStockSheetId: wb6Id,
-      vanStockSheetUrl: wb6Url,
-      systemAuthSheetId: userRole === 'MANAGER' ? wb7Id : '',
-      systemAuthSheetUrl: userRole === 'MANAGER' ? wb7Url : ''
-    },
+    company: Object.assign({}, shared.companyBase, {
+      systemAuthSheetId: isMgr ? shared.wb7Meta.id : '',
+      systemAuthSheetUrl: isMgr ? shared.wb7Meta.url : ''
+    }),
     workbooks: {
-      migrated7: Boolean(wb6Id && wb7Id),
+      migrated7: shared.migrated7,
       wb1: { id: WB_IDS.CATALOG, url: 'https://docs.google.com/spreadsheets/d/' + WB_IDS.CATALOG + '/edit' },
       wb2: { id: WB_IDS.INVENTORY, url: 'https://docs.google.com/spreadsheets/d/' + WB_IDS.INVENTORY + '/edit' },
       wb3: { id: WB_IDS.JOBS, url: 'https://docs.google.com/spreadsheets/d/' + WB_IDS.JOBS + '/edit' },
       wb4: { id: WB_IDS.KNOWLEDGE, url: 'https://docs.google.com/spreadsheets/d/' + WB_IDS.KNOWLEDGE + '/edit' },
-      wb5: { id: wb5Id, url: wb5Url },
-      wb6: { id: wb6Id, url: wb6Url },
-      wb7: userRole === 'MANAGER' ? { id: wb7Id, url: wb7Url } : { id: '', url: '' }
+      wb5: shared.wb5,
+      wb6: shared.wb6,
+      wb7: isMgr ? shared.wb7Meta : { id: '', url: '' }
     },
-    catalog,
-    packages: packages.filter(p => !/ข้องอ|elbow/i.test(String(p.name || ''))),
-    vehicles,
-    vanSheetGids: getVanSheetGidsMap_(wb2, getVanStockWb_(wb2)),
+    catalog: shared.catalog,
+    packages: shared.packages,
+    vehicles: shared.vehicles,
+    vanSheetGids: shared.vanSheetGids,
     users
   };
 }
@@ -971,7 +1029,7 @@ function handleSubmitJob_(sess, payload) {
   try { syncSingleVanSheetTab_(wb2, headObj.Plate_No, false); } catch (_) {}
 
   const shF = wb3.getSheetByName('Digital_Forms');
-  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe', 'Old_Unit_Cx', 'Survey_Cx_Not_Home', 'Survey_Not_Home_Note', 'Cancel_Reason']);
+  ensureHeaders_(shF, ['Custom_Risk_Note', 'Survey_Photo_URL', 'WM_Wire_Plug', 'WM_Water_System', 'WM_Inlet_Pipe', 'WM_Drain_Pipe', 'Old_Unit_Cx', 'Survey_Cx_Not_Home', 'Survey_Not_Home_Note', 'Cancel_Reason', 'Mi_Home_Waiver_JSON']);
   const hdrF = shF.getRange(1, 1, 1, shF.getLastColumn()).getValues()[0];
   appendByHeader_(shF, hdrF, {
     Job_ID: jobId, SO_Number: so,
@@ -996,7 +1054,8 @@ function handleSubmitJob_(sess, payload) {
     Old_Unit_Cx: payload.oldUnitCx || 'No have',
     Survey_Cx_Not_Home: payload.surveyCxNotHome ? 'ใช่' : 'ไม่',
     Survey_Not_Home_Note: payload.surveyNotHomeNote || '',
-    Cancel_Reason: payload.cancelReason || ''
+    Cancel_Reason: payload.cancelReason || '',
+    Mi_Home_Waiver_JSON: payload.miHomeWaiver ? JSON.stringify(payload.miHomeWaiver) : ''
   });
 
   // Sync 9-column Feishu QA Export row
@@ -1006,7 +1065,7 @@ function handleSubmitJob_(sess, payload) {
 }
 
 function handleGetMyJobs_(sess, payload) {
-  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const wb3 = openWbCached_(WB_IDS.JOBS);
   const isAdm = normalizeUserRole_(sess.userId, sess.role) !== 'TECHNICIAN';
   let jobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
   if (payload.status) jobs = jobs.filter(j => j.Review_Status === payload.status);
@@ -1020,16 +1079,26 @@ function handleGetMyJobs_(sess, payload) {
   if (payload.dateTo) jobs = jobs.filter(j => normalizeDateStr_(j.Service_Date) <= String(payload.dateTo).slice(0, 10));
   if (!isAdm && !payload.plate) jobs = jobs.filter(j => j.Tech_ID === sess.userId);
 
+  jobs.reverse();
+  const maxLimit = Math.min(1000, Math.max(50, Number(payload.limit || (isAdm ? 400 : 120))));
+  const slicedJobs = jobs.slice(0, maxLimit);
+  const targetJobSet = {};
+  const targetSoSet = {};
+  slicedJobs.forEach(j => {
+    targetJobSet[j.Job_ID] = true;
+    if (j.SO_Number) targetSoSet[String(j.SO_Number).trim()] = true;
+  });
+
   const itemsAll = sheetToObjects_(wb3.getSheetByName('Job_Items'));
   const formsAll = sheetToObjects_(wb3.getSheetByName('Digital_Forms'));
   const shUsage = wb3.getSheetByName('Job_Material_Usage');
   const usageAll = shUsage ? sheetToObjects_(shUsage) : [];
   const itemsByJob = {};
-  itemsAll.forEach(it => { (itemsByJob[it.Job_ID] = itemsByJob[it.Job_ID] || []).push(it); });
+  itemsAll.forEach(it => { if (targetJobSet[it.Job_ID]) (itemsByJob[it.Job_ID] = itemsByJob[it.Job_ID] || []).push(it); });
   const usageByJob = {};
-  usageAll.forEach(u => { (usageByJob[u.Job_ID] = usageByJob[u.Job_ID] || []).push(u); });
+  usageAll.forEach(u => { if (targetJobSet[u.Job_ID]) (usageByJob[u.Job_ID] = usageByJob[u.Job_ID] || []).push(u); });
   const formByJob = {};
-  formsAll.forEach(f => { formByJob[f.Job_ID] = f; });
+  formsAll.forEach(f => { if (targetJobSet[f.Job_ID]) formByJob[f.Job_ID] = f; });
 
   // ONLY load Private_Feedback for ADMIN / MANAGER (NEVER expose to TECHNICIAN!)
   const fbBySo = {};
@@ -1037,16 +1106,15 @@ function handleGetMyJobs_(sess, payload) {
     const shFb = wb3.getSheetByName('Private_Feedback');
     if (shFb) {
       sheetToObjects_(shFb).forEach(fb => {
-        if (fb.SO_Number) fbBySo[String(fb.SO_Number).trim()] = fb.Private_Note || '';
+        const soKey = fb.SO_Number ? String(fb.SO_Number).trim() : '';
+        if (soKey && targetSoSet[soKey]) fbBySo[soKey] = fb.Private_Note || '';
       });
     }
   }
 
-  jobs.reverse();
-  const maxLimit = Math.min(1000, Math.max(50, Number(payload.limit || 600)));
   return {
     ok: true,
-    jobs: jobs.slice(0, maxLimit).map(j => {
+    jobs: slicedJobs.map(j => {
       const f = formByJob[j.Job_ID] || {};
       let parsedPhotos = [];
       try { parsedPhotos = JSON.parse(f.Photos_JSON || '[]'); } catch (_) {}
@@ -1122,17 +1190,103 @@ function getTaxInvoiceSheet_() {
   return getTaxInvoiceWb_().getSheetByName('Documents_INV_RE');
 }
 
+function syncTaxInvoiceLines_(wb5, docNo, items) {
+  try {
+    var shLines = wb5 && wb5.getSheetByName('Tax_Invoice_Lines');
+    if (!shLines) return;
+    if (shLines.getLastRow() >= 2) {
+      var lData = shLines.getDataRange().getValues();
+      for (var lr = lData.length - 1; lr >= 1; lr--) {
+        if (String(lData[lr][0]) === docNo) shLines.deleteRow(lr + 1);
+      }
+    }
+    (items || []).forEach(function (it, idx) {
+      var lDisc = it.discountAmount != null ? Number(it.discountAmount) : Number(it.discount || 0);
+      var lTot = round2_(Math.max(0, Number(it.qty || 0) * Number(it.unitPrice || 0) - lDisc));
+      shLines.appendRow([docNo, idx + 1, it.code || '', it.name || '', Number(it.qty || 0), it.unit || 'งาน', Number(it.unitPrice || 0), lDisc, lTot]);
+    });
+  } catch (_) {}
+}
+
+function refreshTaxMonthlySummarySafe_(wb5) {
+  try {
+    if (!wb5 || !wb5.getSheetByName('Documents_INV_RE')) return;
+    var docs = sheetToObjects_(wb5.getSheetByName('Documents_INV_RE')).filter(function (d) { return d.Doc_No; });
+    var dYm = {};
+    docs.forEach(function (d) {
+      var ym = normalizeDateStr_(d.Doc_Date).slice(0, 7) || 'UNKNOWN';
+      if (!dYm[ym]) dYm[ym] = { inv: 0, re: 0, voided: 0, beforeVat: 0, vat: 0, grand: 0 };
+      if (d.Payment_Status === 'VOID') {
+        dYm[ym].voided++;
+      } else {
+        if (d.Doc_Type === 'RECEIPT') dYm[ym].re++;
+        else dYm[ym].inv++;
+        dYm[ym].beforeVat = round2_(dYm[ym].beforeVat + Number(d.Before_VAT || 0));
+        dYm[ym].vat = round2_(dYm[ym].vat + Number(d.VAT_Amount || 0));
+        dYm[ym].grand = round2_(dYm[ym].grand + Number(d.Grand_Total || 0));
+      }
+    });
+    var shTm = wb5.getSheetByName('Tax_Monthly_Summary') || wb5.insertSheet('Tax_Monthly_Summary');
+    shTm.clearContents();
+    shTm.appendRow(['เดือนภาษี (YYYY-MM)', 'ใบกำกับภาษี (INV)', 'ใบเสร็จรับเงิน (RE)', 'บิลยกเลิก (VOID)', 'มูลค่าก่อนภาษีรวม (บาท)', 'ภาษีขาย VAT 7% (บาท)', 'ยอดสุทธิรวม (บาท)', 'อัปเดตล่าสุด']);
+    shTm.getRange(1, 1, 1, 8).setBackground('#065F46').setFontColor('#FFFFFF').setFontWeight('bold');
+    shTm.setFrozenRows(1);
+    var nowStr2 = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm');
+    Object.keys(dYm).sort().reverse().forEach(function (ym) {
+      var t = dYm[ym];
+      shTm.appendRow([ym, t.inv, t.re, t.voided, t.beforeVat, t.vat, t.grand, nowStr2]);
+    });
+  } catch (_) {}
+}
+
 function handleGetDocuments_() {
   const sh = getTaxInvoiceSheet_();
   const docs = sheetToObjects_(sh).filter(d => d.Doc_No).reverse();
-  return { ok: true, documents: docs.slice(0, 800) };
+  return { ok: true, documents: docs.slice(0, 1500) };
 }
 
 function handleIssueDocument_(sess, payload) {
-  const sh = getTaxInvoiceSheet_();
-  const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
-  const isRe = payload.docType === 'RECEIPT';
+  const wb5 = getTaxInvoiceWb_();
+  const sh = wb5.getSheetByName('Documents_INV_RE');
+  const existingDocs = sheetToObjects_(sh).filter(d => d.Doc_No);
+  const targetDocType = String(payload.docType || 'TAX_INVOICE').trim().toUpperCase();
+  const targetJobId = String(payload.sourceJobId || '').trim();
+  const targetSo = String(payload.soNumber || '').trim().toUpperCase();
   const customNo = String(payload.customDocNo || '').trim();
+
+  // Strict server-side duplicate guard: block active doc of same type for same Job_ID or SO_Number
+  if (customNo) {
+    const sameNo = existingDocs.find(d => String(d.Doc_No || '').trim().toUpperCase() === customNo.toUpperCase() && String(d.Payment_Status || 'ACTIVE') !== 'VOID');
+    if (sameNo) {
+      return {
+        ok: false,
+        duplicate: true,
+        existingDoc: sameNo,
+        error: 'เลขที่เอกสาร ' + sameNo.Doc_No + ' มีอยู่ในระบบและยังใช้งานอยู่ (ACTIVE) แล้ว'
+      };
+    }
+  }
+  if (targetJobId || targetSo) {
+    const dupDoc = existingDocs.find(d => {
+      if (String(d.Payment_Status || 'ACTIVE') === 'VOID') return false;
+      const dType = String(d.Doc_Type || 'TAX_INVOICE').trim().toUpperCase();
+      if (dType !== targetDocType) return false;
+      const dJob = String(d.Source_Job_ID || '').trim();
+      const dSo = String(d.SO_Number || '').trim().toUpperCase();
+      return (targetJobId && dJob && dJob === targetJobId) || (targetSo && dSo && dSo === targetSo);
+    });
+    if (dupDoc) {
+      return {
+        ok: false,
+        duplicate: true,
+        existingDoc: dupDoc,
+        error: 'ไม่สามารถออกเอกสารซ้ำได้: Order ' + (targetSo || targetJobId) + ' มีเอกสาร ' + dupDoc.Doc_No + ' ที่ยังใช้งานอยู่ (ACTIVE) แล้ว — กรุณาเปิดแก้ไขบิลเดิม หรือยกเลิก (Void) บิลเดิมก่อนออกใหม่'
+      };
+    }
+  }
+
+  const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const isRe = targetDocType === 'RECEIPT';
   const docNo = customNo || (isRe ? nextSeq_('SEQ_RE', 'RE') : nextCompactDocSeq_('SEQ_TI', 'TI'));
   const items = payload.items || [];
   const sub = round2_(items.reduce((s, it) => {
@@ -1148,8 +1302,8 @@ function handleIssueDocument_(sess, payload) {
   const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
 
   const doc = {
-    Doc_No: docNo, Doc_Type: payload.docType || 'TAX_INVOICE', Doc_Date: payload.docDate || todayIso_(),
-    Source_Job_ID: payload.sourceJobId || '', SO_Number: payload.soNumber || '',
+    Doc_No: docNo, Doc_Type: targetDocType, Doc_Date: payload.docDate || todayIso_(),
+    Source_Job_ID: targetJobId, SO_Number: targetSo,
     Customer_Name: payload.customerName || '', Customer_Tax_ID: payload.customerTaxId ? "'" + String(payload.customerTaxId).replace(/^'/, '') : '',
     Branch_Code: payload.branchCode || 'สำนักงานใหญ่', Customer_Address: payload.customerAddress || '',
     Customer_Phone: formatPhoneForSheet_(payload.customerPhone), Items_JSON: JSON.stringify(items),
@@ -1157,38 +1311,163 @@ function handleIssueDocument_(sess, payload) {
     Payment_Status: 'ACTIVE', Payment_Method: payload.paymentMethod || 'TRANSFER', Issued_By: sess.userId, Issued_At: nowIso
   };
   appendByHeader_(sh, hdr, doc);
+  syncTaxInvoiceLines_(wb5, docNo, items);
 
-  if (payload.sourceJobId) {
-    const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  if (targetJobId) {
+    const wb3 = openWbCached_(WB_IDS.JOBS);
     const shH = wb3.getSheetByName('Jobs_Header');
     const hData = shH.getDataRange().getValues();
     const hHdr = hData[0];
     for (let r = 1; r < hData.length; r++) {
-      if (String(hData[r][0]) === payload.sourceJobId) {
+      if (String(hData[r][0]) === targetJobId) {
         shH.getRange(r + 1, hHdr.indexOf('Review_Status') + 1).setValue('INVOICED');
         shH.getRange(r + 1, hHdr.indexOf('Linked_Doc_No') + 1).setValue(docNo);
         break;
       }
     }
-    try { updateFeishuExportDocNo_(wb3, payload.sourceJobId, docNo, payload.docType); } catch (_) {}
+    try { updateFeishuExportDocNo_(wb3, targetJobId, docNo, targetDocType); } catch (_) {}
   }
+  refreshTaxMonthlySummarySafe_(wb5);
+  try { appendAuditLog_(sess, 'ISSUE_DOCUMENT', 'DOCUMENT', docNo, { docType: targetDocType, soNumber: targetSo, sourceJobId: targetJobId, grandTotal: grand }); } catch (_) {}
   return { ok: true, doc };
 }
 
+function syncJobLinkedDocAfterVoid_(wb5, voidedDocNo, srcJobId, soNumber) {
+  try {
+    const wb3 = openWbCached_(WB_IDS.JOBS);
+    const shH = wb3.getSheetByName('Jobs_Header');
+    if (!shH || shH.getLastRow() < 2) return;
+    const hData = shH.getDataRange().getValues();
+    const hHdr = hData[0];
+    const iJob = 0;
+    const iSo = hHdr.indexOf('SO_Number');
+    const iStatus = hHdr.indexOf('Review_Status');
+    const iLinked = hHdr.indexOf('Linked_Doc_No');
+    if (iLinked < 0) return;
+
+    const allDocs = sheetToObjects_(wb5.getSheetByName('Documents_INV_RE')).filter(d => d.Doc_No && String(d.Payment_Status || 'ACTIVE') !== 'VOID');
+    const cleanSo = String(soNumber || '').trim().toUpperCase();
+
+    for (let r = 1; r < hData.length; r++) {
+      const rowJobId = String(hData[r][iJob] || '').trim();
+      const rowSo = iSo >= 0 ? String(hData[r][iSo] || '').trim().toUpperCase() : '';
+      const rowLinked = String(hData[r][iLinked] || '').trim();
+      const matched = (srcJobId && rowJobId === srcJobId) || (rowLinked && rowLinked === voidedDocNo) || (cleanSo && rowSo && rowSo === cleanSo && rowLinked === voidedDocNo);
+      if (!matched) continue;
+
+      const remaining = allDocs.find(d => {
+        const dJob = String(d.Source_Job_ID || '').trim();
+        const dSo = String(d.SO_Number || '').trim().toUpperCase();
+        return (rowJobId && dJob === rowJobId) || (rowSo && dSo === rowSo);
+      });
+      if (remaining) {
+        shH.getRange(r + 1, iLinked + 1).setValue(remaining.Doc_No);
+      } else {
+        shH.getRange(r + 1, iLinked + 1).setValue('');
+        if (iStatus >= 0 && String(hData[r][iStatus]) === 'INVOICED') {
+          shH.getRange(r + 1, iStatus + 1).setValue('APPROVED');
+        }
+      }
+      break;
+    }
+  } catch (_) {}
+}
+
 function handleVoidDocument_(sess, payload) {
-  const sh = getTaxInvoiceSheet_();
+  const wb5 = getTaxInvoiceWb_();
+  const sh = wb5.getSheetByName('Documents_INV_RE');
   const data = sh.getDataRange().getValues();
   const hdr = data[0];
+  const iStatus = hdr.indexOf('Payment_Status');
+  const iReason = hdr.indexOf('Void_Reason');
+  const iVoidBy = hdr.indexOf('Voided_By');
+  const iVoidAt = hdr.indexOf('Voided_At');
+  const iJob = hdr.indexOf('Source_Job_ID');
+  const iSo = hdr.indexOf('SO_Number');
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+
   for (let r = 1; r < data.length; r++) {
-    if (String(data[r][0]) === payload.docNo) {
-      sh.getRange(r + 1, hdr.indexOf('Payment_Status') + 1).setValue('VOID');
-      sh.getRange(r + 1, hdr.indexOf('Void_Reason') + 1).setValue(payload.reason || '');
-      sh.getRange(r + 1, hdr.indexOf('Voided_By') + 1).setValue(sess.userId);
-      sh.getRange(r + 1, hdr.indexOf('Voided_At') + 1).setValue(new Date().toISOString());
+    if (String(data[r][0]) === String(payload.docNo || '').trim()) {
+      sh.getRange(r + 1, iStatus + 1).setValue('VOID');
+      if (iReason >= 0) sh.getRange(r + 1, iReason + 1).setValue(payload.reason || '');
+      if (iVoidBy >= 0) sh.getRange(r + 1, iVoidBy + 1).setValue(sess.userId);
+      if (iVoidAt >= 0) sh.getRange(r + 1, iVoidAt + 1).setValue(nowIso);
+      const srcJobId = iJob >= 0 ? String(data[r][iJob] || '').trim() : '';
+      const soNo = iSo >= 0 ? String(data[r][iSo] || '').trim() : '';
+      syncJobLinkedDocAfterVoid_(wb5, String(payload.docNo || '').trim(), srcJobId, soNo);
+      refreshTaxMonthlySummarySafe_(wb5);
+      try { appendAuditLog_(sess, 'VOID_DOCUMENT', 'DOCUMENT', payload.docNo, { reason: payload.reason || '', soNumber: soNo }); } catch (_) {}
       return { ok: true };
     }
   }
   return { ok: false, error: 'Document not found' };
+}
+
+function handleVoidDuplicateDocuments_(sess, payload) {
+  const docNos = Array.isArray(payload.docNos) ? payload.docNos.map(x => String(x || '').trim()).filter(Boolean) : [];
+  if (!docNos.length) return { ok: false, error: 'ไม่พบเลขที่เอกสารซ้ำที่ต้องการยกเลิก' };
+  const voidSet = {};
+  docNos.forEach(n => { voidSet[n] = true; });
+  const reason = String(payload.reason || 'ล้างเอกสารซ้ำอัตโนมัติ (Duplicate SO/Doc_Type)').trim();
+
+  const wb5 = getTaxInvoiceWb_();
+  const sh = wb5.getSheetByName('Documents_INV_RE');
+  const data = sh.getDataRange().getValues();
+  const hdr = data[0];
+  const iType = hdr.indexOf('Doc_Type');
+  const iJob = hdr.indexOf('Source_Job_ID');
+  const iSo = hdr.indexOf('SO_Number');
+  const iStatus = hdr.indexOf('Payment_Status');
+  const iReason = hdr.indexOf('Void_Reason');
+  const iVoidBy = hdr.indexOf('Voided_By');
+  const iVoidAt = hdr.indexOf('Voided_At');
+  const nowIso = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+
+  // Count how many ACTIVE docs will remain per (SO/Job + DocType) key so we NEVER void the last active copy!
+  const remainingCount = {};
+  for (let r = 1; r < data.length; r++) {
+    const dNo = String(data[r][0] || '').trim();
+    if (!dNo) continue;
+    const st = iStatus >= 0 ? String(data[r][iStatus] || 'ACTIVE') : 'ACTIVE';
+    if (st === 'VOID') continue;
+    if (voidSet[dNo]) continue;
+    const keySo = iSo >= 0 ? String(data[r][iSo] || '').trim().toUpperCase() : '';
+    const keyJob = iJob >= 0 ? String(data[r][iJob] || '').trim() : '';
+    const dType = iType >= 0 ? String(data[r][iType] || 'TAX_INVOICE').trim().toUpperCase() : 'TAX_INVOICE';
+    const grpKey = (keySo || keyJob) ? (dType + '|' + (keySo || keyJob)) : '';
+    if (grpKey) remainingCount[grpKey] = (remainingCount[grpKey] || 0) + 1;
+  }
+
+  const voided = [];
+  const skipped = [];
+  const touchedJobs = [];
+  for (let r = 1; r < data.length; r++) {
+    const dNo = String(data[r][0] || '').trim();
+    if (!dNo || !voidSet[dNo]) continue;
+    const st = iStatus >= 0 ? String(data[r][iStatus] || 'ACTIVE') : 'ACTIVE';
+    if (st === 'VOID') { skipped.push({ docNo: dNo, reason: 'ALREADY_VOID' }); continue; }
+    const keySo = iSo >= 0 ? String(data[r][iSo] || '').trim().toUpperCase() : '';
+    const keyJob = iJob >= 0 ? String(data[r][iJob] || '').trim() : '';
+    const dType = iType >= 0 ? String(data[r][iType] || 'TAX_INVOICE').trim().toUpperCase() : 'TAX_INVOICE';
+    const grpKey = (keySo || keyJob) ? (dType + '|' + (keySo || keyJob)) : '';
+    if (!grpKey || !(remainingCount[grpKey] >= 1)) {
+      skipped.push({ docNo: dNo, reason: 'NO_REMAINING_ACTIVE_COPY' });
+      continue;
+    }
+    sh.getRange(r + 1, iStatus + 1).setValue('VOID');
+    if (iReason >= 0) sh.getRange(r + 1, iReason + 1).setValue(reason);
+    if (iVoidBy >= 0) sh.getRange(r + 1, iVoidBy + 1).setValue(sess.userId);
+    if (iVoidAt >= 0) sh.getRange(r + 1, iVoidAt + 1).setValue(nowIso);
+    voided.push(dNo);
+    touchedJobs.push({ docNo: dNo, srcJobId: keyJob, soNo: keySo });
+  }
+
+  touchedJobs.forEach(t => syncJobLinkedDocAfterVoid_(wb5, t.docNo, t.srcJobId, t.soNo));
+  if (voided.length) {
+    refreshTaxMonthlySummarySafe_(wb5);
+    try { appendAuditLog_(sess, 'VOID_DUPLICATE_DOCUMENTS', 'DOCUMENT', voided.join(','), { voidedCount: voided.length, skippedCount: skipped.length, reason }); } catch (_) {}
+  }
+  return { ok: true, voidedCount: voided.length, voided, skipped };
 }
 
 function handleUpdateDocumentCustomer_(sess, payload) {
@@ -1612,8 +1891,8 @@ function handleStockInPO_(sess, payload) {
 }
 
 function handleGetAdminDashboard_() {
-  const wb2 = SpreadsheetApp.openById(WB_IDS.INVENTORY);
-  const wb3 = SpreadsheetApp.openById(WB_IDS.JOBS);
+  const wb2 = openWbCached_(WB_IDS.INVENTORY);
+  const wb3 = openWbCached_(WB_IDS.JOBS);
   const allJobs = sheetToObjects_(wb3.getSheetByName('Jobs_Header')).filter(j => j.Job_ID);
   const jobs = allJobs.filter(j => String(j.Plate_No || '').toUpperCase() !== 'DEMO-TEST');
   const ym = todayIso_().slice(0, 7);
@@ -1996,7 +2275,153 @@ function handleGetStockLedger_(payload) {
   }
   if (payload.dateFrom) rows = rows.filter(r => normalizeDateStr_(r.Timestamp) >= normalizeDateStr_(payload.dateFrom));
   if (payload.dateTo) rows = rows.filter(r => normalizeDateStr_(r.Timestamp) <= normalizeDateStr_(payload.dateTo));
-  return { ok: true, ledger: rows.reverse().slice(0, 800) };
+  const lim = Math.min(5000, Math.max(100, Number(payload.limit || 2500)));
+  return { ok: true, ledger: rows.reverse().slice(0, lim) };
+}
+
+function handleGetStockUsageReport_(payload) {
+  const wb2 = openWbCached_(WB_IDS.INVENTORY);
+  const wb3 = openWbCached_(WB_IDS.JOBS);
+  const vanWb = getVanStockWb_(wb2);
+
+  const whList = sheetToObjects_(wb2.getSheetByName('Warehouse_Stock')).filter(r => r.Stock_SKU);
+  const whMap = {};
+  whList.forEach(w => {
+    const sku = String(w.Stock_SKU || '').trim();
+    const conv = Number(w.Conversion_Factor || 1);
+    const whCost = Number(w.WH_Unit_Cost || 0);
+    const vanCost = Number(w.Van_Unit_Cost || (conv > 0 ? round2_(whCost / conv) : whCost));
+    whMap[sku] = {
+      sku: sku,
+      name: String(w.Item_Name || w.Item_Name_TH || sku),
+      whUnit: String(w.Unit || 'ชิ้น'),
+      vanUnit: String(w.Van_Unit || w.Unit || 'ชิ้น'),
+      conv: conv,
+      whQty: round2_(Number(w.Current_Qty || 0)),
+      reorderPoint: round2_(Number(w.Reorder_Point || 0)),
+      whCost: whCost,
+      vanCost: vanCost
+    };
+  });
+
+  // Build voided job set + job lookup from Jobs_Header
+  const shH = wb3.getSheetByName('Jobs_Header');
+  const jobsMap = {};
+  const voidJobIds = {};
+  if (shH && shH.getLastRow() >= 2) {
+    sheetToObjects_(shH).forEach(j => {
+      const jid = String(j.Job_ID || '').trim();
+      if (!jid) return;
+      jobsMap[jid] = j;
+      if (String(j.Review_Status || '').toUpperCase() === 'VOID') voidJobIds[jid] = true;
+    });
+  }
+
+  const dFrom = payload.dateFrom ? normalizeDateStr_(payload.dateFrom) : '';
+  const dTo = payload.dateTo ? normalizeDateStr_(payload.dateTo) : '';
+  const plateFilter = String(payload.plate || '').trim();
+
+  const rows = [];
+  const seenKeys = {};
+
+  // 1. Primary source: Job_Material_Usage (exact Free vs Billed split)
+  const shMu = wb3.getSheetByName('Job_Material_Usage');
+  if (shMu && shMu.getLastRow() >= 2) {
+    sheetToObjects_(shMu).forEach(u => {
+      const sku = String(u.Stock_SKU || '').trim();
+      const qty = round2_(Number(u.Actual_Used_Qty || 0));
+      if (!sku || !(qty > 0)) return;
+      const jid = String(u.Job_ID || '').trim();
+      if (jid && voidJobIds[jid]) return;
+
+      const jobRec = jid ? jobsMap[jid] : null;
+      const dt = normalizeDateStr_(u.Service_Date || (jobRec && jobRec.Service_Date) || u.Confirmed_At);
+      const plate = String(u.Plate_No || (jobRec && jobRec.Plate_No) || '').trim();
+      if (dFrom && dt && dt < dFrom) return;
+      if (dTo && dt && dt > dTo) return;
+      if (plateFilter && plate !== plateFilter) return;
+
+      const meta = whMap[sku] || {};
+      const uCost = Number(u.Unit_Cost_Snapshot || 0) || Number(meta.vanCost || 0);
+      const tCost = Number(u.Total_Cost || 0) || round2_(qty * uCost);
+      const freeQty = round2_(Number(u.Free_Package_Qty || 0));
+      const billedQty = round2_(Number(u.Billed_Extra_Qty || 0));
+
+      if (jid) seenKeys[jid + '|' + sku] = true;
+      rows.push({
+        date: dt,
+        jobId: jid,
+        soNumber: String(u.SO_Number || (jobRec && jobRec.SO_Number) || '').trim(),
+        plate: plate || 'ไม่ระบุรถ',
+        category: String(u.Category || (jobRec && jobRec.Category) || '').trim(),
+        techId: String(u.Tech_ID || (jobRec && jobRec.Tech_ID) || '').trim(),
+        techName: String(u.Tech_Name || (jobRec && jobRec.Tech_Name) || '').trim(),
+        sku: sku,
+        itemName: String(u.Item_Name || meta.name || sku),
+        unit: String(u.Unit || meta.vanUnit || 'ชิ้น'),
+        freeQty: freeQty,
+        billedQty: billedQty,
+        actualQty: qty,
+        unitCost: round2_(uCost),
+        totalCost: round2_(tCost),
+        source: 'USAGE_LOG'
+      });
+    });
+  }
+
+  // 2. Fallback for older jobs recorded only in Stock_Ledger
+  const shLed = wb2.getSheetByName('Stock_Ledger');
+  if (shLed && shLed.getLastRow() >= 2) {
+    sheetToObjects_(shLed).forEach(r => {
+      const mt = String(r.Move_Type || '').trim();
+      if (mt !== 'JOB_ACTUAL_USE' && mt !== 'JOB_USE') return;
+      const sku = String(r.Stock_SKU || '').trim();
+      const qty = round2_(Math.abs(Number(r.Qty_Delta || 0)));
+      if (!sku || !(qty > 0)) return;
+      const refId = String(r.Ref_Doc_No || '').trim();
+      if (refId && (voidJobIds[refId] || seenKeys[refId + '|' + sku])) return;
+
+      const jobRec = refId ? jobsMap[refId] : null;
+      const dt = normalizeDateStr_((jobRec && jobRec.Service_Date) || r.Timestamp);
+      const plate = String(r.Location || (jobRec && jobRec.Plate_No) || '').trim();
+      if (dFrom && dt && dt < dFrom) return;
+      if (dTo && dt && dt > dTo) return;
+      if (plateFilter && plate !== plateFilter) return;
+
+      const meta = whMap[sku] || {};
+      const uCost = Number(r.Unit_Cost_Snapshot || 0) || Number(meta.vanCost || 0);
+      const tCost = Math.abs(Number(r.Total_Cost || 0)) || round2_(qty * uCost);
+
+      rows.push({
+        date: dt,
+        jobId: refId,
+        soNumber: String((jobRec && jobRec.SO_Number) || refId).trim(),
+        plate: plate || 'ไม่ระบุรถ',
+        category: String((jobRec && jobRec.Category) || '').trim(),
+        techId: String((jobRec && jobRec.Tech_ID) || r.Actor_ID || '').trim(),
+        techName: String((jobRec && jobRec.Tech_Name) || r.Actor_ID || '').trim(),
+        sku: sku,
+        itemName: String(r.Item_Name || meta.name || sku),
+        unit: String(r.Unit || meta.vanUnit || 'ชิ้น'),
+        freeQty: 0,
+        billedQty: 0,
+        actualQty: qty,
+        unitCost: round2_(uCost),
+        totalCost: round2_(tCost),
+        source: 'LEDGER'
+      });
+    });
+  }
+
+  rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.soNumber || '').localeCompare(String(a.soNumber || '')));
+
+  const vanBalances = sheetToObjects_(vanWb.getSheetByName('Vehicle_Stock_Balance')).filter(r => r.Plate_No && r.Stock_SKU);
+  return {
+    ok: true,
+    rows: rows,
+    warehouse: whList,
+    vanBalances: vanBalances
+  };
 }
 
 function handleUpdateVehicleCap_(sess, payload) {
@@ -3549,23 +3974,9 @@ function handleUpdateDocumentFull_(sess, payload) {
         Note: note
       });
 
-      // Sync Tax_Invoice_Lines tab in WB5 if present
-      try {
-        var shLines = wb5.getSheetByName('Tax_Invoice_Lines');
-        if (shLines) {
-          if (shLines.getLastRow() >= 2) {
-            var lData = shLines.getDataRange().getValues();
-            for (var lr = lData.length - 1; lr >= 1; lr--) {
-              if (String(lData[lr][0]) === docNo) shLines.deleteRow(lr + 1);
-            }
-          }
-          items.forEach(function (it, idx) {
-            var lDisc = it.discountAmount != null ? Number(it.discountAmount) : Number(it.discount || 0);
-            var lTot = round2_(Math.max(0, Number(it.qty || 0) * Number(it.unitPrice || 0) - lDisc));
-            shLines.appendRow([docNo, idx + 1, it.code || '', it.name, it.qty, it.unit || 'งาน', it.unitPrice, lDisc, lTot]);
-          });
-        }
-      } catch (_) {}
+      // Sync Tax_Invoice_Lines tab & monthly summary in WB5
+      syncTaxInvoiceLines_(wb5, docNo, items);
+      refreshTaxMonthlySummarySafe_(wb5);
 
       // Sync customer back to linked Job in WB3
       var srcJobId = hdr.indexOf('Source_Job_ID') >= 0 ? String(data[r][hdr.indexOf('Source_Job_ID')] || '').trim() : '';

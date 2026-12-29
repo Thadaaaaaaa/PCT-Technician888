@@ -194,6 +194,13 @@
     oldUnitCx: 'No have',
     surveyCxNotHome: false,
     surveyNotHomeNote: '',
+    miHomeWaiver: {
+      enabled: false,
+      mode: 'customer', // 'customer' (ลูกค้ากรอก+เซ็นเอง) | 'not_home' (ลูกค้าไม่อยู่บ้าน)
+      reasons: {},
+      detail: '',
+      sigDataUrl: ''
+    },
     jobOutcome: 'NORMAL',
     cancelPhotos: [],
     preUploadedPhotos: {},
@@ -316,6 +323,7 @@
       surveyCompleted: state.surveyCompleted,
       survey: Object.assign({}, state.survey),
       surveySigDataUrl: state.surveySigDataUrl || '',
+      miHomeWaiver: JSON.parse(JSON.stringify(state.miHomeWaiver || { enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' })),
       paymentMethod: ($('j-pay-method') ? $('j-pay-method').value : 'TRANSFER'),
       photos: Object.assign({}, state.photos),
       repairPhotos: (state.repairPhotos || []).slice(),
@@ -511,8 +519,8 @@
     }
     $('login-pin').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
     $('btn-logout').addEventListener('click', () => { PCT.setSession(null); location.reload(); });
-    $('btn-config-api').addEventListener('click', openApiConfigModal);
-    $('btn-config-api-login').addEventListener('click', openApiConfigModal);
+    if ($('btn-config-api')) $('btn-config-api').addEventListener('click', openApiConfigModal);
+    if ($('btn-config-api-login')) $('btn-config-api-login').addEventListener('click', openApiConfigModal);
     $('btn-flush-queue').addEventListener('click', () => flushSyncQueue(true));
 
     window.addEventListener('online', () => { updateModeBadge(); updateSyncBar(); flushSyncQueue(true); });
@@ -769,44 +777,37 @@
     } catch (e) {
       PCT.toast('Connection error: ' + e.message, 'error');
     } finally {
-      btn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   }
 
-  async function enterApp() {
-    const sess = PCT.getSession();
-    if (!sess) return;
-    let boot = await PCT.api('bootstrap');
-    if (boot.ok) {
-      await PCT_DB.setCache('bootstrap', boot);
-    } else {
-      const cached = await PCT_DB.getCache('bootstrap');
-      if (cached) {
-        boot = cached;
-        PCT.toast('Offline mode — loaded cached catalog & vehicles', 'warning');
-      } else {
-        PCT.toast(boot.error || 'Bootstrap failed', 'error');
-        return;
-      }
-    }
+  function buildFallbackBootFromLocalSeed() {
+    return {
+      ok: true,
+      company: (window.PCT_CONFIG && window.PCT_CONFIG.defaultCompany) || {},
+      catalog: window.PCT_CATALOG_SEED || [],
+      packages: window.PCT_PACKAGES_SEED || [],
+      vehicles: ((window.PCT_CONFIG && window.PCT_CONFIG.defaultVehicles) || []).map(p => ({ Plate_No: p }))
+    };
+  }
+
+  function applyBootstrapToMobileUI(boot, sess) {
     state.boot = boot;
-
-    $('login-view').classList.add('hidden');
-    $('app-view').classList.remove('hidden');
-    $('bottom-nav').classList.remove('hidden');
-    $('btn-kb-back-login').classList.add('hidden');
-    $('topbar-user').textContent = `${sess.fullName} (${sess.defaultPlate || PCT.normalizeRole(sess)})`;
-    if ($('btn-topbar-admin')) $('btn-topbar-admin').classList.toggle('hidden', !PCT.isAdminOrManager(sess));
-
     const isBackOffice = PCT.isAdminOrManager(sess);
+    $('topbar-user').textContent = `${sess.fullName} (${sess.defaultPlate || PCT.normalizeRole(sess)})`;
+    if ($('btn-topbar-admin')) $('btn-topbar-admin').classList.toggle('hidden', !isBackOffice);
+    if ($('adm-only-service-tools')) $('adm-only-service-tools').classList.toggle('hidden', !isBackOffice);
+
     let vehicles = (boot.vehicles && boot.vehicles.length)
       ? boot.vehicles.map(v => v.Plate_No)
       : window.PCT_CONFIG.defaultVehicles.slice();
+    const prevPlate = $('j-plate') ? $('j-plate').value : '';
     if (isBackOffice) {
       if (!vehicles.includes('DEMO-TEST')) vehicles.push('DEMO-TEST');
       $('j-plate').innerHTML = vehicles.map(p => `<option value="${PCT.esc(p)}">${p === 'DEMO-TEST' ? '🧪 DEMO-TEST (รถเทสระบบ)' : PCT.esc(p)}</option>`).join('');
       $('j-plate').disabled = false;
-      if (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) $('j-plate').value = sess.defaultPlate;
+      if (prevPlate && vehicles.includes(prevPlate)) $('j-plate').value = prevPlate;
+      else if (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) $('j-plate').value = sess.defaultPlate;
     } else {
       vehicles = vehicles.filter(p => p !== 'DEMO-TEST');
       const lockedPlate = (sess.defaultPlate && vehicles.includes(sess.defaultPlate)) ? sess.defaultPlate : (sess.defaultPlate || vehicles[0] || '');
@@ -820,35 +821,77 @@
 
     const comp = boot.company || window.PCT_CONFIG.defaultCompany;
     const ks = PCT.getKShopDisplay(comp);
-    $('svc-bank-info').innerHTML = `
-      <div style="font-size:14px;font-weight:800;color:#065F46;">${PCT.esc(ks.channel)}</div>
-      <div style="font-size:14px;font-weight:700;color:#0F172A;margin:4px 0;">${PCT.esc(T('s4.kshop_merchant'))}</div>
-      <div style="font-size:12px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>`;
-    $('svc-user-info').innerHTML = `
-      <strong>${PCT.esc(sess.fullName)}</strong> (${PCT.esc(sess.userId)}) • <span class="badge badge-blue">${PCT.esc(PCT.normalizeRole(sess))}</span><br/>
-      Vehicle: <strong>${PCT.esc(sess.defaultPlate || '-')}</strong>`;
+    if ($('svc-bank-info')) {
+      $('svc-bank-info').innerHTML = `
+        <div style="font-size:14px;font-weight:800;color:#065F46;">${PCT.esc(ks.channel)}</div>
+        <div style="font-size:14px;font-weight:700;color:#0F172A;margin:4px 0;">${PCT.esc(T('s4.kshop_merchant'))}</div>
+        <div style="font-size:12px;color:#475569;">${PCT.esc(T('s4.kshop_ref'))}</div>`;
+    }
+    if ($('svc-user-info')) {
+      $('svc-user-info').innerHTML = `
+        <strong>${PCT.esc(sess.fullName)}</strong> (${PCT.esc(sess.userId)}) • <span class="badge badge-blue">${PCT.esc(PCT.normalizeRole(sess))}</span><br/>
+        🚚 รถประจำตัว: <strong>${PCT.esc(sess.defaultPlate || '-')}</strong>`;
+    }
+  }
 
-    // Initialize Signature Pads with auto-save hook
-    state.sigs.waiver = PCT.createSignaturePad($('sig-waiver'), scheduleAutoSave);
-    state.sigs.cust = PCT.createSignaturePad($('sig-cust'), scheduleAutoSave);
-    state.sigs.tech = PCT.createSignaturePad($('sig-tech'), scheduleAutoSave);
-    state.sigs.survey = PCT.createSignaturePad($('sig-survey'), scheduleAutoSave);
+  async function enterApp() {
+    const sess = PCT.getSession();
+    if (!sess) return;
 
-    await loadVanStock($('j-plate').value);
-    initKnowledgeBase();
+    // 1. INSTANT (<0.2s) CACHE-FIRST UI OPEN — Zero waiting on network!
+    const cachedBoot = await PCT_DB.getCache('bootstrap');
+    const initialBoot = (cachedBoot && cachedBoot.ok) ? cachedBoot : buildFallbackBootFromLocalSeed();
+    applyBootstrapToMobileUI(initialBoot, sess);
+
+    $('login-view').classList.add('hidden');
+    $('app-view').classList.remove('hidden');
+    $('bottom-nav').classList.remove('hidden');
+    $('btn-kb-back-login').classList.add('hidden');
+
+    // Initialize Signature Pads immediately
+    if (!state.sigs.waiver) {
+      state.sigs.waiver = PCT.createSignaturePad($('sig-waiver'), scheduleAutoSave);
+      state.sigs.cust = PCT.createSignaturePad($('sig-cust'), scheduleAutoSave);
+      state.sigs.tech = PCT.createSignaturePad($('sig-tech'), scheduleAutoSave);
+      state.sigs.survey = PCT.createSignaturePad($('sig-survey'), scheduleAutoSave);
+    }
+
+    // Load cached van stock & active draft immediately before network completes
+    const curPlate = $('j-plate').value;
+    if (curPlate) {
+      const cachedVan = await PCT_DB.getCache('van_' + curPlate);
+      if (cachedVan && cachedVan.length) {
+        state.vanStock = cachedVan;
+        state.vanMap = {};
+        state.vanStock.forEach(s => { state.vanMap[s.Stock_SKU] = s; });
+      }
+    }
     refreshLocalizedUI();
 
-    // Auto-restore last active draft from IndexedDB if available!
     const lastId = localStorage.getItem('pct.v2.activeDraftId');
     if (lastId) {
       const saved = await PCT_DB.getDraft(lastId);
-      if (saved) {
-        applyDraftToForm(saved);
-        PCT.toast(`Restored saved draft: ${saved.soNumber || saved.draftId}`, 'info');
-      }
+      if (saved) applyDraftToForm(saved);
     }
-    await updateSyncBar();
-    flushSyncQueue(false);
+
+    // 2. SILENT BACKGROUND REVALIDATION (Catalog + Van Stock + Queue Flush)
+    (async () => {
+      try {
+        const liveBoot = await PCT.api('bootstrap');
+        if (liveBoot && liveBoot.ok) {
+          await PCT_DB.setCache('bootstrap', liveBoot);
+          applyBootstrapToMobileUI(liveBoot, sess);
+          renderPackageRef();
+          renderCatalog();
+          renderCustomerView();
+        } else if (!cachedBoot) {
+          PCT.toast('โหมดออฟไลน์ — ใช้ตารางราคามาตรฐานในเครื่อง', 'warning');
+        }
+      } catch (_) {}
+      await loadVanStock($('j-plate').value);
+      await updateSyncBar();
+      flushSyncQueue(false);
+    })();
   }
 
   async function loadVanStock(plate) {
@@ -910,6 +953,9 @@
       const n = Number(p.dataset.step);
       p.classList.toggle('active', n === step);
       p.classList.toggle('done', n < step);
+      if (n === step && p.scrollIntoView) {
+        try { p.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch (_) {}
+      }
     });
 
     if (step === 2) {
@@ -966,7 +1012,7 @@
     const check = checkOrderInput(true);
     if (!check.valid) { goStep(1); return; }
     const btn = $('btn-presave-draft');
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
     try {
       if ($('rw-enabled').checked) {
         state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
@@ -1028,7 +1074,7 @@
         PCT.toast('บันทึกในเครื่องแล้ว (เก็บลงคิวซิงก์ขึ้นระบบอัตโนมัติ)', 'warning');
       }
     } finally {
-      btn.disabled = false;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -1874,13 +1920,15 @@
     openSimpleImageZoom(img, '⭐ ภาพใบประเมินความพึงพอใจลูกค้า');
   }
 
-  function openSimpleImageZoom(src, title) {
+  function openSimpleImageZoom(srcOrTag, title) {
+    const resolvedSrc = (state.photos && state.photos[srcOrTag]) ? state.photos[srcOrTag] : srcOrTag;
+    if (!resolvedSrc) return;
     $('qr-lightbox-body').innerHTML = `
       <div class="modal-header-bar" style="margin:-18px -16px 12px;">
         <strong style="font-size:14px;color:var(--primary);text-align:left;">${PCT.esc(title || 'ดูรูปภาพ')}</strong>
         <button type="button" class="modal-close-btn" onclick="MobileApp.closeQrZoom()">✕ ปิด</button>
       </div>
-      <img src="${src}" style="width:100%;max-height:76vh;object-fit:contain;border-radius:10px;border:1px solid #E2E8F0;" alt="preview" />`;
+      <img src="${resolvedSrc}" style="width:100%;max-height:76vh;object-fit:contain;border-radius:10px;border:1px solid #E2E8F0;" alt="preview" />`;
     $('qr-lightbox').classList.remove('hidden');
   }
 
@@ -2315,6 +2363,7 @@
   function openLiveCameraForSlot(tag) {
     openLiveCamera(`📸 ถ่ายรูป: ${tag}`, (dataUrl) => {
       state.photos[tag] = dataUrl;
+      if (tag === 'MI_HOME_APP' && state.miHomeWaiver) state.miHomeWaiver.enabled = false;
       saveMediaToPhoneDevice(dataUrl, tag, 'jpg', false);
       renderPhotoSlots();
       scheduleAutoSave();
@@ -2469,11 +2518,16 @@
         ? `<button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.regenSystemImage('statement')">🔄</button>`
         : (slot.autoFrom === 'waiver'
           ? `<button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.regenSystemImage('waiver')">🔄</button>` : '');
+      const isMiHomeSlot = slot.tag === 'MI_HOME_APP';
+      const mhActive = isMiHomeSlot && state.miHomeWaiver && state.miHomeWaiver.enabled;
 
       return `
         <div class="photo-slot ${img ? 'has-img' : ''}">
-          <div style="font-size:12px;font-weight:700;">${PCT.esc(label)}</div>
-          ${img ? `<img src="${img}" class="photo-thumb" alt="${slot.tag}" />` : ''}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div style="font-size:12px;font-weight:700;">${PCT.esc(label)}</div>
+            ${mhActive ? `<span class="badge badge-amber">${state.miHomeWaiver.mode === 'not_home' ? '🏠 ลูกค้าไม่อยู่บ้าน' : '📝 ใบเหตุผลลูกค้า'}</span>` : ''}
+          </div>
+          ${img ? `<img src="${img}" class="photo-thumb" alt="${slot.tag}" style="cursor:zoom-in;" onclick="MobileApp.openSimpleImageZoom('${slot.tag}')" />` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn ${img ? 'btn-ghost' : 'btn-outline'} btn-sm" style="flex:1;" onclick="MobileApp.openLiveCameraForSlot('${slot.tag}')">${T('s7.btn_camera')}</button>
             <label class="btn ${slot.isSlip || slot.isSurveyPhoto ? 'btn-primary' : 'btn-ghost'} btn-sm" style="cursor:pointer;flex:1;position:relative;">
@@ -2482,6 +2536,14 @@
             </label>
             ${autoBtn}
           </div>
+          ${isMiHomeSlot ? `
+            <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #CBD5E1;display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn ${mhActive ? 'btn-primary' : 'btn-outline'} btn-sm" style="flex:1;font-size:11.5px;border-color:#F59E0B;${mhActive ? '' : 'color:#B45309;background:#FFFBEB;'}" onclick="MobileApp.openMiHomeWaiverModal()">
+                ${mhActive ? '✏️ แก้ไขใบเหตุผลไม่เชื่อม Mi Home' : '📝 ไม่สะดวกเชื่อมแอป / ลูกค้าไม่อยู่บ้าน'}
+              </button>
+              ${mhActive && img ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px;" onclick="MobileApp.openSimpleImageZoom('MI_HOME_APP')">👁️ ดูเอกสาร</button>` : ''}
+            </div>
+          ` : ''}
         </div>`;
     }).join('');
   }
@@ -2552,6 +2614,7 @@
     try {
       const compressed = await PCT.compressImageFile(file, 1100, 0.72, { watermarkTimestamp: true });
       state.photos[tag] = compressed;
+      if (tag === 'MI_HOME_APP' && state.miHomeWaiver) state.miHomeWaiver.enabled = false;
       // ALWAYS save captured/selected photo to phone storage as safety backup!
       saveMediaToPhoneDevice(compressed, tag, 'jpg', false);
       renderPhotoSlots();
@@ -2564,9 +2627,597 @@
   function regenSystemImage(which) {
     if (which === 'statement') state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
     else if (which === 'waiver') state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
+    else if (which === 'mihome' && state.miHomeWaiver && state.miHomeWaiver.enabled) {
+      const catKey = ($('j-category') && $('j-category').value) || 'air';
+      state.photos.MI_HOME_APP = buildMiHomeWaiverDocDataUrl(catKey, state.miHomeWaiver);
+    }
     renderPhotoSlots();
     scheduleAutoSave();
     PCT.toast('Regenerated system image!', 'success');
+  }
+
+  /* ============================================================
+   * XIAOMI HOME NON-CONNECTION WAIVER FORM & DOCUMENT PNG (v3.9.5)
+   * Matches official Xiaomi Home Customer Document + adapts by Category
+   * ============================================================ */
+  const MI_HOME_REASONS = [
+    { id: 'no_wish',     col: 0, label: 'ลูกค้าไม่ประสงค์เชื่อมต่อ' },
+    { id: 'no_wifi',     col: 1, label: 'สถานที่ติดตั้งไม่มี Wi-Fi' },
+    { id: 'no_pwd',      col: 0, label: 'ลูกค้าไม่ทราบรหัสผ่าน Wi-Fi' },
+    { id: 'router_err',  col: 1, label: 'อินเทอร์เน็ตหรือเราเตอร์ Wi-Fi มีปัญหา' },
+    { id: 'hotspot_err', col: 0, label: 'การเชื่อมต่อผ่านฮอตสปอตมือถือมีปัญหา' },
+    { id: 'other_tech',  col: 1, label: 'ปัญหาทางเทคนิคอื่น ๆ (โปรดระบุ)' }
+  ];
+
+  const MI_HOME_DOC_TEMPLATES = {
+    air: {
+      title: 'การเชื่อมต่อเครื่องปรับอากาศกับแอป Xiaomi Home',
+      step3Title: '3 เพิ่มเครื่องปรับอากาศ',
+      step3Desc: ['เปิดแอป กดเครื่องหมาย "+"', 'ที่มุมขวาบน แล้วทำตาม', 'คำแนะนำในแอป Mi Home'],
+      resetTitle: '2. รีเซ็ต Wi-Fi ของเครื่องปรับอากาศ',
+      resetDesc: 'ที่รีโมท กดปุ่ม Sleep + Light พร้อมกันค้างไว้ 3 วินาที จนมีเสียงดังติ๊ด',
+      benefitsLeft: [
+        ['เปิดเครื่องปรับอากาศล่วงหน้าจากระยะไกล', 'ให้บ้านเย็นสบายก่อนเดินทางกลับ'],
+        ['แชร์การควบคุมให้ครอบครัว', 'ให้สมาชิกช่วยควบคุมเครื่องได้สะดวก'],
+        ['ใช้มือถือแทนรีโมท', 'ปรับการทำงานผ่านแอปได้ทุกที่'],
+        ['ติดตามการใช้พลังงาน', 'ตรวจสอบการใช้พลังงานแบบเรียลไทม์']
+      ],
+      benefitsRight: [
+        ['เตือนทำความสะอาดแผ่นกรอง', 'แจ้งเตือนเมื่อถึงเวลาทำความสะอาดตามที่กำหนด'],
+        ['แจ้งเตือนความผิดปกติ', 'รับการแจ้งเตือนเมื่อระบบตรวจพบปัญหา'],
+        ['ปรับการทำงานให้เหมาะกับคุณ', 'ตั้งค่าการป้องกันน้ำหยด เสียง และการทำความเย็น'],
+        ['อัปเดตเฟิร์มแวร์ผ่าน OTA', 'ปรับปรุงการทำงานผ่านระบบออนไลน์']
+      ]
+    },
+    washer: {
+      title: 'การเชื่อมต่อเครื่องซักผ้ากับแอป Xiaomi Home',
+      step3Title: '3 เพิ่มเครื่องซักผ้า',
+      step3Desc: ['เปิดแอป กดเครื่องหมาย "+"', 'ที่มุมขวาบน แล้วทำตาม', 'คำแนะนำในแอป Mi Home'],
+      resetTitle: '2. รีเซ็ต Wi-Fi ของเครื่องซักผ้า',
+      resetDesc: 'กดปุ่มรีเซ็ต Wi-Fi บนแผงควบคุมค้างไว้ 3–5 วินาที จนไอคอน Wi-Fi กะพริบ',
+      benefitsLeft: [
+        ['สั่งงานและตั้งเวลาซักล่วงหน้าจากระยะไกล', 'ผ้าสะอาดพร้อมตากเมื่อเดินทางถึงบ้าน'],
+        ['แชร์การควบคุมให้ครอบครัว', 'ให้สมาชิกในบ้านช่วยสั่งงานได้สะดวก'],
+        ['เลือกโปรแกรมซักพิเศษผ่านมือถือ', 'รองรับโหมดถนอมผ้าเฉพาะทางในแอป'],
+        ['แจ้งเตือนทันทีเมื่อซักผ้าเสร็จ', 'ป้องกันผ้าอับชื้นค้างในถังซัก']
+      ],
+      benefitsRight: [
+        ['เตือนทำความสะอาดถังซักอัตโนมัติ', 'แจ้งเตือนเมื่อครบรอบล้างถังซักตามกำหนด'],
+        ['แจ้งเตือนความผิดปกติ', 'รับการแจ้งเตือนเมื่อระบบตรวจพบปัญหา'],
+        ['ปรับรอบปั่นและอุณหภูมิน้ำได้ละเอียด', 'ตั้งค่าการซักให้เหมาะกับเนื้อผ้าแต่ละชนิด'],
+        ['อัปเดตเฟิร์มแวร์ผ่าน OTA', 'ปรับปรุงการทำงานผ่านระบบออนไลน์']
+      ]
+    },
+    fridge: {
+      title: 'การเชื่อมต่อตู้เย็นกับแอป Xiaomi Home',
+      step3Title: '3 เพิ่มตู้เย็น',
+      step3Desc: ['เปิดแอป กดเครื่องหมาย "+"', 'ที่มุมขวาบน แล้วทำตาม', 'คำแนะนำในแอป Mi Home'],
+      resetTitle: '2. รีเซ็ต Wi-Fi ของตู้เย็น',
+      resetDesc: 'กดปุ่ม Wi-Fi / โหมดบนแผงควบคุมค้างไว้ 3–5 วินาที จนสัญลักษณ์ Wi-Fi กะพริบ',
+      benefitsLeft: [
+        ['ปรับอุณหภูมิจากระยะไกลได้ทุกที่', 'ควบคุมช่องแช่เย็นและช่องแช่แข็งผ่านแอป'],
+        ['แชร์การควบคุมให้ครอบครัว', 'ให้สมาชิกช่วยตรวจสอบและปรับตั้งค่าได้'],
+        ['โหมดทำความเย็นด่วนและประหยัดไฟ', 'สลับโหมดการทำงานให้เหมาะกับการใช้งาน'],
+        ['ตรวจสอบสถานะเครื่องแบบเรียลไทม์', 'ดูอุณหภูมิปัจจุบันได้ตลอดเวลาผ่านมือถือ']
+      ],
+      benefitsRight: [
+        ['แจ้งเตือนเมื่อลืมปิดประตูตู้เย็น', 'ช่วยรักษาความเย็นและประหยัดพลังงาน'],
+        ['แจ้งเตือนความผิดปกติ', 'รับการแจ้งเตือนเมื่ออุณหภูมิผิดปกติหรือพบปัญหา'],
+        ['ปรับโหมดถนอมอาหารให้เหมาะกับคุณ', 'ตั้งค่าโซนอุณหภูมิแยกตามประเภทวัตถุดิบ'],
+        ['อัปเดตเฟิร์มแวร์ผ่าน OTA', 'ปรับปรุงการทำงานผ่านระบบออนไลน์']
+      ]
+    },
+    vacuum: {
+      title: 'การเชื่อมต่อหุ่นยนต์ดูดฝุ่นกับแอป Xiaomi Home',
+      step3Title: '3 เพิ่มหุ่นยนต์ดูดฝุ่น',
+      step3Desc: ['เปิดแอป กดเครื่องหมาย "+"', 'ที่มุมขวาบน แล้วทำตาม', 'คำแนะนำในแอป Mi Home'],
+      resetTitle: '2. รีเซ็ต Wi-Fi ของหุ่นยนต์ดูดฝุ่น',
+      resetDesc: 'กดปุ่มบนตัวเครื่องตามคู่มือรุ่นนั้นค้างไว้ 3–7 วินาที จนมีเสียงแจ้งรีเซ็ต Wi-Fi',
+      benefitsLeft: [
+        ['สั่งทำความสะอาดล่วงหน้าจากระยะไกล', 'บ้านสะอาดเรียบร้อยแม้ไม่อยู่บ้าน'],
+        ['สร้างแผนที่บ้านและเลือกทำความสะอาดรายห้อง', 'กำหนดโซนห้ามเข้า (Virtual Wall) ได้แม่นยำ'],
+        ['แชร์การควบคุมให้ครอบครัว', 'ให้สมาชิกช่วยสั่งงานผ่านแอปได้สะดวก'],
+        ['ตั้งเวลาดูดฝุ่นและถูพื้นอัตโนมัติ', 'ทำงานตามตารางเวลาที่ต้องการทุกวัน']
+      ],
+      benefitsRight: [
+        ['เตือนอายุการใช้งานแปรงและไส้กรอง', 'แจ้งเตือนเมื่อถึงเวลาทำความสะอาดหรือเปลี่ยนอะไหล่'],
+        ['แจ้งเตือนความผิดปกติ', 'รับการแจ้งเตือนเมื่อเครื่องติดขัดหรือน้ำหมด'],
+        ['ปรับแรงดูดและระดับน้ำได้ตามพื้นผิว', 'ตั้งค่าแยกแต่ละห้องให้เหมาะกับพื้นบ้าน'],
+        ['อัปเดตเฟิร์มแวร์ผ่าน OTA', 'ปรับปรุงระบบนำทางและการทำงานออนไลน์']
+      ]
+    },
+    general: {
+      title: 'การเชื่อมต่อผลิตภัณฑ์กับแอป Xiaomi Home',
+      step3Title: '3 เพิ่มอุปกรณ์ในแอป',
+      step3Desc: ['เปิดแอป กดเครื่องหมาย "+"', 'ที่มุมขวาบน แล้วทำตาม', 'คำแนะนำในแอป Mi Home'],
+      resetTitle: '2. รีเซ็ต Wi-Fi ของอุปกรณ์',
+      resetDesc: 'รีเซ็ตการตั้งค่าเครือข่าย Wi-Fi บนตัวเครื่องหรือรีโมทตามคู่มือ จนไฟสถานะกะพริบ',
+      benefitsLeft: [
+        ['สั่งงานและควบคุมล่วงหน้าจากระยะไกล', 'ใช้งานสะดวกผ่านสมาร์ตโฟนได้ทุกที่'],
+        ['แชร์การควบคุมให้ครอบครัว', 'ให้สมาชิกช่วยควบคุมอุปกรณ์ได้สะดวก'],
+        ['ใช้มือถือปรับตั้งค่าการทำงานได้ครบถ้วน', 'เข้าถึงฟีเจอร์อัจฉริยะผ่านแอป Xiaomi Home'],
+        ['ตรวจสอบสถานะการทำงานแบบเรียลไทม์', 'ดูสถานะอุปกรณ์ออนไลน์ได้ตลอดเวลา']
+      ],
+      benefitsRight: [
+        ['แจ้งเตือนการบำรุงรักษาตามกำหนด', 'ช่วยดูแลรักษาอุปกรณ์ให้ทำงานเต็มประสิทธิภาพ'],
+        ['แจ้งเตือนความผิดปกติ', 'รับการแจ้งเตือนเมื่อระบบตรวจพบปัญหา'],
+        ['ปรับการทำงานให้เหมาะกับคุณ', 'ตั้งค่าโหมดอัจฉริยะตามไลฟ์สไตล์การใช้งาน'],
+        ['อัปเดตเฟิร์มแวร์ผ่าน OTA', 'ปรับปรุงการทำงานผ่านระบบออนไลน์']
+      ]
+    }
+  };
+
+  function getMiHomeDocTemplate(catKey) {
+    const k = String(catKey || 'air').toLowerCase();
+    return MI_HOME_DOC_TEMPLATES[k] || MI_HOME_DOC_TEMPLATES.general;
+  }
+
+  function drawQrOnCanvas(ctx, url, x, y, boxSize) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x, y, boxSize, boxSize);
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, boxSize, boxSize);
+    if (typeof window.qrcode !== 'function') return;
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      const count = qr.getModuleCount();
+      const pad = 6;
+      const cell = (boxSize - pad * 2) / count;
+      ctx.fillStyle = '#0F172A';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(x + pad + c * cell, y + pad + r * cell, Math.ceil(cell), Math.ceil(cell));
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  function buildMiHomeWaiverDocDataUrl(catKey, waiverData) {
+    const tpl = getMiHomeDocTemplate(catKey);
+    const wv = waiverData || state.miHomeWaiver || {};
+    const reasons = wv.reasons || {};
+    const detail = String(wv.detail || '').trim();
+    const isNotHome = wv.mode === 'not_home';
+    const so = ($('j-so') && $('j-so').value.trim().toUpperCase()) || '-';
+    const custName = ($('j-cust-name') && $('j-cust-name').value.trim()) || '-';
+    const dateDmy = PCT.formatDateDMY(($('j-date') && $('j-date').value) || PCT.todayStr());
+    const dateParts = dateDmy.split('/');
+    const sess = PCT.getSession() || {};
+    const techName = sess.fullName || sess.userId || '-';
+
+    const W = 1000;
+    const H = 1420;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+
+    // Clean Paper Background
+    ctx.fillStyle = '#FAFAFA';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 16, W - 32, H - 32);
+
+    const M = 52;
+    const CW = W - M * 2;
+
+    // Header + Xiaomi MI Logo
+    ctx.fillStyle = '#1E293B';
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('เอกสารสำหรับลูกค้า', M, 56);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(`Order: ${so}  |  ลูกค้า: ${custName}`, M + 175, 56);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 30px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(tpl.title, M, 95);
+
+    // Xiaomi Rounded Square Logo (Top-Right)
+    const lx = W - M - 52, ly = 42, ls = 52;
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.moveTo(lx + 12, ly);
+    ctx.arcTo(lx + ls, ly, lx + ls, ly + ls, 12);
+    ctx.arcTo(lx + ls, ly + ls, lx, ly + ls, 12);
+    ctx.arcTo(lx, ly + ls, lx, ly, 12);
+    ctx.arcTo(lx, ly, lx + ls, ly, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('MI', lx + ls / 2, ly + 35);
+    ctx.textAlign = 'left';
+
+    function drawSectionBanner(yPos, titleText) {
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(M, yPos, CW, 38);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 19px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(titleText, M + 16, yPos + 26);
+      return yPos + 54;
+    }
+
+    // SECTION 1: ประโยชน์ที่ลูกค้าจะได้รับ
+    let y = drawSectionBanner(116, 'ประโยชน์ที่ลูกค้าจะได้รับ');
+    const colW = Math.floor(CW / 2) - 10;
+    for (let i = 0; i < 4; i++) {
+      const rowY = y + i * 50;
+      const bL = tpl.benefitsLeft[i];
+      const bR = tpl.benefitsRight[i];
+      if (bL) {
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 16px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText('• ' + bL[0], M + 4, rowY);
+        ctx.fillStyle = '#334155';
+        ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText(bL[1], M + 18, rowY + 21);
+      }
+      if (bR) {
+        const rx = M + colW + 24;
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 16px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText('• ' + bR[0], rx, rowY);
+        ctx.fillStyle = '#334155';
+        ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText(bR[1], rx + 14, rowY + 21);
+      }
+    }
+
+    // SECTION 2: เชื่อมต่อง่ายใน 3 ขั้นตอน
+    y = drawSectionBanner(y + 206, 'เชื่อมต่อง่ายใน 3 ขั้นตอน');
+    const s1x = M + 4;
+    const s2x = M + 345;
+    const s3x = M + 635;
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('1 ดาวน์โหลดแอปและเข้าสู่ระบบ', s1x, y);
+    ctx.fillStyle = '#334155';
+    ctx.font = '14px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ค้นหา "Mi Home" หรือ "Xiaomi Home"', s1x, y + 23);
+    ctx.fillText('ลงทะเบียน Xiaomi Account แล้วเข้าสู่ระบบ', s1x, y + 43);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 14.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('iOS', s1x + 56, y + 66);
+    ctx.fillText('Android', s1x + 196, y + 66);
+    ctx.textAlign = 'left';
+    drawQrOnCanvas(ctx, 'https://apps.apple.com/app/mi-home-xiaomi-smart-home/id957323480', s1x + 6, y + 74, 100);
+    drawQrOnCanvas(ctx, 'https://play.google.com/store/apps/details?id=com.xiaomi.smarthome', s1x + 146, y + 74, 100);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('2 เชื่อมต่อ Wi-Fi 2.4 GHz', s2x, y);
+    ctx.fillStyle = '#334155';
+    ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ใช้โทรศัพท์เชื่อมต่อเครือข่าย', s2x, y + 25);
+    ctx.fillText('2.4 GHz และใส่รหัสผ่าน', s2x, y + 47);
+    ctx.fillText('ให้ถูกต้อง', s2x, y + 69);
+    ctx.fillText('(ไม่รองรับ 5 GHz)', s2x, y + 91);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(tpl.step3Title, s3x, y);
+    ctx.fillStyle = '#334155';
+    ctx.font = '14.5px "Segoe UI", Tahoma, sans-serif';
+    (tpl.step3Desc || []).forEach((ln, idx) => {
+      ctx.fillText(ln, s3x, y + 25 + idx * 22);
+    });
+
+    // SECTION 3: เชื่อมต่อ Wi-Fi ไม่สำเร็จ? ลองตรวจสอบตามนี้
+    y = drawSectionBanner(y + 192, 'เชื่อมต่อ Wi-Fi ไม่สำเร็จ? ลองตรวจสอบตามนี้');
+    const troubleRows = [
+      ['1. รีสตาร์ตเครื่องและเราเตอร์', 'ตัดไฟเครื่องและปิดเราเตอร์ 30 วินาที แล้วเปิดใหม่'],
+      [tpl.resetTitle, tpl.resetDesc],
+      ['3. ตรวจสอบเครือข่ายและรหัสผ่าน', 'เลือกย่าน 2.4 GHz และหลีกเลี่ยงอักขระพิเศษในชื่อ Wi-Fi และรหัสผ่าน'],
+      ['4. ตรวจสอบภูมิภาคในแอป', 'ตั้งค่าให้ตรงกับประเทศที่ใช้งาน'],
+      ['5. อัปเดตแอป', 'อัปเดตเป็นเวอร์ชันล่าสุด หากยังไม่ได้ ให้ติดตั้งแอปใหม่แล้วลองอีกครั้ง']
+    ];
+    troubleRows.forEach((tr, i) => {
+      const ty = y + i * 36;
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 15.5px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(tr[0], M + 4, ty);
+      ctx.fillStyle = '#334155';
+      ctx.font = '15px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(tr[1], M + 310, ty);
+      if (i < troubleRows.length - 1) {
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.setLineDash([2, 3]);
+        ctx.moveTo(M, ty + 13);
+        ctx.lineTo(M + CW, ty + 13);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    });
+
+    // SECTION 4: แบบสอบถามเหตุผลที่ไม่สามารถเชื่อมต่อ Wi-Fi
+    y = drawSectionBanner(y + 190, 'แบบสอบถามเหตุผลที่ไม่สามารถเชื่อมต่อ Wi-Fi');
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 16.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('โปรดเลือก X ตามเหตุผลที่ตรงกับกรณีของท่าน', M + 4, y);
+    y += 18;
+
+    const leftReasons = MI_HOME_REASONS.filter(r => r.col === 0);
+    const rightReasons = MI_HOME_REASONS.filter(r => r.col === 1);
+    for (let i = 0; i < 3; i++) {
+      const cy = y + i * 34;
+      [ [leftReasons[i], M + 8], [rightReasons[i], M + 468] ].forEach(([item, bx]) => {
+        if (!item) return;
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, cy, 20, 20);
+        if (reasons[item.id]) {
+          ctx.fillStyle = '#DC2626';
+          ctx.font = 'bold 19px "Segoe UI", Tahoma, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('X', bx + 10, cy + 17);
+          ctx.textAlign = 'left';
+        }
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText(item.label, bx + 32, cy + 16);
+      });
+    }
+
+    y += 126;
+    // รายละเอียด line
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '16px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('รายละเอียด', M + 4, y);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(M + 95, y + 4);
+    ctx.lineTo(M + CW, y + 4);
+    ctx.stroke();
+
+    const fullDetail = isNotHome
+      ? (`[ลูกค้าไม่อยู่บ้าน / CX not at home] ${detail || '-'}`)
+      : (detail || '-');
+    ctx.fillStyle = '#0F4C81';
+    ctx.font = 'bold 15.5px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText(fullDetail.slice(0, 86), M + 104, y - 1);
+
+    // Bottom Divider + Confirmation Signature Block
+    y += 28;
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(M, y);
+    ctx.lineTo(M + CW, y);
+    ctx.stroke();
+
+    y += 32;
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 18px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ยืนยันเหตุผลที่ไม่สามารถติดตั้งแอปหรือเชื่อมต่อ Wi-Fi ได้', M + 4, y);
+
+    y += 58;
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '17px "Segoe UI", Tahoma, sans-serif';
+    ctx.fillText('ลงชื่อลูกค้า ........................................................................', M + 4, y);
+    ctx.fillText(`วันที่  ${dateParts[0] || '..'}  /  ${dateParts[1] || '..'}  /  ${dateParts[2] || '....'}`, M + 560, y);
+
+    if (isNotHome) {
+      ctx.fillStyle = '#B45309';
+      ctx.font = 'bold 16px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText('ลูกค้าไม่อยู่หน้างาน (CX not at home)', M + 110, y - 10);
+      ctx.fillStyle = '#475569';
+      ctx.font = '13.5px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(`บันทึกโดยช่าง: ${techName}  |  เวลา: ${PCT.formatTimestampDMYHMS ? PCT.formatTimestampDMYHMS(new Date()) : dateDmy}`, M + 4, y + 26);
+    } else {
+      const sigCanvas = $('mh-sig-canvas');
+      if (sigCanvas && _miHomeSigPad && !_miHomeSigPad.isEmpty()) {
+        ctx.drawImage(sigCanvas, M + 115, y - 54, 300, 66);
+      } else if (wv.sigDataUrl) {
+        ctx.fillStyle = '#0F4C81';
+        ctx.font = 'bold 15.5px "Segoe UI", Tahoma, sans-serif';
+        ctx.fillText(`✓ ลงนามโดย ${custName}`, M + 130, y - 8);
+      }
+      ctx.fillStyle = '#64748B';
+      ctx.font = '13px "Segoe UI", Tahoma, sans-serif';
+      ctx.fillText(`ผู้รับบริการ: ${custName}  |  ช่างผู้ให้บริการ: ${techName}`, M + 4, y + 26);
+    }
+
+    return c.toDataURL('image/png');
+  }
+
+  let _miHomeSigPad = null;
+
+  function openMiHomeWaiverModal() {
+    const catKey = ($('j-category') && $('j-category').value) || 'air';
+    const tpl = getMiHomeDocTemplate(catKey);
+    const cur = state.miHomeWaiver || { enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' };
+    state._mhDraft = {
+      mode: cur.mode || 'customer',
+      reasons: Object.assign({}, cur.reasons || {}),
+      detail: cur.detail || '',
+      sigDataUrl: cur.sigDataUrl || ''
+    };
+    renderMiHomeWaiverModalBody(tpl);
+    $('modal-root').classList.remove('hidden');
+  }
+
+  function renderMiHomeWaiverModalBody(tplOverride) {
+    const catKey = ($('j-category') && $('j-category').value) || 'air';
+    const tpl = tplOverride || getMiHomeDocTemplate(catKey);
+    const d = state._mhDraft || { mode: 'customer', reasons: {}, detail: '' };
+    const isNotHome = d.mode === 'not_home';
+
+    $('modal-content').innerHTML = `
+      <div class="modal-header-bar">
+        <h3 style="font-size:15px;">📝 แบบสอบถามไม่เชื่อมต่อแอป Xiaomi Home</h3>
+        <button type="button" class="modal-close-btn" onclick="MobileApp.closeModal()">✕ ปิด</button>
+      </div>
+      <div style="font-size:12px;color:#0F4C81;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:7px 10px;margin-bottom:10px;font-weight:700;">
+        📄 ระบบจะสร้างรูปภาพ "${PCT.esc(tpl.title)}" แนบเข้าช่อง Connected to Mi Home App อัตโนมัติ
+      </div>
+
+      <div class="cat-tabs" style="margin-bottom:10px;">
+        <button type="button" class="cat-tab ${!isNotHome ? 'active' : ''}" onclick="MobileApp.setMiHomeWaiverMode('customer')">✍️ ลูกค้ากรอก & เซ็นเอง</button>
+        <button type="button" class="cat-tab ${isNotHome ? 'active' : ''}" onclick="MobileApp.setMiHomeWaiverMode('not_home')">🏠 ลูกค้าไม่อยู่บ้าน</button>
+      </div>
+
+      <div style="font-size:12.5px;font-weight:700;color:#0F172A;margin-bottom:6px;">
+        โปรดเลือกเหตุผลที่ไม่สามารถเชื่อมต่อ Wi-Fi (เลือกได้มากกว่า 1 ข้อ) *
+      </div>
+      <div style="display:grid;grid-template-columns:1fr;gap:6px;margin-bottom:10px;">
+        ${MI_HOME_REASONS.map(r => `
+          <label class="check-item" style="margin:0;padding:8px 10px;background:${d.reasons[r.id] ? '#FEF2F2' : '#F8FAFC'};border-color:${d.reasons[r.id] ? '#DC2626' : '#E2E8F0'};">
+            <input type="checkbox" ${d.reasons[r.id] ? 'checked' : ''} onchange="MobileApp.toggleMiHomeReason('${r.id}', this.checked)" />
+            <span style="font-size:13px;font-weight:${d.reasons[r.id] ? '700' : '500'};">${PCT.esc(r.label)}</span>
+          </label>
+        `).join('')}
+      </div>
+
+      ${isNotHome ? `
+        <div style="background:#FFFBEB;border:1px solid #F59E0B;border-radius:10px;padding:10px;margin-bottom:10px;">
+          <div style="font-size:12px;font-weight:800;color:#92400E;margin-bottom:6px;">🏠 ปุ่มลัดกรณีลูกค้าไม่อยู่บ้าน (แตะเพื่อกรอกรายละเอียด):</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11px;" onclick="MobileApp.pickMiHomeNotHomePreset('no_pwd', 'ลูกค้าไม่อยู่บ้าน ญาติ/ผู้รับงานแทนไม่ทราบรหัสผ่าน Wi-Fi แนะนำวิธีเชื่อมเองตามคู่มือแล้ว')">👨‍👩‍👧 คนรับแทนไม่ทราบรหัส Wi-Fi</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11px;" onclick="MobileApp.pickMiHomeNotHomePreset('no_wifi', 'ลูกค้าไม่อยู่บ้าน และสถานที่ติดตั้งยังไม่มีสัญญาณ Wi-Fi')">📡 บ้านลูกค้ายังไม่มี Wi-Fi</button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11px;" onclick="MobileApp.pickMiHomeNotHomePreset('no_wish', 'ลูกค้าไม่อยู่บ้าน แจ้งทางโทรศัพท์/LINE ให้ลูกค้าเชื่อมต่อแอปเองภายหลัง')">📞 แจ้งลูกค้าเชื่อมเองภายหลัง</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="field" style="margin-bottom:10px;">
+        <label style="font-size:12.5px;font-weight:700;">รายละเอียดเพิ่มเติม ${isNotHome || d.reasons.other_tech ? '<span style="color:var(--danger);">*</span>' : '(ถ้ามี)'}</label>
+        <textarea id="mh-detail-inp" rows="2" placeholder="${isNotHome ? 'ระบุว่าใครรับงานแทน / แจ้งลูกค้าช่องทางใด...' : 'ระบุรายละเอียดเพิ่มเติม (กรณีปัญหาทางเทคนิคอื่นๆ หรือหมายเหตุ)...'}" oninput="MobileApp.syncMiHomeDetailInput(this.value)">${PCT.esc(d.detail || '')}</textarea>
+      </div>
+
+      ${!isNotHome ? `
+        <div class="field" style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label style="margin:0;color:var(--danger);font-size:12.5px;font-weight:700;">✍️ ลายเซ็นลูกค้ายืนยันเหตุผล *</label>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="MobileApp.clearMiHomeWaiverSig()">ล้างลายเซ็น</button>
+          </div>
+          <div class="sig-wrap" style="border-color:var(--primary);height:120px;">
+            <canvas id="mh-sig-canvas" class="sig-canvas" style="height:120px;"></canvas>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="btn-row" style="justify-content:space-between;margin-top:12px;">
+        ${state.miHomeWaiver && state.miHomeWaiver.enabled
+          ? `<button type="button" class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="MobileApp.clearMiHomeWaiver()">🗑️ ลบใบเหตุผล</button>`
+          : `<span></span>`}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="MobileApp.closeModal()">ยกเลิก</button>
+          <button type="button" class="btn btn-success" onclick="MobileApp.confirmMiHomeWaiverModal()">✅ บันทึกเป็นรูปภาพเอกสาร</button>
+        </div>
+      </div>`;
+
+    _miHomeSigPad = null;
+    if (!isNotHome && $('mh-sig-canvas')) {
+      setTimeout(() => {
+        if ($('mh-sig-canvas')) {
+          _miHomeSigPad = PCT.createSignaturePad($('mh-sig-canvas'));
+          if (d.sigDataUrl && _miHomeSigPad.loadDataURL) {
+            _miHomeSigPad.loadDataURL(d.sigDataUrl);
+          }
+        }
+      }, 40);
+    }
+  }
+
+  function syncMiHomeDetailInput(val) {
+    if (state._mhDraft) state._mhDraft.detail = val;
+  }
+
+  function setMiHomeWaiverMode(mode) {
+    if (!state._mhDraft) return;
+    if ($('mh-detail-inp')) state._mhDraft.detail = $('mh-detail-inp').value;
+    if (_miHomeSigPad && !_miHomeSigPad.isEmpty()) state._mhDraft.sigDataUrl = _miHomeSigPad.toDataURL();
+    state._mhDraft.mode = mode;
+    renderMiHomeWaiverModalBody();
+  }
+
+  function toggleMiHomeReason(id, checked) {
+    if (!state._mhDraft) return;
+    if ($('mh-detail-inp')) state._mhDraft.detail = $('mh-detail-inp').value;
+    if (_miHomeSigPad && !_miHomeSigPad.isEmpty()) state._mhDraft.sigDataUrl = _miHomeSigPad.toDataURL();
+    state._mhDraft.reasons[id] = Boolean(checked);
+    renderMiHomeWaiverModalBody();
+  }
+
+  function pickMiHomeNotHomePreset(reasonId, text) {
+    if (!state._mhDraft) return;
+    state._mhDraft.reasons[reasonId] = true;
+    state._mhDraft.detail = text;
+    renderMiHomeWaiverModalBody();
+  }
+
+  function clearMiHomeWaiverSig() {
+    if (_miHomeSigPad) _miHomeSigPad.clear();
+    if (state._mhDraft) state._mhDraft.sigDataUrl = '';
+  }
+
+  function clearMiHomeWaiver() {
+    state.miHomeWaiver = { enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' };
+    delete state.photos.MI_HOME_APP;
+    closeModal();
+    renderPhotoSlots();
+    scheduleAutoSave();
+    PCT.toast('ลบใบเหตุผล Mi Home แล้ว (สามารถถ่ายรูปแอป Mi Home ตามปกติได้)', 'info');
+  }
+
+  function confirmMiHomeWaiverModal() {
+    const d = state._mhDraft;
+    if (!d) return;
+    if ($('mh-detail-inp')) d.detail = $('mh-detail-inp').value.trim();
+    const pickedIds = Object.keys(d.reasons || {}).filter(k => d.reasons[k]);
+    if (!pickedIds.length) {
+      return PCT.toast('กรุณาติ๊กเลือกเหตุผลอย่างน้อย 1 ข้อ', 'warning');
+    }
+    if (d.reasons.other_tech && !d.detail) {
+      if ($('mh-detail-inp')) $('mh-detail-inp').focus();
+      return PCT.toast('กรณีเลือก "ปัญหาทางเทคนิคอื่น ๆ" กรุณาระบุรายละเอียดด้วยครับ', 'warning');
+    }
+    if (d.mode === 'not_home' && !d.detail) {
+      if ($('mh-detail-inp')) $('mh-detail-inp').focus();
+      return PCT.toast('กรณีลูกค้าไม่อยู่บ้าน กรุณาแตะปุ่มลัดหรือระบุรายละเอียดก่อนครับ', 'warning');
+    }
+    if (d.mode === 'customer') {
+      const hasPadSig = _miHomeSigPad && !_miHomeSigPad.isEmpty();
+      if (!hasPadSig && !d.sigDataUrl) {
+        return PCT.toast('กรุณาให้ลูกค้าลงลายมือชื่อยืนยันก่อนบันทึกครับ', 'warning');
+      }
+      if (hasPadSig) d.sigDataUrl = _miHomeSigPad.toDataURL();
+    }
+
+    state.miHomeWaiver = {
+      enabled: true,
+      mode: d.mode,
+      reasons: Object.assign({}, d.reasons),
+      detail: d.detail,
+      sigDataUrl: d.mode === 'customer' ? (d.sigDataUrl || '') : ''
+    };
+
+    const catKey = ($('j-category') && $('j-category').value) || 'air';
+    const docImg = buildMiHomeWaiverDocDataUrl(catKey, state.miHomeWaiver);
+    state.photos.MI_HOME_APP = docImg;
+    // Clear any stale preUploaded MI_HOME_APP so the newly generated form uploads cleanly
+    if (state.preUploadedPhotos && state.preUploadedPhotos.MI_HOME_APP) {
+      delete state.preUploadedPhotos.MI_HOME_APP;
+    }
+    saveMediaToPhoneDevice(docImg, 'XIAOMI_HOME_FORM', 'png', false);
+    closeModal();
+    renderPhotoSlots();
+    scheduleAutoSave();
+    PCT.toast('✅ สร้างภาพเอกสาร Xiaomi Home แนบเข้าช่อง Connected to Mi Home App แล้ว!', 'success');
   }
 
   /* ============================================================
@@ -2904,6 +3555,12 @@
       oldUnitCx: ($('j-category').value === 'air') ? (state.oldUnitCx || 'No have') : 'No have',
       surveyCxNotHome: Boolean(state.surveyCxNotHome || state.surveyMode === 'not_home'),
       surveyNotHomeNote: state.surveyNotHomeNote || (($('survey-not-home-note') && $('survey-not-home-note').value.trim()) || ''),
+      miHomeWaiver: (state.miHomeWaiver && state.miHomeWaiver.enabled) ? {
+        enabled: true,
+        mode: state.miHomeWaiver.mode,
+        reasons: state.miHomeWaiver.reasons,
+        detail: state.miHomeWaiver.detail
+      } : null,
       jobOutcome: 'NORMAL',
       surveyCategory: ($('j-category') && $('j-category').value) || 'air',
       surveyMode: state.surveyMode
@@ -2974,6 +3631,7 @@
     state.surveyCxNotHome = false;
     state.surveyNotHomeNote = '';
     if ($('survey-not-home-note')) $('survey-not-home-note').value = '';
+    state.miHomeWaiver = { enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' };
     state.jobOutcome = 'NORMAL';
     state.cancelPhotos = [];
     state.preUploadedPhotos = {};
@@ -3047,6 +3705,7 @@
     state.surveySigDataUrl = d.surveySigDataUrl || '';
     state.surveyLocked = Boolean(d.surveyLocked);
     state.surveyCompleted = Boolean(d.surveyCompleted);
+    state.miHomeWaiver = Object.assign({ enabled: false, mode: 'customer', reasons: {}, detail: '', sigDataUrl: '' }, d.miHomeWaiver || {});
     state.photos = Object.assign({}, d.photos || {});
     state.repairPhotos = Array.isArray(d.repairPhotos) ? d.repairPhotos.slice() : [];
     state.cleaningVideo = d.cleaningVideo || null;
@@ -3740,7 +4399,35 @@
     });
   }
 
-  function initKnowledgeBase() {
+  let _kbSeedsPromise = null;
+  function loadScriptOnce(src) {
+    return new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve(true);
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+  function ensureKbSeedsLoaded() {
+    if (window.PCT_KB_SEED && window.PCT_PRODUCT_SPECS_SEED) return Promise.resolve();
+    if (!_kbSeedsPromise) {
+      _kbSeedsPromise = Promise.all([
+        window.PCT_KB_SEED ? Promise.resolve() : loadScriptOnce('./knowledge-seed.js?v=400'),
+        window.PCT_PRODUCT_SPECS_SEED ? Promise.resolve() : loadScriptOnce('./product-specs-seed.js?v=400')
+      ]);
+    }
+    return _kbSeedsPromise;
+  }
+
+  async function initKnowledgeBase() {
+    if (!window.PCT_KB_SEED || !window.PCT_PRODUCT_SPECS_SEED) {
+      if ($('kb-results') && !(state.kb.specs && state.kb.specs.length)) {
+        $('kb-results').innerHTML = '<p style="text-align:center;color:var(--muted);padding:18px;">⏳ กำลังเปิดคู่มือและขนาดสินค้า...</p>';
+      }
+      await ensureKbSeedsLoaded();
+    }
     try {
       const cached = JSON.parse(localStorage.getItem('pct.v2.kbCache') || 'null');
       const seed = window.PCT_KB_SEED || { errors: [], articles: [] };
@@ -4028,6 +4715,7 @@
   window.MobileApp = {
     goStep, proceedFromStep6, setWmFrontCheck, setJobOutcome, onCancelPhotosSelected, removeCancelPhoto, submitQuickCancelOrReschedule, setOldUnitCx, onOldUnitPhotoSelected,
     openLiveCamera, closeLiveCamera, captureLiveCameraFrame, onLiveCamFallbackFile, openLiveCameraForSlot, openLiveCameraForOldUnit, openLiveCameraForCancel, setJobDateToday, pickNotHomePreset, confirmCxNotAtHomeSurvey, reopenDeviceSurvey, previewSurveyImage, openSimpleImageZoom, downloadCurrentQuotation,
+    openMiHomeWaiverModal, setMiHomeWaiverMode, toggleMiHomeReason, pickMiHomeNotHomePreset, syncMiHomeDetailInput, clearMiHomeWaiverSig, clearMiHomeWaiver, confirmMiHomeWaiverModal,
     startFreshDraft, preSaveCase, addItem, openCustomItemModal, confirmCustomItem, setDiscountPct,
     setMaterialUsageQty, bumpMaterialUsageQty, prefillStandardMaterialUsage, resetMaterialUsageZero, openAddExtraStockSkuModal, addExtraStockSku,
     updateQty(idx, val, inPlace) {

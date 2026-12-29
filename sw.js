@@ -1,18 +1,16 @@
-const CACHE_NAME = 'pct-v3.9.4-live';
-const CORE_ASSETS = [
+const CACHE_NAME = 'pct-v4.0.1-fast';
+
+// Fast critical shell (precached immediately on install)
+const SHELL_ASSETS = [
   './',
   './index.html',
   './admin.html',
-  './download.html',
-  './survey.html',
   './mobile.css',
   './admin.css',
   './config.js',
   './i18n.js',
   './db.js',
   './catalog-seed.js',
-  './knowledge-seed.js',
-  './product-specs-seed.js',
   './shared.js',
   './mobile.js',
   './admin.js',
@@ -21,7 +19,15 @@ const CORE_ASSETS = [
   './manifest.webmanifest',
   './assets/qr-payment.jpg',
   './assets/qr-line-oa.png',
-  './assets/icon-192.png',
+  './assets/icon-192.png'
+];
+
+// Heavy / secondary assets warmed asynchronously in background
+const DEFERRED_ASSETS = [
+  './knowledge-seed.js',
+  './product-specs-seed.js',
+  './download.html',
+  './survey.html',
   './assets/icon-512.png',
   './assets/free-pkg-air.jpg',
   './assets/free-pkg-washer.jpg',
@@ -36,7 +42,11 @@ const CORE_ASSETS = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async cache => {
+      await cache.addAll(SHELL_ASSETS);
+      // Warm heavy assets in background without blocking activation
+      Promise.allSettled(DEFERRED_ASSETS.map(u => cache.add(u))).catch(() => {});
+    }).then(() => self.skipWaiting())
   );
 });
 
@@ -48,17 +58,20 @@ self.addEventListener('activate', event => {
   );
 });
 
+// Stale-While-Revalidate for instant (<10ms) loads + silent background updates
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
+
   event.respondWith(
-    fetch(event.request)
-      .then(res => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then(c => c.put(event.request, clone));
+    caches.open(CACHE_NAME).then(async cache => {
+      const cached = await cache.match(event.request, { ignoreSearch: false }) || await cache.match(url.pathname);
+      const networkFetch = fetch(event.request).then(res => {
+        if (res && res.ok) cache.put(event.request, res.clone());
         return res;
-      })
-      .catch(() => caches.match(event.request))
+      }).catch(() => cached);
+      return cached || networkFetch;
+    })
   );
 });

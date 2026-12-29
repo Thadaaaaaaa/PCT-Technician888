@@ -27,12 +27,15 @@
     audits: [],
     knowledge: { tab: 'ERROR', errors: [], specs: [], articles: [] },
     analytics: null,
+    stockUsage: { loaded: false, rows: [], warehouse: [], vanBalances: [], tab: 'SKU' },
+    fetchedAt: {},
+    inFlight: {},
     manualItems: [],
     adminOrderItems: [],
     editJobItems: [],
     editJobMaterials: [],
     editDocItems: [],
-    pagers: { jobs: 1, docs: 1, ledger: 1 },
+    pagers: { jobs: 1, docs: 1, ledger: 1, stockUsage: 1 },
     globalLoaded: false
   };
 
@@ -60,6 +63,15 @@
     }
     if (preset === '7D') return { from: localIsoOffset(-6), to: today };
     if (preset === 'MONTH') return { from: today.slice(0, 8) + '01', to: today };
+    if (preset === 'PREV_MONTH') {
+      const y = Number(today.slice(0, 4));
+      const m = Number(today.slice(5, 7)); // 1-12
+      const prevY = m === 1 ? y - 1 : y;
+      const prevM = m === 1 ? 12 : m - 1;
+      const lastDay = new Date(prevY, prevM, 0).getDate();
+      const mm = String(prevM).padStart(2, '0');
+      return { from: `${prevY}-${mm}-01`, to: `${prevY}-${mm}-${String(lastDay).padStart(2, '0')}` };
+    }
     return { from: '', to: '' };
   }
 
@@ -89,6 +101,7 @@
     if (key === 'jobs') renderJobsTable(true);
     else if (key === 'docs') renderDocumentsTable(true);
     else if (key === 'ledger') renderLedgerTable(true);
+    else if (key === 'stockUsage') renderStockUsageReport(true);
   }
 
   function getWorkbookUrls() {
@@ -256,11 +269,10 @@
     enterConsole();
   }
 
-  async function enterConsole() {
-    const res = await PCT.api('bootstrap');
-    if (!res.ok) return PCT.toast(res.error || 'โหลดข้อมูลไม่สำเร็จ', 'error');
-    state.boot = res;
+  function applyAdminBootstrapUI(bootData) {
+    state.boot = bootData;
     const sess = PCT.getSession();
+    if (!sess) return;
     const role = PCT.normalizeRole(sess);
 
     $('admin-login-view').classList.add('hidden');
@@ -269,12 +281,37 @@
     const urls = getWorkbookUrls();
     $('sb-mode-label').textContent = `${PCT.esc(sess.userId)} • ${urls.migrated7 ? '7-Sheets Ready' : 'LIVE'}`;
 
-    // Enforce Manager-only UI locks cleanly across all static toolbar buttons
     const isMgr = role === 'MANAGER';
     document.querySelectorAll('.mgr-only').forEach(el => el.classList.toggle('hidden', !isMgr));
 
     syncWorkbookLinkButtons();
     populatePlateSelects();
+  }
+
+  async function enterConsole() {
+    // 1. Instant (<0.2s) Cache-First Console Open
+    let cachedBoot = null;
+    if (window.PCT_DB && PCT_DB.getCache) {
+      cachedBoot = await PCT_DB.getCache('adm_bootstrap') || await PCT_DB.getCache('bootstrap');
+    }
+    if (cachedBoot && cachedBoot.ok) {
+      applyAdminBootstrapUI(cachedBoot);
+      goPage('dashboard');
+      // Refresh bootstrap silently in background
+      PCT.api('bootstrap').then(res => {
+        if (res && res.ok) {
+          if (window.PCT_DB && PCT_DB.setCache) PCT_DB.setCache('adm_bootstrap', res);
+          applyAdminBootstrapUI(res);
+          if (state.page === 'settings') renderSettings();
+        }
+      }).catch(() => {});
+      return;
+    }
+
+    const res = await PCT.api('bootstrap');
+    if (!res.ok) return PCT.toast(res.error || 'โหลดข้อมูลไม่สำเร็จ', 'error');
+    if (window.PCT_DB && PCT_DB.setCache) PCT_DB.setCache('adm_bootstrap', res);
+    applyAdminBootstrapUI(res);
     goPage('dashboard');
   }
 
@@ -284,6 +321,7 @@
     const optsOnly = plates.map(p => `<option value="${PCT.esc(p)}">${PCT.esc(p)}</option>`).join('');
     $('filter-job-plate').innerHTML = optsAll;
     $('tf-filter-plate').innerHTML = optsAll;
+    if ($('su-plate')) $('su-plate').innerHTML = optsAll;
     if ($('audit-hist-plate')) $('audit-hist-plate').innerHTML = optsAll;
     $('van-matrix-plate').innerHTML = optsOnly;
     $('audit-plate').innerHTML = optsOnly;
@@ -292,29 +330,69 @@
 
   function updatePageHeading() {
     const map = {
-      dashboard: 'adm.nav_dashboard',
-      analytics: 'adm.nav_analytics',
-      jobs: 'adm.nav_jobs',
-      documents: 'adm.nav_documents',
-      catalog: '🏷️ จัดการราคาสินค้า (Catalog WB1)',
-      warehouse: 'adm.nav_warehouse',
-      vans: 'adm.nav_vans',
-      transfers: 'adm.nav_transfers',
-      ledger: 'adm.nav_ledger',
-      audit: 'adm.nav_audit',
-      knowledge: '📚 คู่มือช่าง, Error Code & ขนาดสินค้า (WB4)',
-      settings: 'adm.nav_settings'
+      dashboard: '📈 ภาพรวมวันนี้ (Dashboard)',
+      'stock-usage': '📊 รายงานสต็อกที่ใช้ & ต้นทุนรายทีม',
+      jobs: '📥 ตรวจใบงาน & สลิปโอนเงิน',
+      documents: '🧾 ใบกำกับภาษี & ใบเสร็จรับเงิน',
+      catalog: '🏷️ ตารางราคาสินค้าและบริการ',
+      warehouse: '🏭 คลังสินค้ากลาง',
+      vans: '🚚 สต็อกรายรถ & เพดานเบิก',
+      transfers: '🔁 ใบเบิก / คืนของ (TF)',
+      ledger: '📑 ประวัติเคลื่อนไหวสต็อก (Stock Card)',
+      audit: '🔎 ตรวจนับสต็อกรถ',
+      knowledge: '📚 คู่มือช่าง, Error Code & ขนาดสินค้า',
+      settings: '⚙️ ผู้ใช้งาน รถ & ตั้งค่าระบบ'
     };
-    $('page-heading').textContent = map[state.page] && map[state.page].startsWith('adm.') ? T(map[state.page]) : (map[state.page] || T('adm.nav_dashboard'));
+    $('page-heading').textContent = map[state.page] || 'PCT Back Office';
+  }
+
+  function getPageCacheKey(page) {
+    if (page === 'warehouse' || page === 'vans') return 'matrix';
+    return page;
+  }
+
+  function renderPageFromMemory(page) {
+    if (page === 'jobs' && state.jobs.length) { renderJobsTable(true); return true; }
+    if (page === 'documents' && state.docs.length) { renderDocumentsTable(true); return true; }
+    if (page === 'stock-usage' && state.stockUsage.loaded) {
+      if (state.stockUsage.tab === 'MOM' && state.analytics) renderAnalytics(state.analytics);
+      else renderStockUsageReport(true);
+      return true;
+    }
+    if (page === 'warehouse' && (state.matrix.warehouse || []).length) { renderWarehouseTable(); return true; }
+    if (page === 'vans' && (state.matrix.vanBalances || []).length) { renderVansTable(); return true; }
+    if (page === 'transfers' && state.transfers.length) { renderTransfersTable(); return true; }
+    if (page === 'ledger' && state.ledger.length) { renderLedgerTable(true); return true; }
+    if (page === 'audit' && (state.matrix.vanBalances || []).length) { loadAuditForm(); renderAuditsHistory(); return true; }
+    if (page === 'knowledge' && ((state.knowledge.errors || []).length || (state.knowledge.specs || []).length)) { renderKnowledgeAdmin(); return true; }
+    if (page === 'settings') { renderSettings(); return true; }
+    return false;
   }
 
   function goPage(page) {
-    state.page = page;
+    let targetPage = page;
+    let switchToMom = false;
+    if (page === 'analytics') {
+      targetPage = 'stock-usage';
+      switchToMom = true;
+    }
+    state.page = targetPage;
     document.querySelectorAll('.adm-page').forEach(s => s.classList.add('hidden'));
-    if ($('page-' + page)) $('page-' + page).classList.remove('hidden');
-    document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+    if ($('page-' + targetPage)) $('page-' + targetPage).classList.remove('hidden');
+    document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.page === targetPage));
     updatePageHeading();
-    refreshCurrent();
+
+    if (switchToMom) {
+      setStockUsageTab('MOM');
+      return;
+    }
+
+    // Instant (<10ms) tab switch if already cached in memory; revalidate silently if >25s old
+    const ck = getPageCacheKey(targetPage);
+    const ageMs = Date.now() - (state.fetchedAt[ck] || 0);
+    const renderedInstant = renderPageFromMemory(targetPage);
+    if (renderedInstant && ageMs < 25000) return;
+    refreshCurrent(false);
   }
 
   let _refreshBusy = false;
@@ -325,25 +403,31 @@
     const oldTxt = btn ? btn.textContent : '🔄 รีเฟรช';
     if (isManual) {
       _refreshBusy = true;
+      state.fetchedAt = {};
       if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังรีเฟรช...'; }
-      PCT.toast('🔄 กำลังรีเฟรชข้อมูลล่าสุด...', 'info');
+      PCT.toast('🔄 กำลังรีเฟรชข้อมูลสดจาก Google Sheets...', 'info');
     }
     try {
       syncWorkbookLinkButtons();
       if (isManual) {
         try {
-          const bootRes = await PCT.api('bootstrap');
+          const bootRes = await PCT.api('bootstrap', { forceRefresh: true });
           if (bootRes && bootRes.ok) {
+            if (window.PCT_DB && PCT_DB.setCache) PCT_DB.setCache('adm_bootstrap', bootRes);
             state.boot = bootRes;
             if (typeof syncWorkbookLinkButtons === 'function') syncWorkbookLinkButtons();
           }
         } catch (_) {}
       }
+      const ck = getPageCacheKey(state.page);
       if (state.page === 'dashboard') await loadDashboard();
-      else if (state.page === 'analytics') await loadAnalytics();
       else if (state.page === 'jobs') await loadJobs();
       else if (state.page === 'documents') await loadDocuments();
       else if (state.page === 'catalog') await loadCatalogAdmin();
+      else if (state.page === 'stock-usage') {
+        if (state.stockUsage.tab === 'MOM') await loadAnalytics();
+        else await loadStockUsageReport(isManual);
+      }
       else if (state.page === 'warehouse' || state.page === 'vans') await loadMatrix();
       else if (state.page === 'transfers') await loadTransfers();
       else if (state.page === 'ledger') await loadLedger();
@@ -351,6 +435,7 @@
       else if (state.page === 'auditlog') await loadAuditLog();
       else if (state.page === 'knowledge') await loadKnowledgeAdmin();
       else if (state.page === 'settings') renderSettings();
+      state.fetchedAt[ck] = Date.now();
       if (isManual) PCT.toast('✅ รีเฟรชข้อมูลล่าสุดเรียบร้อยแล้ว!', 'success');
     } catch (err) {
       if (isManual) PCT.toast('รีเฟรชไม่สำเร็จ: ' + ((err && err.message) || err), 'error');
@@ -1116,9 +1201,12 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
               ${j.Review_Status !== 'VOID' && !j.Linked_Doc_No ? `
-                <button class="btn btn-outline" style="background:#fff;" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
-                <button class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">📄 ออกใบกำกับภาษี (INV)</button>
-              ` : '<span style="font-size:12px;color:#475569;align-self:center;">ออกเอกสารแล้วหรือใบงานถูกยกเลิก</span>'}
+                <button id="btn-issue-re" class="btn btn-outline" style="background:#fff;" onclick="AdminApp.convertJobToDoc(${idx}, 'RECEIPT')">🧾 ออกใบเสร็จ (RE)</button>
+                <button id="btn-issue-inv" class="btn btn-success" onclick="AdminApp.convertJobToDoc(${idx}, 'TAX_INVOICE')">📄 ออกใบกำกับภาษี (INV)</button>
+              ` : (j.Linked_Doc_No
+                ? `<span style="font-size:12px;color:#065F46;font-weight:700;align-self:center;">✅ ออกเอกสารแล้ว: <code>${PCT.esc(j.Linked_Doc_No)}</code></span>
+                   <button class="btn btn-outline btn-sm" style="background:#fff;" onclick="AdminApp.openLinkedDocFromJob('${PCT.esc(j.Linked_Doc_No)}')">🔎 เปิดดู / แก้ไขบิลเดิม</button>`
+                : '<span style="font-size:12px;color:#475569;align-self:center;">ใบงานถูกยกเลิก (VOID)</span>')}
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
               ${(PCT.isManager() || (j.Review_Status !== 'INVOICED' && j.Review_Status !== 'VOID'))
@@ -1698,43 +1786,103 @@
     loadJobs();
   }
 
+  async function openLinkedDocFromJob(docNo) {
+    if (!docNo) return;
+    closeModal();
+    if (!state.docs.length) await loadDocuments();
+    const doc = (state.docs || []).find(d => String(d.Doc_No || '').trim() === String(docNo).trim());
+    if (doc) {
+      openPrintDoc(doc);
+    } else {
+      goPage('documents');
+      if ($('filter-doc-search')) $('filter-doc-search').value = docNo;
+      renderDocumentsTable();
+    }
+  }
+
   async function convertJobToDoc(idx, docType) {
+    if (state.inFlight.issueDoc) return;
     const j = state.jobs[idx];
+    if (!j) return;
+
+    // Client-side duplicate check against loaded docs
+    const cleanSo = String(j.SO_Number || '').trim().toUpperCase();
+    const targetType = String(docType || 'TAX_INVOICE').toUpperCase();
+    const existingSame = (state.docs || []).find(d => {
+      if (String(d.Payment_Status || 'ACTIVE') === 'VOID') return false;
+      if (String(d.Doc_Type || 'TAX_INVOICE').toUpperCase() !== targetType) return false;
+      const dJob = String(d.Source_Job_ID || '').trim();
+      const dSo = String(d.SO_Number || '').trim().toUpperCase();
+      return (j.Job_ID && dJob === j.Job_ID) || (cleanSo && dSo === cleanSo);
+    });
+    if (existingSame) {
+      PCT.toast(`⚠️ เคสนี้มีเอกสาร ${existingSame.Doc_No} (ACTIVE) อยู่แล้ว — เปิดดูเอกสารเดิมให้แทนครับ`, 'warning');
+      closeModal();
+      openPrintDoc(existingSame);
+      return;
+    }
+
     if (j.Review_Status === 'PENDING_REVIEW') {
       if (!confirm(`เคส ${j.SO_Number} ยังไม่ได้กด "ยืนยันเคสถูกต้อง (QA ผ่าน)"\nต้องการออกเอกสาร ${docType === 'RECEIPT' ? 'ใบเสร็จ (RE)' : 'ใบกำกับภาษี (INV)'} เลยหรือไม่?`)) return;
     }
-    const custName = $('rev-cname').value.trim() || 'ลูกค้าทั่วไป';
-    const custPhone = PCT.fmtPhone($('rev-cphone').value.trim());
-    const custTax = $('rev-ctax').value.trim();
-    const custBranch = $('rev-cbranch').value.trim();
-    const custAddr = $('rev-caddr').value.trim();
 
-    await PCT.api('saveJobCustomerDraft', {
-      jobId: j.Job_ID,
-      customerName: custName, customerPhone: custPhone, customerTaxId: custTax,
-      customerBranch: custBranch, customerAddress: custAddr
-    });
+    state.inFlight.issueDoc = true;
+    const btnRe = $('btn-issue-re');
+    const btnInv = $('btn-issue-inv');
+    if (btnRe) btnRe.disabled = true;
+    if (btnInv) btnInv.disabled = true;
+    if (docType === 'RECEIPT' && btnRe) btnRe.textContent = '⏳ กำลังออกใบเสร็จ...';
+    if (docType !== 'RECEIPT' && btnInv) btnInv.textContent = '⏳ กำลังออกใบกำกับภาษี...';
 
-    const items = (j.items || []).map(it => ({
-      code: it.Item_ID, name: it.Item_Name, qty: Number(it.Qty), unit: it.Unit,
-      unitPrice: Number(it.Locked_Unit_Price),
-      discountPct: Number(it.Item_Discount_Pct || 0),
-      discountAmount: Number(it.Item_Discount_Amt || it.Line_Discount || 0),
-      discount: Number(it.Item_Discount_Amt || it.Line_Discount || 0)
-    }));
+    try {
+      const custName = $('rev-cname').value.trim() || 'ลูกค้าทั่วไป';
+      const custPhone = PCT.fmtPhone($('rev-cphone').value.trim());
+      const custTax = $('rev-ctax').value.trim();
+      const custBranch = $('rev-cbranch').value.trim();
+      const custAddr = $('rev-caddr').value.trim();
 
-    const res = await PCT.api('issueDocument', {
-      docType, docDate: PCT.todayStr(), sourceJobId: j.Job_ID, soNumber: j.SO_Number,
-      customerName: custName, customerTaxId: custTax, branchCode: custBranch,
-      customerAddress: custAddr, customerPhone: custPhone,
-      items, discountAmount: Number(j.Discount_Amount || 0), vatRate: Number(j.VAT_Rate || 7),
-      paymentMethod: j.Payment_Method
-    });
-    if (!res.ok) return PCT.toast(res.error || 'ออกบิลไม่สำเร็จ', 'error');
-    closeModal();
-    PCT.toast(`ออกเอกสาร ${res.doc.Doc_No} ลงชีทใบกำกับภาษี (WB5) แล้ว!`, 'success');
-    openPrintDoc(res.doc);
-    loadJobs();
+      await PCT.api('saveJobCustomerDraft', {
+        jobId: j.Job_ID,
+        customerName: custName, customerPhone: custPhone, customerTaxId: custTax,
+        customerBranch: custBranch, customerAddress: custAddr
+      });
+
+      const items = (j.items || []).map(it => ({
+        code: it.Item_ID, name: it.Item_Name, qty: Number(it.Qty), unit: it.Unit,
+        unitPrice: Number(it.Locked_Unit_Price),
+        discountPct: Number(it.Item_Discount_Pct || 0),
+        discountAmount: Number(it.Item_Discount_Amt || it.Line_Discount || 0),
+        discount: Number(it.Item_Discount_Amt || it.Line_Discount || 0)
+      }));
+
+      const res = await PCT.api('issueDocument', {
+        docType, docDate: PCT.todayStr(), sourceJobId: j.Job_ID, soNumber: j.SO_Number,
+        customerName: custName, customerTaxId: custTax, branchCode: custBranch,
+        customerAddress: custAddr, customerPhone: custPhone,
+        items, discountAmount: Number(j.Discount_Amount || 0), vatRate: Number(j.VAT_Rate || 7),
+        paymentMethod: j.Payment_Method
+      });
+      if (!res.ok) {
+        if (res.duplicate && res.existingDoc) {
+          PCT.toast(res.error || `พบเอกสาร ${res.existingDoc.Doc_No} ซ้ำ — เปิดเอกสารเดิมแทน`, 'warning');
+          closeModal();
+          openPrintDoc(res.existingDoc);
+          loadJobs();
+          loadDocuments();
+          return;
+        }
+        return PCT.toast(res.error || 'ออกบิลไม่สำเร็จ', 'error');
+      }
+      closeModal();
+      PCT.toast(`ออกเอกสาร ${res.doc.Doc_No} ลงชีทใบกำกับภาษี (WB5) แล้ว!`, 'success');
+      openPrintDoc(res.doc);
+      loadJobs();
+      loadDocuments();
+    } finally {
+      state.inFlight.issueDoc = false;
+      if (btnRe) { btnRe.disabled = false; btnRe.textContent = '🧾 ออกใบเสร็จ (RE)'; }
+      if (btnInv) { btnInv.disabled = false; btnInv.textContent = '📄 ออกใบกำกับภาษี (INV)'; }
+    }
   }
 
   /* ============================================================
@@ -1789,6 +1937,107 @@
     });
   }
 
+  function findDuplicateDocGroups(docsList) {
+    const groups = {};
+    (docsList || []).forEach(d => {
+      if (!d || !d.Doc_No || String(d.Payment_Status || 'ACTIVE') === 'VOID') return;
+      const so = String(d.SO_Number || '').trim().toUpperCase();
+      const job = String(d.Source_Job_ID || '').trim();
+      const keyRef = so || job;
+      if (!keyRef) return;
+      const dType = String(d.Doc_Type || 'TAX_INVOICE').trim().toUpperCase();
+      const k = dType + '|' + keyRef;
+      if (!groups[k]) groups[k] = { key: k, docType: dType, ref: keyRef, docs: [] };
+      groups[k].docs.push(d);
+    });
+    const dupGroups = [];
+    const dupDocNoSet = new Set();
+    let extraCount = 0;
+    let extraGrand = 0;
+    Object.values(groups).forEach(g => {
+      if (g.docs.length <= 1) return;
+      // Sort ascending by Doc_No so the earliest issued doc is kept and newer duplicates are marked to void
+      g.docs.sort((a, b) => String(a.Doc_No || '').localeCompare(String(b.Doc_No || '')));
+      const keep = g.docs[0];
+      const extras = g.docs.slice(1);
+      g.docs.forEach(d => dupDocNoSet.add(String(d.Doc_No)));
+      extraCount += extras.length;
+      extras.forEach(e => { extraGrand += Number(e.Grand_Total || 0); });
+      dupGroups.push({ docType: g.docType, ref: g.ref, keep, extras });
+    });
+    return { dupGroups, dupDocNoSet, extraCount, extraGrand: PCT.round2(extraGrand) };
+  }
+
+  function openCleanupDuplicateDocsModal() {
+    const info = findDuplicateDocGroups(state.docs);
+    if (!info.dupGroups.length) return PCT.toast('ไม่พบเอกสารซ้ำที่ยัง ACTIVE อยู่แล้ว', 'success');
+    const allExtraNos = [];
+    info.dupGroups.forEach(g => g.extras.forEach(e => allExtraNos.push(e.Doc_No)));
+
+    $('adm-modal-body').innerHTML = `
+      <h3 style="margin:0 0 8px;color:#991B1B;">🧹 ตรวจสอบและล้างเอกสารซ้ำ (Void ตัวซ้ำอัตโนมัติ)</h3>
+      <div style="font-size:12.5px;color:#475569;margin-bottom:12px;">
+        ระบบตรวจพบ <strong>${info.dupGroups.length} Order</strong> ที่มีเอกสารประเภทเดียวกันซ้ำซ้อนกัน (ซ้ำเกินมา <strong>${info.extraCount} ฉบับ</strong> รวมยอดเบิ้ล <strong>฿${PCT.fmtMoney(info.extraGrand)}</strong>)<br/>
+        การดำเนินการนี้จะ <strong>เก็บใบแรก (เลขที่เก่ากว่า) ไว้เป็น ACTIVE</strong> และเปลี่ยนใบที่ออกซ้ำเป็น <strong>VOID</strong> พร้อมปรับสรุปยอดภาษีและลิงก์ใบงาน WB3 ให้อัตโนมัติ
+      </div>
+      <div class="table-wrap" style="max-height:320px;overflow-y:auto;margin-bottom:12px;">
+        <table class="data-table">
+          <thead><tr><th>Order (SO)</th><th>ประเภท</th><th>ลูกค้า</th><th>✅ ใบที่เก็บไว้ (ACTIVE)</th><th>❌ ใบซ้ำที่จะ Void</th><th class="num">ยอดที่ลดการเบิ้ล</th></tr></thead>
+          <tbody>
+            ${info.dupGroups.map(g => {
+              const exSum = g.extras.reduce((s, e) => s + Number(e.Grand_Total || 0), 0);
+              return `<tr>
+                <td><strong>${PCT.esc(g.ref)}</strong></td>
+                <td><span class="badge ${g.docType === 'RECEIPT' ? 'badge-blue' : 'badge-purple'}">${g.docType === 'RECEIPT' ? 'RE' : 'INV'}</span></td>
+                <td>${PCT.esc(g.keep.Customer_Name || '-')}</td>
+                <td><strong style="color:#065F46;">${PCT.esc(g.keep.Doc_No)}</strong></td>
+                <td>${g.extras.map(e => `<span class="badge badge-red" style="margin:2px;">${PCT.esc(e.Doc_No)}</span>`).join(' ')}</td>
+                <td class="num" style="color:#DC2626;font-weight:700;">-฿${PCT.fmtMoney(exSum)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-ghost" onclick="AdminApp.closeModal()">ยกเลิก</button>
+        <button id="btn-confirm-void-dups" class="btn btn-danger" onclick="AdminApp.confirmVoidDuplicateDocs()">🧹 ยืนยัน Void เอกสารซ้ำทั้งหมด (${allExtraNos.length} ฉบับ)</button>
+      </div>`;
+    $('adm-modal').classList.remove('hidden');
+  }
+
+  async function confirmVoidDuplicateDocs() {
+    if (state.inFlight.voidDups) return;
+    const info = findDuplicateDocGroups(state.docs);
+    const docNos = [];
+    info.dupGroups.forEach(g => g.extras.forEach(e => docNos.push(e.Doc_No)));
+    if (!docNos.length) { closeModal(); return; }
+
+    state.inFlight.voidDups = true;
+    const btn = $('btn-confirm-void-dups');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังล้างเอกสารซ้ำ...'; }
+    try {
+      const reason = 'ล้างเอกสารซ้ำอัตโนมัติ (Duplicate SO/Doc_Type)';
+      let res = await PCT.api('voidDuplicateDocuments', { docNos, reason });
+      // Graceful fallback if Apps Script hasn't been redeployed yet
+      if (!res.ok && /Unknown action/i.test(String(res.error || ''))) {
+        let okCount = 0;
+        for (const dNo of docNos) {
+          const r1 = await PCT.api('voidDocument', { docNo: dNo, reason });
+          if (r1 && r1.ok) okCount++;
+        }
+        res = { ok: okCount > 0, voidedCount: okCount };
+      }
+      if (!res.ok) return PCT.toast(res.error || 'ล้างเอกสารซ้ำไม่สำเร็จ', 'error');
+      closeModal();
+      PCT.toast(`✅ ล้างเอกสารซ้ำเรียบร้อยแล้ว (${res.voidedCount || docNos.length} ฉบับ) ยอดสรุปถูกต้องแล้วครับ!`, 'success');
+      await loadDocuments();
+      loadJobs();
+    } finally {
+      state.inFlight.voidDups = false;
+      if (btn) { btn.disabled = false; }
+    }
+  }
+
   function renderDocumentsTable(keepPage) {
     if (!keepPage) state.pagers.docs = 1;
     const list = getFilteredDocs();
@@ -1797,10 +2046,40 @@
     const sumVat = activeDocs.reduce((s, d) => s + Number(d.VAT_Amount || 0), 0);
     const sumGrand = activeDocs.reduce((s, d) => s + Number(d.Grand_Total || 0), 0);
 
+    // Detect duplicate ACTIVE documents across all loaded docs
+    const dupInfo = findDuplicateDocGroups(state.docs);
+    const dupBanner = $('docs-dup-banner');
+    if (dupBanner) {
+      if (dupInfo.dupGroups.length > 0) {
+        dupBanner.className = 'dup-alert-banner';
+        dupBanner.innerHTML = `
+          <div>
+            <strong>⚠️ ตรวจพบเอกสารออกซ้ำ ${dupInfo.dupGroups.length} Order (ซ้ำเกินมา ${dupInfo.extraCount} ฉบับ • ยอดเงินเบิ้ล +฿${PCT.fmtMoney(dupInfo.extraGrand)})</strong>
+            <div style="font-size:11.5px;color:#7F1D1D;margin-top:2px;">เอกสารที่ไฮไลต์สีส้มด้านล่างมีเลข SO และประเภทเอกสารเดียวกันและยัง ACTIVE คู่กัน ทำให้ยอดรวมเบิ้ล</div>
+          </div>
+          ${PCT.isManager()
+            ? `<button class="btn btn-danger btn-sm" onclick="AdminApp.openCleanupDuplicateDocsModal()">🧹 ตรวจสอบและล้างบิลซ้ำ (${dupInfo.extraCount} ฉบับ)</button>`
+            : `<span style="font-size:11.5px;font-weight:700;">แจ้ง Manager กดล้างบิลซ้ำได้ทันที</span>`}`;
+      } else {
+        dupBanner.className = 'hidden';
+        dupBanner.innerHTML = '';
+      }
+    }
+
+    const filteredDup = findDuplicateDocGroups(list);
+    const netGrandAfterDedup = PCT.round2(sumGrand - filteredDup.extraGrand);
+
     if ($('docs-summary-bar')) {
       $('docs-summary-bar').innerHTML = `
-        <div>พบเอกสาร <strong>${list.length}</strong> ฉบับ (ปกติ <strong>${activeDocs.length}</strong> ฉบับ)</div>
-        <div>ก่อนภาษี: <strong>฿${PCT.fmtMoney(sumBeforeVat)}</strong> • VAT 7%: <strong>฿${PCT.fmtMoney(sumVat)}</strong> • สุทธิรวม: <strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(sumGrand)}</strong></div>`;
+        <div>
+          <span>พบเอกสาร <strong>${list.length}</strong> ฉบับ (ปกติ <strong>${activeDocs.length}</strong> ฉบับ)</span>
+          ${filteredDup.extraCount > 0 ? `<span class="badge badge-red">ซ้ำ ${filteredDup.extraCount} ฉบับ (ยอดจริงไม่ซ้ำ ฿${PCT.fmtMoney(netGrandAfterDedup)})</span>` : ''}
+        </div>
+        <div>
+          <span>ก่อนภาษี: <strong>฿${PCT.fmtMoney(sumBeforeVat)}</strong></span>
+          <span>• VAT 7%: <strong>฿${PCT.fmtMoney(sumVat)}</strong></span>
+          <span>• สุทธิรวม: <strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(sumGrand)}</strong></span>
+        </div>`;
     }
 
     const pg = paginateList(list, 'docs');
@@ -1810,9 +2089,13 @@
         <tbody>
           ${pg.slice.map(d => {
             const idx = state.docs.indexOf(d);
+            const isDup = d.Payment_Status !== 'VOID' && dupInfo.dupDocNoSet.has(String(d.Doc_No));
             return `
-              <tr>
-                <td><strong>${PCT.esc(d.Doc_No)}</strong></td>
+              <tr class="${isDup ? 'row-dup-warn' : ''}">
+                <td>
+                  <strong>${PCT.esc(d.Doc_No)}</strong>
+                  ${isDup ? ' <span class="badge badge-red" title="พบเอกสาร ACTIVE ประเภทเดียวกันซ้ำกับ SO นี้">⚠️ ซ้ำ SO</span>' : ''}
+                </td>
                 <td><span class="badge ${d.Doc_Type === 'RECEIPT' ? 'badge-blue' : 'badge-purple'}">${d.Doc_Type === 'RECEIPT' ? 'RE (ใบเสร็จ)' : 'INV (ใบกำกับ)'}</span></td>
                 <td>${PCT.esc(PCT.formatDateDMY(d.Doc_Date))}</td>
                 <td>${PCT.esc(d.SO_Number || '-')}</td>
@@ -1830,6 +2113,48 @@
         </tbody>
       </table>`;
     if ($('docs-pager')) $('docs-pager').innerHTML = pg.html;
+  }
+
+  function exportDocsXlsx() {
+    const list = getFilteredDocs();
+    if (!list.length) return PCT.toast('ไม่มีข้อมูลเอกสารสำหรับ Export', 'warning');
+    const detailRows = [
+      ['เลขที่เอกสาร', 'ประเภท', 'วันที่เอกสาร', 'Order (SO)', 'ชื่อลูกค้า', 'เลขผู้เสียภาษี', 'สาขา', 'เบอร์โทร', 'มูลค่าสินค้า', 'ส่วนลด', 'ก่อน VAT', 'VAT 7%', 'ยอดสุทธิ (฿)', 'สถานะ', 'หมายเหตุ'],
+      ...list.map(d => [
+        d.Doc_No || '', d.Doc_Type === 'RECEIPT' ? 'RE (ใบเสร็จ)' : 'INV (ใบกำกับภาษี)',
+        PCT.formatDateDMY(d.Doc_Date), d.SO_Number || '', d.Customer_Name || '',
+        String(d.Customer_Tax_ID || '').replace(/^'+/, ''), d.Branch_Code || '',
+        PCT.fmtPhone(d.Customer_Phone) || '',
+        Number(d.Subtotal || 0), Number(d.Discount_Amount || 0),
+        Number(d.Before_VAT != null ? d.Before_VAT : (Number(d.Subtotal || 0) - Number(d.Discount_Amount || 0))),
+        Number(d.VAT_Amount || 0), Number(d.Grand_Total || 0),
+        d.Payment_Status || 'ACTIVE', d.Note || ''
+      ])
+    ];
+    const byYm = {};
+    list.forEach(d => {
+      const ym = normIsoDate(d.Doc_Date).slice(0, 7) || 'ไม่ระบุเดือน';
+      if (!byYm[ym]) byYm[ym] = { inv: 0, re: 0, voided: 0, beforeVat: 0, vat: 0, grand: 0 };
+      if (d.Payment_Status === 'VOID') { byYm[ym].voided++; return; }
+      if (d.Doc_Type === 'RECEIPT') byYm[ym].re++; else byYm[ym].inv++;
+      byYm[ym].beforeVat = PCT.round2(byYm[ym].beforeVat + Number(d.Before_VAT || 0));
+      byYm[ym].vat = PCT.round2(byYm[ym].vat + Number(d.VAT_Amount || 0));
+      byYm[ym].grand = PCT.round2(byYm[ym].grand + Number(d.Grand_Total || 0));
+    });
+    const sumRows = [
+      ['เดือนภาษี (YYYY-MM)', 'ใบกำกับ (INV)', 'ใบเสร็จ (RE)', 'ยกเลิก (VOID)', 'ก่อนภาษี (฿)', 'VAT 7% (฿)', 'ยอดสุทธิรวม (฿)'],
+      ...Object.keys(byYm).sort().reverse().map(ym => [ym, byYm[ym].inv, byYm[ym].re, byYm[ym].voided, byYm[ym].beforeVat, byYm[ym].vat, byYm[ym].grand])
+    ];
+    if (window.PCTExport && window.PCTExport.buildXlsx) {
+      const blob = PCTExport.buildXlsx([
+        { name: 'ทะเบียนเอกสารขาย', rows: detailRows },
+        { name: 'สรุปภาษีรายเดือน', rows: sumRows }
+      ]);
+      PCTExport.downloadBlob(blob, `PCT_TaxInvoices_${PCT.todayStr()}.xlsx`);
+      PCT.toast(`📊 ดาวน์โหลด Excel ทะเบียนใบกำกับภาษี (${list.length} รายการ) เรียบร้อยแล้ว!`, 'success');
+    } else {
+      exportDocsCsv();
+    }
   }
 
   function exportDocsCsv() {
@@ -1884,19 +2209,51 @@
   }
 
   async function submitManualDoc() {
+    if (state.inFlight.manualDoc) return;
     const cname = $('md-cname').value.trim();
     if (!cname) return PCT.toast('กรุณากรอกชื่อลูกค้า', 'error');
     const items = state.manualItems.filter(i => i.name && Number(i.qty) > 0);
     if (!items.length) return PCT.toast('เพิ่มอย่างน้อย 1 รายการ', 'error');
-    const res = await PCT.api('issueDocument', {
-      docType: $('md-type').value, docDate: $('md-date').value, soNumber: $('md-so').value.trim(),
-      customerName: cname, customerTaxId: $('md-ctax').value.trim(), branchCode: $('md-cbranch').value.trim(),
-      customerAddress: $('md-caddr').value.trim(), items, vatRate: 7, paymentMethod: 'TRANSFER'
-    });
-    if (!res.ok) return PCT.toast(res.error, 'error');
-    closeModal();
-    openPrintDoc(res.doc);
-    loadDocuments();
+    const docType = $('md-type').value;
+    const soNo = $('md-so').value.trim().toUpperCase();
+
+    if (soNo) {
+      const dup = (state.docs || []).find(d =>
+        String(d.Payment_Status || 'ACTIVE') !== 'VOID' &&
+        String(d.Doc_Type || 'TAX_INVOICE').toUpperCase() === String(docType).toUpperCase() &&
+        String(d.SO_Number || '').trim().toUpperCase() === soNo
+      );
+      if (dup) {
+        PCT.toast(`⚠️ Order ${soNo} มีเอกสาร ${dup.Doc_No} (ACTIVE) อยู่แล้ว — เปิดเอกสารเดิมแทนครับ`, 'warning');
+        closeModal();
+        openPrintDoc(dup);
+        return;
+      }
+    }
+
+    state.inFlight.manualDoc = true;
+    try {
+      const res = await PCT.api('issueDocument', {
+        docType, docDate: $('md-date').value, soNumber: soNo,
+        customerName: cname, customerTaxId: $('md-ctax').value.trim(), branchCode: $('md-cbranch').value.trim(),
+        customerAddress: $('md-caddr').value.trim(), items, vatRate: 7, paymentMethod: 'TRANSFER'
+      });
+      if (!res.ok) {
+        if (res.duplicate && res.existingDoc) {
+          PCT.toast(res.error || `พบเอกสาร ${res.existingDoc.Doc_No} ซ้ำ — เปิดเอกสารเดิมแทน`, 'warning');
+          closeModal();
+          openPrintDoc(res.existingDoc);
+          loadDocuments();
+          return;
+        }
+        return PCT.toast(res.error, 'error');
+      }
+      closeModal();
+      openPrintDoc(res.doc);
+      loadDocuments();
+    } finally {
+      state.inFlight.manualDoc = false;
+    }
   }
 
   async function voidDoc(docNo) {
@@ -4682,6 +5039,393 @@
   }
 
   function saveApiUrl() { PCT.setApiUrl($('set-api-url').value.trim()); PCT.setSession(null); location.reload(); }
+  /* ============================================================
+   * STOCK USAGE REPORT (EASY VIEW + MULTI-SHEET EXCEL EXPORT)
+   * ============================================================ */
+  function setStockUsagePreset(preset) {
+    const r = computePresetDates(preset);
+    if ($('su-date-from')) $('su-date-from').value = r.from;
+    if ($('su-date-to')) $('su-date-to').value = r.to;
+    document.querySelectorAll('#su-date-pills .date-pill').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+    state.pagers.stockUsage = 1;
+    renderStockUsageReport();
+  }
+
+  function onStockUsageCustomDate() {
+    document.querySelectorAll('#su-date-pills .date-pill').forEach(b => b.classList.remove('active'));
+    state.pagers.stockUsage = 1;
+    renderStockUsageReport();
+  }
+
+  function resetStockUsageFilters() {
+    if ($('su-plate')) $('su-plate').value = '';
+    if ($('su-type')) $('su-type').value = '';
+    if ($('su-search')) $('su-search').value = '';
+    setStockUsagePreset('MONTH');
+  }
+
+  function setStockUsageTab(tab) {
+    state.stockUsage.tab = tab || 'SKU';
+    document.querySelectorAll('#su-sub-tabs .sub-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === state.stockUsage.tab));
+    const isMom = state.stockUsage.tab === 'MOM';
+    if ($('su-main-panel')) $('su-main-panel').classList.toggle('hidden', isMom);
+    if ($('su-mom-panel')) $('su-mom-panel').classList.toggle('hidden', !isMom);
+    if (isMom) {
+      if (state.analytics) renderAnalytics(state.analytics);
+      else loadAnalytics();
+      return;
+    }
+    state.pagers.stockUsage = 1;
+    renderStockUsageReport();
+  }
+
+  async function loadStockUsageReport(forceReload) {
+    // Initialize default date range to current month on first open
+    if (!state.stockUsage.loaded && $('su-date-from') && !$('su-date-from').value) {
+      const r = computePresetDates('MONTH');
+      $('su-date-from').value = r.from;
+      $('su-date-to').value = r.to;
+    }
+    if (state.stockUsage.loaded && !forceReload) {
+      renderStockUsageReport();
+      return;
+    }
+    if ($('su-table-wrap')) {
+      $('su-table-wrap').innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);">⏳ กำลังโหลดข้อมูลการใช้วัสดุและสต็อก...</div>';
+    }
+    let res = await PCT.api('getStockUsageReport', {});
+    // Graceful fallback if Apps Script hasn't been redeployed yet
+    if (!res.ok && /Unknown action/i.test(String(res.error || ''))) {
+      const [ledRes, matRes] = await Promise.all([
+        PCT.api('getStockLedger', { limit: 2500 }),
+        PCT.api('getInventoryMatrix')
+      ]);
+      const whList = (matRes && matRes.warehouse) || (state.matrix && state.matrix.warehouse) || [];
+      const vanBalances = (matRes && matRes.vanBalances) || (state.matrix && state.matrix.vanBalances) || [];
+      const whMap = {};
+      whList.forEach(w => { whMap[w.Stock_SKU] = w; });
+      const fallbackRows = ((ledRes && ledRes.ledger) || [])
+        .filter(r => r.Move_Type === 'JOB_ACTUAL_USE' || r.Move_Type === 'JOB_USE')
+        .map(r => {
+          const qty = PCT.round2(Math.abs(Number(r.Qty_Delta || 0)));
+          const w = whMap[r.Stock_SKU] || {};
+          const conv = Number(w.Conversion_Factor || 1);
+          const uCost = Number(r.Unit_Cost_Snapshot || 0) || Number(w.Van_Unit_Cost || (conv > 0 ? Number(w.WH_Unit_Cost || 0) / conv : 0));
+          return {
+            date: normIsoDate(r.Timestamp),
+            jobId: String(r.Ref_Doc_No || ''),
+            soNumber: String(r.Ref_Doc_No || ''),
+            plate: String(r.Location || 'ไม่ระบุรถ'),
+            category: '',
+            techId: String(r.Actor_ID || ''),
+            techName: String(r.Actor_ID || ''),
+            sku: String(r.Stock_SKU || ''),
+            itemName: String(r.Item_Name || w.Item_Name || r.Stock_SKU || ''),
+            unit: String(r.Unit || w.Van_Unit || w.Unit || 'ชิ้น'),
+            freeQty: 0,
+            billedQty: 0,
+            actualQty: qty,
+            unitCost: PCT.round2(uCost),
+            totalCost: Math.abs(Number(r.Total_Cost || 0)) || PCT.round2(qty * uCost),
+            source: 'LEDGER_FALLBACK'
+          };
+        });
+      res = { ok: true, rows: fallbackRows, warehouse: whList, vanBalances };
+    }
+    if (!res.ok) {
+      if ($('su-table-wrap')) $('su-table-wrap').innerHTML = `<div style="padding:16px;color:var(--danger);">❌ ${PCT.esc(res.error || 'โหลดข้อมูลไม่สำเร็จ')}</div>`;
+      return PCT.toast(res.error || 'โหลดรายงานสต็อกไม่สำเร็จ', 'error');
+    }
+    state.stockUsage.loaded = true;
+    state.stockUsage.rows = res.rows || [];
+    state.stockUsage.warehouse = res.warehouse || [];
+    state.stockUsage.vanBalances = res.vanBalances || [];
+    if (res.warehouse && res.warehouse.length) state.matrix.warehouse = res.warehouse;
+    if (res.vanBalances && res.vanBalances.length) state.matrix.vanBalances = res.vanBalances;
+    renderStockUsageReport();
+  }
+
+  function getFilteredStockUsageRows() {
+    const dFrom = ($('su-date-from') && $('su-date-from').value) || '';
+    const dTo = ($('su-date-to') && $('su-date-to').value) || '';
+    const plate = ($('su-plate') && $('su-plate').value) || '';
+    const usageType = ($('su-type') && $('su-type').value) || '';
+    const q = (($('su-search') && $('su-search').value) || '').trim().toLowerCase();
+
+    return (state.stockUsage.rows || []).filter(r => {
+      const dt = normIsoDate(r.date);
+      if (dFrom && dt && dt < dFrom) return false;
+      if (dTo && dt && dt > dTo) return false;
+      if (plate && r.plate !== plate) return false;
+      if (usageType === 'FREE' && !(Number(r.freeQty || 0) > 0)) return false;
+      if (usageType === 'BILLED' && !(Number(r.billedQty || 0) > 0)) return false;
+      if (q && !`${r.sku || ''} ${r.itemName || ''} ${r.soNumber || ''} ${r.jobId || ''} ${r.plate || ''} ${r.techName || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function aggregateStockUsage(rows) {
+    const whMap = {};
+    (state.stockUsage.warehouse || state.matrix.warehouse || []).forEach(w => {
+      whMap[w.Stock_SKU] = w;
+    });
+    const vanSumBySku = {};
+    (state.stockUsage.vanBalances || state.matrix.vanBalances || []).forEach(v => {
+      const s = v.Stock_SKU;
+      if (!s) return;
+      vanSumBySku[s] = PCT.round2((vanSumBySku[s] || 0) + Number(v.Current_On_Van || 0));
+    });
+
+    const bySku = {};
+    const byVehicle = {};
+    const jobSet = new Set();
+    let totalQty = 0, totalFree = 0, totalBilled = 0, totalCost = 0;
+
+    rows.forEach(r => {
+      const qty = Number(r.actualQty || 0);
+      const fq = Number(r.freeQty || 0);
+      const bq = Number(r.billedQty || 0);
+      const cost = Number(r.totalCost || 0);
+      totalQty = PCT.round2(totalQty + qty);
+      totalFree = PCT.round2(totalFree + fq);
+      totalBilled = PCT.round2(totalBilled + bq);
+      totalCost = PCT.round2(totalCost + cost);
+      const jKey = r.jobId || r.soNumber;
+      if (jKey) jobSet.add(jKey);
+
+      const sKey = r.sku || 'UNKNOWN';
+      if (!bySku[sKey]) {
+        const w = whMap[sKey] || {};
+        bySku[sKey] = {
+          sku: sKey,
+          name: r.itemName || w.Item_Name || sKey,
+          unit: r.unit || w.Van_Unit || w.Unit || 'ชิ้น',
+          whUnit: w.Unit || r.unit || 'ชิ้น',
+          conv: Number(w.Conversion_Factor || 1),
+          whQty: Number(w.Current_Qty || 0),
+          vanTotalQty: Number(vanSumBySku[sKey] || 0),
+          freeQty: 0, billedQty: 0, actualQty: 0, totalCost: 0, jobs: new Set()
+        };
+      }
+      bySku[sKey].freeQty = PCT.round2(bySku[sKey].freeQty + fq);
+      bySku[sKey].billedQty = PCT.round2(bySku[sKey].billedQty + bq);
+      bySku[sKey].actualQty = PCT.round2(bySku[sKey].actualQty + qty);
+      bySku[sKey].totalCost = PCT.round2(bySku[sKey].totalCost + cost);
+      if (jKey) bySku[sKey].jobs.add(jKey);
+
+      const vKey = r.plate || 'ไม่ระบุรถ';
+      if (!byVehicle[vKey]) {
+        byVehicle[vKey] = { plate: vKey, jobs: new Set(), freeQty: 0, billedQty: 0, actualQty: 0, totalCost: 0 };
+      }
+      if (jKey) byVehicle[vKey].jobs.add(jKey);
+      byVehicle[vKey].freeQty = PCT.round2(byVehicle[vKey].freeQty + fq);
+      byVehicle[vKey].billedQty = PCT.round2(byVehicle[vKey].billedQty + bq);
+      byVehicle[vKey].actualQty = PCT.round2(byVehicle[vKey].actualQty + qty);
+      byVehicle[vKey].totalCost = PCT.round2(byVehicle[vKey].totalCost + cost);
+    });
+
+    const skuList = Object.values(bySku).map(x => Object.assign({}, x, { jobCount: x.jobs.size }))
+      .sort((a, b) => b.totalCost - a.totalCost || b.actualQty - a.actualQty);
+    const vehicleList = Object.values(byVehicle).map(v => {
+      const jc = v.jobs.size;
+      return Object.assign({}, v, { jobCount: jc, avgCostPerJob: jc ? PCT.round2(v.totalCost / jc) : 0 });
+    }).sort((a, b) => b.totalCost - a.totalCost || b.actualQty - a.actualQty);
+
+    return { skuList, vehicleList, totalQty, totalFree, totalBilled, totalCost, totalJobs: jobSet.size };
+  }
+
+  function renderStockUsageReport(keepPage) {
+    if (!keepPage) state.pagers.stockUsage = 1;
+    const rows = getFilteredStockUsageRows();
+    const agg = aggregateStockUsage(rows);
+    const topSku = agg.skuList[0] || null;
+
+    if ($('su-kpis')) {
+      $('su-kpis').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">วัสดุใช้จริงรวม</div>
+          <div class="kpi-value">${PCT.fmtMoney(agg.totalQty)} <span style="font-size:13px;font-weight:600;">หน่วย</span></div>
+          <div class="kpi-sub">🎁 แถมฟรี ${PCT.fmtMoney(agg.totalFree)} • 💵 คิดเงิน ${PCT.fmtMoney(agg.totalBilled)}</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-label">ต้นทุนวัสดุรวม (฿)</div>
+          <div class="kpi-value">฿${PCT.fmtMoney(agg.totalCost)}</div>
+          <div class="kpi-sub">เฉลี่ย ฿${PCT.fmtMoney(agg.totalJobs ? agg.totalCost / agg.totalJobs : 0)} / ใบงาน</div>
+        </div>
+        <div class="kpi-card amber">
+          <div class="kpi-label">ใบงาน & รถที่ใช้งาน</div>
+          <div class="kpi-value">${agg.totalJobs} งาน / ${agg.vehicleList.length} คัน</div>
+          <div class="kpi-sub">จำนวน ${rows.length} รายการเบิกใช้ • ${agg.skuList.length} SKU</div>
+        </div>
+        <div class="kpi-card purple">
+          <div class="kpi-label">อุปกรณ์ใช้มากสุด (ต้นทุน)</div>
+          <div class="kpi-value" style="font-size:15px;">${topSku ? PCT.esc(topSku.name) : '-'}</div>
+          <div class="kpi-sub">${topSku ? `${PCT.fmtMoney(topSku.actualQty)} ${PCT.esc(topSku.unit)} (฿${PCT.fmtMoney(topSku.totalCost)})` : 'ไม่มีข้อมูลในช่วงที่เลือก'}</div>
+        </div>`;
+    }
+
+    const tab = state.stockUsage.tab || 'SKU';
+    const dFrom = ($('su-date-from') && $('su-date-from').value) || 'ทั้งหมด';
+    const dTo = ($('su-date-to') && $('su-date-to').value) || 'ปัจจุบัน';
+
+    if ($('su-summary-bar')) {
+      $('su-summary-bar').innerHTML = `
+        <div><span>ช่วงข้อมูล: <strong>${PCT.esc(dFrom)}</strong> ถึง <strong>${PCT.esc(dTo)}</strong></span> • <span>พบ <strong>${rows.length}</strong> รายการ (${agg.skuList.length} SKU / ${agg.vehicleList.length} คัน)</span></div>
+        <div><span>ต้นทุนรวม: <strong style="color:var(--primary);font-size:14px;">฿${PCT.fmtMoney(agg.totalCost)}</strong></span></div>`;
+    }
+
+    const wrap = $('su-table-wrap');
+    const pager = $('su-pager');
+    if (!wrap) return;
+
+    if (tab === 'SKU') {
+      if (pager) pager.innerHTML = '';
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>SKU</th><th>ชื่ออุปกรณ์ / วัสดุ</th><th class="num">จำนวนงาน</th>
+              <th class="num">🎁 แถมฟรี</th><th class="num">💵 คิดเงิน</th>
+              <th class="num">รวมใช้จริง</th><th>แปลงหน่วยนับง่าย</th>
+              <th class="num">ต้นทุนรวม (฿)</th><th class="num">คงเหลือคลังกลาง</th><th class="num">คงเหลือรวมทุกคัน</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${agg.skuList.map(s => `
+              <tr>
+                <td><code>${PCT.esc(s.sku)}</code></td>
+                <td><strong>${PCT.esc(s.name)}</strong></td>
+                <td class="num">${s.jobCount}</td>
+                <td class="num" style="color:#0369A1;">${PCT.fmtMoney(s.freeQty)}</td>
+                <td class="num" style="color:#059669;">${PCT.fmtMoney(s.billedQty)}</td>
+                <td class="num"><strong>${PCT.fmtMoney(s.actualQty)}</strong> ${PCT.esc(s.unit)}</td>
+                <td style="font-weight:700;color:#065F46;background:#F0FDF4;">${PCT.esc(PCT.formatRollBalance(s.actualQty, s.conv, s.whUnit, s.unit))}</td>
+                <td class="num"><strong style="color:var(--primary);">฿${PCT.fmtMoney(s.totalCost)}</strong></td>
+                <td class="num">${PCT.fmtMoney(s.whQty)} ${PCT.esc(s.whUnit)}</td>
+                <td class="num">${PCT.fmtMoney(s.vanTotalQty)} ${PCT.esc(s.unit)}</td>
+              </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--muted);">ไม่พบข้อมูลการใช้วัสดุในช่วงเวลาที่เลือก</td></tr>'}
+          </tbody>
+        </table>`;
+    } else if (tab === 'VEHICLE') {
+      if (pager) pager.innerHTML = '';
+      const maxCost = Math.max(1, ...agg.vehicleList.map(v => v.totalCost));
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ทะเบียนรถ / ทีมช่าง</th><th class="num">จำนวนงาน</th>
+              <th class="num">🎁 แถมฟรี</th><th class="num">💵 คิดเงิน</th>
+              <th class="num">รวมใช้จริง (หน่วย)</th><th class="num">ต้นทุนรวม (฿)</th>
+              <th class="num">เฉลี่ย / งาน</th><th>สัดส่วนต้นทุน</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${agg.vehicleList.map(v => {
+              const pctBar = Math.round((v.totalCost / maxCost) * 100);
+              return `<tr>
+                <td><strong>${PCT.esc(v.plate)}</strong></td>
+                <td class="num">${v.jobCount}</td>
+                <td class="num" style="color:#0369A1;">${PCT.fmtMoney(v.freeQty)}</td>
+                <td class="num" style="color:#059669;">${PCT.fmtMoney(v.billedQty)}</td>
+                <td class="num"><strong>${PCT.fmtMoney(v.actualQty)}</strong></td>
+                <td class="num"><strong style="color:var(--primary);">฿${PCT.fmtMoney(v.totalCost)}</strong></td>
+                <td class="num">฿${PCT.fmtMoney(v.avgCostPerJob)}</td>
+                <td><div class="bar-track"><div class="bar-fill" style="width:${pctBar}%"></div></div></td>
+              </tr>`;
+            }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);">ไม่พบข้อมูลการใช้วัสดุรายรถในช่วงเวลาที่เลือก</td></tr>'}
+          </tbody>
+        </table>`;
+    } else {
+      const pg = paginateList(rows, 'stockUsage');
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>วันที่บริการ</th><th>Order (SO)</th><th>ทะเบียนรถ</th><th>ช่าง</th>
+              <th>SKU</th><th>อุปกรณ์ / วัสดุ</th>
+              <th class="num">🎁 แถมฟรี</th><th class="num">💵 คิดเงิน</th>
+              <th class="num">ใช้จริงรวม</th><th class="num">ต้นทุน (฿)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pg.slice.map(r => `
+              <tr>
+                <td style="white-space:nowrap;">${PCT.esc(PCT.formatDateDMY(r.date))}</td>
+                <td><strong>${PCT.esc(r.soNumber || r.jobId || '-')}</strong></td>
+                <td>${PCT.esc(r.plate)}</td>
+                <td style="font-size:12px;">${PCT.esc(r.techName || r.techId || '-')}</td>
+                <td><code>${PCT.esc(r.sku)}</code></td>
+                <td>${PCT.esc(r.itemName)}</td>
+                <td class="num" style="color:#0369A1;">${r.freeQty ? PCT.fmtMoney(r.freeQty) : '-'}</td>
+                <td class="num" style="color:#059669;">${r.billedQty ? PCT.fmtMoney(r.billedQty) : '-'}</td>
+                <td class="num"><strong>${PCT.fmtMoney(r.actualQty)}</strong> ${PCT.esc(r.unit)}</td>
+                <td class="num">฿${PCT.fmtMoney(r.totalCost)}</td>
+              </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--muted);">ไม่พบรายการตัดสต็อกตามเงื่อนไขที่เลือก</td></tr>'}
+          </tbody>
+        </table>`;
+      if (pager) pager.innerHTML = pg.html;
+    }
+  }
+
+  function exportStockUsageXlsx() {
+    const rows = getFilteredStockUsageRows();
+    if (!rows.length && !(state.stockUsage.warehouse || []).length) {
+      return PCT.toast('ไม่มีข้อมูลสำหรับออกรายงาน Excel', 'warning');
+    }
+    const agg = aggregateStockUsage(rows);
+    const s1 = [
+      ['SKU', 'ชื่ออุปกรณ์/วัสดุ', 'หน่วยย่อย', 'จำนวนงาน', 'ใช้แถมฟรี', 'ใช้คิดเงินเพิ่ม', 'รวมใช้จริง', 'แปลงหน่วยนับง่าย', 'ต้นทุนรวม (฿)', 'คงเหลือคลังกลาง', 'หน่วยคลัง', 'คงเหลือรวมทุกคัน'],
+      ...agg.skuList.map(s => [
+        s.sku, s.name, s.unit, s.jobCount, s.freeQty, s.billedQty, s.actualQty,
+        PCT.formatRollBalance(s.actualQty, s.conv, s.whUnit, s.unit),
+        s.totalCost, s.whQty, s.whUnit, s.vanTotalQty
+      ])
+    ];
+    const s2 = [
+      ['ทะเบียนรถ / ทีมช่าง', 'จำนวนใบงาน', 'ใช้แถมฟรี', 'ใช้คิดเงินเพิ่ม', 'รวมใช้จริง (หน่วย)', 'ต้นทุนรวม (฿)', 'ต้นทุนเฉลี่ย/งาน (฿)'],
+      ...agg.vehicleList.map(v => [v.plate, v.jobCount, v.freeQty, v.billedQty, v.actualQty, v.totalCost, v.avgCostPerJob])
+    ];
+    const s3 = [
+      ['วันที่บริการ', 'Order (SO)', 'Job ID', 'ทะเบียนรถ', 'ช่าง', 'หมวดสินค้า', 'SKU', 'ชื่ออุปกรณ์/วัสดุ', 'หน่วย', 'ใช้แถมฟรี', 'ใช้คิดเงินเพิ่ม', 'ใช้จริงรวม', 'ต้นทุน/หน่วย (฿)', 'ต้นทุนรวม (฿)'],
+      ...rows.map(r => [
+        PCT.formatDateDMY(r.date), r.soNumber || '', r.jobId || '', r.plate || '', r.techName || r.techId || '',
+        r.category || '', r.sku || '', r.itemName || '', r.unit || '',
+        Number(r.freeQty || 0), Number(r.billedQty || 0), Number(r.actualQty || 0),
+        Number(r.unitCost || 0), Number(r.totalCost || 0)
+      ])
+    ];
+    const s4 = [
+      ['ตำแหน่ง (คลัง/รถ)', 'SKU', 'ชื่ออุปกรณ์/วัสดุ', 'คงเหลือปัจจุบัน', 'หน่วย', 'แปลงหน่วยนับง่าย', 'ใช้จริงสะสม', 'เพดาน/จุดสั่งซื้อ'],
+      ...(state.stockUsage.warehouse || state.matrix.warehouse || []).map(w => [
+        'WH-BANGNA (คลังกลาง)', w.Stock_SKU || '', w.Item_Name || '', Number(w.Current_Qty || 0),
+        w.Unit || '', `${Number(w.Current_Qty || 0)} ${w.Unit || ''}`, '', Number(w.Reorder_Point || 0)
+      ]),
+      ...(state.stockUsage.vanBalances || state.matrix.vanBalances || []).map(v => {
+        const meta = getWhMetaForSku(v.Stock_SKU);
+        return [
+          v.Plate_No || '', v.Stock_SKU || '', v.Item_Name || '', Number(v.Current_On_Van || 0),
+          v.Unit || '', PCT.formatRollBalance(v.Current_On_Van, meta.conv, meta.whUnit, v.Unit),
+          Number(v.Total_Job_Used || 0), Number(v.Max_Cap || 0)
+        ];
+      })
+    ];
+
+    const dFrom = ($('su-date-from') && $('su-date-from').value) || 'ALL';
+    const dTo = ($('su-date-to') && $('su-date-to').value) || PCT.todayStr();
+    if (window.PCTExport && window.PCTExport.buildXlsx) {
+      const blob = PCTExport.buildXlsx([
+        { name: 'สรุปการใช้วัสดุ_SKU', rows: s1 },
+        { name: 'สรุปการใช้รายรถ', rows: s2 },
+        { name: 'รายละเอียดรายใบงาน_SO', rows: s3 },
+        { name: 'สต็อกคงเหลือคลังและรถ', rows: s4 }
+      ]);
+      PCTExport.downloadBlob(blob, `PCT_StockUsage_Report_${dFrom}_to_${dTo}.xlsx`);
+      PCT.toast(`📊 ดาวน์โหลดรายงานสต็อก 4 ชีท (${rows.length} รายการ) เรียบร้อยแล้ว!`, 'success');
+    } else {
+      PCT.exportCsv(`PCT_StockUsage_${dFrom}_to_${dTo}.csv`, s1[0], s1.slice(1));
+    }
+  }
+
   function closeModal() { $('adm-modal').classList.add('hidden'); }
   function closePrint() { $('print-overlay').classList.add('hidden'); }
 
@@ -4691,7 +5435,7 @@
     jumpToPendingJobs, jumpToPendingTransfers,
     onAnalyticsModeChange, loadAnalytics, exportAnalyticsCsv,
     setJobDatePreset, onJobCustomDateChange, onJobFilterChange, resetJobFilters, exportJobsCsv, exportJobsReportXlsx, loadAuditLog,
-    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc,
+    loadJobs, renderJobsTable, inspectJob, saveJobCustomerDraft, confirmJobQa, markJobQaNotPass, voidJob, restoreVoidJob, deleteJob, downloadJobQuotation, convertJobToDoc, openLinkedDocFromJob,
     openAdminEditJobModal, renderEditJobItems, renderEditJobTotals, setEditJobItemField, renderEditJobMaterials, setEditJobMatField, submitAdminEditJob,
     openRepairTodayDatesModal, confirmRepairTodayDates,
     addEditJobCatalogItem() {
@@ -4747,7 +5491,8 @@
       PCT.toast('New Edit Code: ' + res.editCode, 'success');
       loadJobs();
     },
-    setDocDatePreset, onDocCustomDateChange, resetDocFilters, renderDocumentsTable, exportDocsCsv,
+    setDocDatePreset, onDocCustomDateChange, resetDocFilters, renderDocumentsTable, exportDocsCsv, exportDocsXlsx,
+    openCleanupDuplicateDocsModal, confirmVoidDuplicateDocs,
     openManualDocModal, renderManualLines, submitManualDoc, voidDoc,
     openEditDocCustomerModal, renderEditDocLines, renderEditDocTotals, submitEditDocCustomer,
     addEditDocFromCatalog() {
@@ -4782,6 +5527,7 @@
     addManualBlank() { state.manualItems.push({ code: '', name: '', qty: 1, unit: 'งาน', unitPrice: 0, discount: 0 }); renderManualLines(); },
     setManualField(i, k, v) { state.manualItems[i][k] = v; },
     removeManualLine(i) { state.manualItems.splice(i, 1); renderManualLines(); },
+    loadStockUsageReport, setStockUsagePreset, onStockUsageCustomDate, resetStockUsageFilters, setStockUsageTab, renderStockUsageReport, exportStockUsageXlsx,
     renderWarehouseTable, renderVansTable, exportWarehouseCsv,
     openEditSkuModal, previewEditSkuVanCost, submitEditSku,
     openCreateSkuModal, previewSkuVanCost, submitCreateSku,
