@@ -3650,6 +3650,28 @@
       return PCT.toast(T('s6.mat_must_confirm'), 'warning');
     }
 
+    const tot = computeTotals();
+    const confirmedMats = buildConfirmedMaterialsPayload();
+    if (tot.grandTotal <= 0 && confirmedMats.length) {
+      const unbilledExtras = confirmedMats.filter(m => Number(m.actualQty || 0) > Number(m.freePkgQty || 0));
+      if (unbilledExtras.length) {
+        const listText = unbilledExtras
+          .map(m => `• ${m.itemName} (ใช้จริง ${m.actualQty} ${m.unit}, ฟรี ${m.freePkgQty} ${m.unit})`)
+          .join('\n');
+        const goBackToBilling = confirm(
+          `⚠️ แจ้งเตือนกันลืมคิดเงินลูกค้า!\n\n` +
+          `ตรวจพบวัสดุที่ใช้เกินเซ็ตฟรี:\n${listText}\n\n` +
+          `แต่ยอดคิดเงินลูกค้าใน Step 3 ยังเป็น 0.00 บาท (รูปใบสรุปราคาจะเป็น 0 บาท)\n\n` +
+          `• กด "ตกลง (OK)" เพื่อกลับไป Step 3 เพิ่มรายการคิดเงิน\n` +
+          `• กด "ยกเลิก (Cancel)" หากยืนยันว่าเคสนี้ไม่คิดเงินลูกค้า (0 บาท)`
+        );
+        if (goBackToBilling) {
+          goStep(3);
+          return PCT.toast('กรุณาเพิ่มรายการอุปกรณ์ส่วนเกินใน Step 3 ก่อนปิดงานครับ', 'warning');
+        }
+      }
+    }
+
     // ALWAYS regenerate SERVICE_CHARGE_IMG from final items & totals (unless tech shot a custom photo) so it NEVER stays stuck at 0.00 Baht!
     if (!state.serviceChargeCustomPhoto || !state.photos.SERVICE_CHARGE_IMG) {
       state.photos.SERVICE_CHARGE_IMG = buildCustomerStatementDataUrl();
@@ -3657,7 +3679,6 @@
     }
     if ($('rw-enabled').checked && !state.photos.RISK_WAIVER_IMG) state.photos.RISK_WAIVER_IMG = buildRiskWaiverDataUrl();
 
-    const tot = computeTotals();
     const discNote = (tot.discountPct > 0 ? `[ลด ${tot.discountPct}%] ` : '') + ($('j-discount-note').value.trim() || '');
     const mediaList = [];
     // Include unlimited repair photos (tagged REPAIR_EXTRA_1..N -> lands in "รูปอื่นๆ")
