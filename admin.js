@@ -3616,18 +3616,18 @@
     const oldTxt = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังดาวน์โหลด...'; }
     try {
-      const url = './tools/PCT-Suite-Helper-v4.0.zip?v=400';
+      const url = './tools/PCT-Suite-Helper-v4.1.zip?v=410';
       const resp = await fetch(url, { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const blob = await resp.blob();
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
-      a.download = 'PCT-Suite-Helper-v4.0.zip';
+      a.download = 'PCT-Suite-Helper-v4.1.zip';
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { a.remove(); URL.revokeObjectURL(objUrl); }, 1500);
-      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v4.0 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
+      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v4.1 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาดในการดาวน์โหลด: ' + e.message, 'error');
     } finally {
@@ -3682,15 +3682,38 @@
         };
       })
     };
-    // 0. Expose on window so Extension v4 can read it directly even if tab wasn't refreshed
+    // 0. Persist on window + hidden DOM JSON node so Extension can ALWAYS read it even without MAIN world
     try { window.__PCT_LAST_FEISHU_PACKET__ = packet; } catch (_) {}
-    // 1. Direct push to Chrome Extension via tech-admin-bridge.js (saves to chrome.storage.local + notifies open Feishu tabs!)
+    try {
+      let node = document.getElementById('pct-feishu-staged-json');
+      if (!node) {
+        node = document.createElement('script');
+        node.id = 'pct-feishu-staged-json';
+        node.type = 'application/json';
+        document.body.appendChild(node);
+      }
+      node.textContent = JSON.stringify(packet);
+    } catch (_) {}
+
+    // 1. Direct push to Chrome Extension via tech-admin-bridge.js + ACK check
+    let acked = false;
+    const onAck = (ev) => {
+      if (ev.data && ev.data.type === 'PCT_PUSH_CASE_ACK' && ev.data.ok) {
+        acked = true;
+        window.removeEventListener('message', onAck);
+        PCT.toast(`✅ ส่งเคส ${j.SO_Number} (${activeCols.length} ช่อง) เข้า Extension สำเร็จแล้ว! สลับไปแท็บ Feishu วางได้เลย`, 'success');
+      }
+    };
+    window.addEventListener('message', onAck);
+    setTimeout(() => window.removeEventListener('message', onAck), 1200);
     try { window.postMessage({ type: 'PCT_PUSH_CASE_TO_EXT', packet }, '*'); } catch (_) {}
-    // 2. Also copy to clipboard for Auto-Paster & manual fallback
+    try { window.dispatchEvent(new CustomEvent('pct:feishu-case', { detail: packet })); } catch (_) {}
+
+    // 2. Also copy to clipboard for fallback & Auto-Paster
     const payloadStr = 'PCT_FEISHU_JOB:' + JSON.stringify(packet);
     navigator.clipboard.writeText(payloadStr).then(
-      () => PCT.toast(`⚡ ส่งเคส ${j.SO_Number} (${activeCols.length} ช่อง) เข้า Extension & คลิปบอร์ดแล้ว! สลับไปแท็บ Feishu แล้วกดวางได้เลย`, 'success'),
-      () => PCT.toast(`⚡ ส่งเคส ${j.SO_Number} เข้า Extension แล้ว! สลับไปแท็บ Feishu ได้เลย`, 'success')
+      () => { if (!acked) PCT.toast(`⚡ ส่งเคส ${j.SO_Number} (${activeCols.length} ช่อง) เข้าคลิปบอร์ด & Extension แล้ว!`, 'success'); },
+      () => { if (!acked) PCT.toast(`⚡ เตรียมเคส ${j.SO_Number} แล้ว — สลับไปแท็บ Feishu หรือกด "ดึงเคส" ใน Side Panel`, 'info'); }
     );
   }
 
