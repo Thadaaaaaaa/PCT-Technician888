@@ -2843,7 +2843,7 @@ function writeRowByHeader_(sh, rowNum, hdr, obj) {
     if (obj[h] !== undefined) {
       var cell = sh.getRange(rowNum, i + 1);
       if (DATE_ONLY_COLS_[h] && obj[h]) {
-        cell.setNumberFormat('@').setValue(formatDateForSheet_(obj[h]));
+        cell.setNumberFormat('@').setValue(normalizeDateStr_(obj[h]));
       } else {
         cell.setValue(obj[h]);
       }

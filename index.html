@@ -132,45 +132,33 @@
             </div>
           </div>
 
-          <!-- WASHER UPFRONT CHECKLIST (Feishu: Wire and plug in (WM) & Water system (WM) Yes/No) -->
-          <div id="wm-front-checklist-box" class="hidden" style="background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:12px;padding:12px;margin:10px 0;">
-            <div style="font-size:13px;font-weight:800;color:#0F4C81;margin-bottom:8px;">🧼 เช็คลิสต์หน้างานเครื่องซักผ้า (ส่งเข้า Feishu)</div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #DBEAFE;">
-                <div>
-                  <strong style="font-size:13px;">#1 เดินไฟและปลั๊กเต้ารับ</strong>
-                  <div style="font-size:11px;color:var(--muted);">ตรวจสอบการเดินสายไฟ เสียบปลั๊กเต้ารับ และสายดินเรียบร้อย</div>
-                </div>
+          <!-- WASHER UPFRONT CHECKLIST -->
+          <div id="wm-front-checklist-box" class="hidden" style="background:#EFF6FF;border:1.5px solid #93C5FD;border-radius:12px;padding:10px;margin:10px 0;">
+            <div style="font-size:13px;font-weight:800;color:#0F4C81;margin-bottom:6px;">🧼 เช็คลิสต์เครื่องซักผ้า</div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:9px;border:1px solid #DBEAFE;">
+                <strong style="font-size:12.5px;">#1 เดินไฟและปลั๊กเต้ารับ</strong>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('wirePlug','Yes')">✅ ใช่ (Yes)</button>
-                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="No" onclick="MobileApp.setWmFrontCheck('wirePlug','No')">❌ ไม่ใช่ (No)</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('wirePlug','Yes')">✅ ใช่</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="wirePlug" data-wmv="No" onclick="MobileApp.setWmFrontCheck('wirePlug','No')">❌ ไม่ใช่</button>
                 </div>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #DBEAFE;">
-                <div>
-                  <strong style="font-size:13px;">#2 ใช้ก๊อกน้ำในการติดตั้ง</strong>
-                  <div style="font-size:11px;color:var(--muted);">ต่อระบบน้ำดี ก๊อกน้ำ และท่อน้ำทิ้งเรียบร้อย</div>
-                </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:9px;border:1px solid #DBEAFE;">
+                <strong style="font-size:12.5px;">#2 ใช้ก๊อกน้ำในการติดตั้ง</strong>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('waterSystem','Yes')">✅ ใช่ (Yes)</button>
-                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="No" onclick="MobileApp.setWmFrontCheck('waterSystem','No')">❌ ไม่ใช่ (No)</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('waterSystem','Yes')">✅ ใช่</button>
+                  <button type="button" class="survey-opt wm-chk-btn" data-wmk="waterSystem" data-wmv="No" onclick="MobileApp.setWmFrontCheck('waterSystem','No')">❌ ไม่ใช่</button>
                 </div>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #BAE6FD;">
-                <div>
-                  <strong style="font-size:13px;">💧 ท่อน้ำดี (เครื่องซักผ้า)</strong>
-                  <div style="font-size:11px;color:var(--muted);">ระบุว่าใช้หรือไม่ใช้ (ไม่มีการตัดใช้)</div>
-                </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:9px;border:1px solid #BAE6FD;">
+                <strong style="font-size:12.5px;">💧 ท่อน้ำดี</strong>
                 <div style="display:flex;gap:6px;">
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="inletPipe" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('inletPipe','Yes')">✅ ใช้</button>
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="inletPipe" data-wmv="No" onclick="MobileApp.setWmFrontCheck('inletPipe','No')">❌ ไม่ใช้</button>
                 </div>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:8px 10px;border-radius:9px;border:1px solid #BAE6FD;">
-                <div>
-                  <strong style="font-size:13px;">🚿 ท่อน้ำทิ้ง (เครื่องซักผ้า)</strong>
-                  <div style="font-size:11px;color:var(--muted);">ระบุว่าใช้หรือไม่ใช้ (ไม่มีการตัดใช้)</div>
-                </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;padding:7px 10px;border-radius:9px;border:1px solid #BAE6FD;">
+                <strong style="font-size:12.5px;">🚿 ท่อน้ำทิ้ง</strong>
                 <div style="display:flex;gap:6px;">
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="drainPipe" data-wmv="Yes" onclick="MobileApp.setWmFrontCheck('drainPipe','Yes')">✅ ใช้</button>
                   <button type="button" class="survey-opt wm-chk-btn" data-wmk="drainPipe" data-wmv="No" onclick="MobileApp.setWmFrontCheck('drainPipe','No')">❌ ไม่ใช้</button>
@@ -199,31 +187,31 @@
               <textarea id="j-cust-addr" rows="2" placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์"></textarea>
             </div>
           </div>
-          <!-- QUICK CANCEL / RESCHEDULE MODE (Skip full workflow -> Reason + Unlimited Timestamped Photos) -->
+          <!-- QUICK CANCEL / RESCHEDULE MODE -->
           <div style="background:#FFF7ED;border:1.5px solid #FDBA74;border-radius:12px;padding:10px 12px;margin:10px 0;">
-            <div style="font-size:12.5px;font-weight:800;color:#9A3412;margin-bottom:6px;">📋 ประเภทการบันทึกหน้างาน</div>
+            <div style="font-size:12.5px;font-weight:800;color:#9A3412;margin-bottom:6px;">📋 สถานะงาน</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;" id="job-outcome-tabs">
               <button type="button" class="survey-opt selected" data-outcome="NORMAL" onclick="MobileApp.setJobOutcome('NORMAL')">✅ ปิดงานปกติ</button>
-              <button type="button" class="survey-opt" data-outcome="CANCELLED" onclick="MobileApp.setJobOutcome('CANCELLED')">🚫 ยกเลิกงาน</button>
+              <button type="button" class="survey-opt" data-outcome="CANCELLED" onclick="MobileApp.setJobOutcome('CANCELLED')">🚫 ยกเลิก</button>
               <button type="button" class="survey-opt" data-outcome="RESCHEDULED" onclick="MobileApp.setJobOutcome('RESCHEDULED')">📅 เลื่อนนัด</button>
             </div>
             <div id="quick-cancel-box" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px dashed #FDBA74;">
               <div class="field">
-                <label style="color:#9A3412;font-weight:700;">เหตุผลการยกเลิก / เลื่อนนัด *</label>
-                <textarea id="j-cancel-reason" rows="3" placeholder="ระบุเหตุผล เช่น ลูกค้าไม่อยู่บ้าน / หน้างานไม่พร้อม / ลูกค้าขอเลื่อนวัน..."></textarea>
+                <label style="color:#9A3412;font-weight:700;">เหตุผล *</label>
+                <textarea id="j-cancel-reason" rows="2" placeholder="ระบุเหตุผล..."></textarea>
               </div>
               <div class="field">
-                <label style="color:#9A3412;font-weight:700;">📷 รูปประกอบหน้างาน (เพิ่มได้ไม่จำกัด)</label>
+                <label style="color:#9A3412;font-weight:700;">📷 รูปหน้างาน</label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.openLiveCameraForCancel()">📸 เปิดกล้องถ่าย</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="MobileApp.openLiveCameraForCancel()">📸 ถ่ายรูป</button>
                   <label class="btn btn-outline btn-sm" style="cursor:pointer;position:relative;">
-                    🖼️ เลือกรูป / กล้องเครื่อง
+                    🖼️ อัลบั้ม
                     <input type="file" accept="image/*" multiple class="file-input-hidden" onchange="MobileApp.onCancelPhotosSelected(this)" />
                   </label>
                 </div>
                 <div id="cancel-photos-preview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"></div>
               </div>
-              <button type="button" id="btn-submit-quick-cancel" class="btn btn-danger btn-block" onclick="MobileApp.submitQuickCancelOrReschedule()">📤 ส่งบันทึกยกเลิก / เลื่อนนัดทันที (ไม่ตัดสต็อก)</button>
+              <button type="button" id="btn-submit-quick-cancel" class="btn btn-danger btn-block" onclick="MobileApp.submitQuickCancelOrReschedule()">📤 ส่งบันทึกยกเลิก / เลื่อนนัด</button>
             </div>
           </div>
 
@@ -360,28 +348,25 @@
 
           <div class="totals-box" id="tech-totals-preview"></div>
 
-          <!-- OLD UNIT FROM CX + MANDATORY INSTANT-UPLOAD SPOT PHOTO (Step 3 Air Jobs) -->
-          <div id="old-unit-cx-box" style="margin-top:12px;background:#EFF6FF;border:1.5px solid #3B82F6;border-radius:12px;padding:12px;">
+          <!-- OLD UNIT FROM CX + INSTANT PHOTO (Step 3 Air Jobs) -->
+          <div id="old-unit-cx-box" style="margin-top:12px;background:#EFF6FF;border:1.5px solid #3B82F6;border-radius:12px;padding:10px 12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-              <div style="font-size:13px;font-weight:800;color:#0F4C81;">❄️ แอร์เก่าของลูกค้า (Old Unit from Cx) *</div>
-              <span id="old-unit-upload-status" class="badge badge-amber">⏳ ยังไม่ได้ถ่ายรูปจุดแอร์เก่า</span>
+              <div style="font-size:13px;font-weight:800;color:#0F4C81;">❄️ แอร์เก่า *</div>
+              <span id="old-unit-upload-status" class="badge badge-amber">⏳ รอถ่ายรูป</span>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;" id="old-unit-opts">
-              <button type="button" class="survey-opt selected" data-oldunit="No have" onclick="MobileApp.setOldUnitCx('No have')">ไม่มี (No have)</button>
-              <button type="button" class="survey-opt" data-oldunit="Dismantle Service Charged" onclick="MobileApp.setOldUnitCx('Dismantle Service Charged')">ชำระค่าบริการถอดแอร์</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;" id="old-unit-opts">
+              <button type="button" class="survey-opt selected" data-oldunit="No have" onclick="MobileApp.setOldUnitCx('No have')">ไม่มี</button>
+              <button type="button" class="survey-opt" data-oldunit="Dismantle Service Charged" onclick="MobileApp.setOldUnitCx('Dismantle Service Charged')">ถอดแอร์ (มีค่าบริการ)</button>
               <button type="button" class="survey-opt" data-oldunit="Give the Old Unit to us" onclick="MobileApp.setOldUnitCx('Give the Old Unit to us')">เทิร์นแอร์</button>
             </div>
-            <div style="background:#fff;border:1px dashed #93C5FD;border-radius:10px;padding:10px;">
-              <div style="font-size:12px;font-weight:700;color:#1E3A8A;margin-bottom:6px;">📷 ถ่ายรูปจุดแอร์เก่า (บังคับทุกงานแอร์)</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.openLiveCameraForOldUnit()">📸 เปิดกล้องถ่าย</button>
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;position:relative;">
-                  🖼️ อัลบั้ม / กล้องเครื่อง
-                  <input type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
-                </label>
-              </div>
-              <div id="old-unit-photo-preview" style="margin-top:8px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="MobileApp.openLiveCameraForOldUnit()">📸 ถ่ายรูปจุดแอร์เก่า</button>
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;position:relative;">
+                🖼️ อัลบั้ม
+                <input type="file" accept="image/*" class="file-input-hidden" onchange="MobileApp.onOldUnitPhotoSelected(this)" />
+              </label>
             </div>
+            <div id="old-unit-photo-preview" style="margin-top:8px;"></div>
           </div>
 
           <div class="btn-row" style="margin-top:14px;justify-content:space-between;">
@@ -466,28 +451,27 @@
             <button type="button" class="cat-tab" data-smode="not_home">🏠 ลูกค้าไม่อยู่หน้างาน</button>
           </div>
 
-          <div id="survey-not-home-box" class="hidden" style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:12px;padding:14px;margin:10px 0;">
-            <div style="font-size:15px;font-weight:800;color:#92400E;text-align:center;">🏠 ลูกค้าไม่อยู่หน้างาน (CX not at home)</div>
-            <p style="font-size:12px;color:#78350F;margin:4px 0 10px;text-align:center;">ระบบจะลงใบประเมินพร้อมคำอธิบายด้านล่าง และบันทึก Feishu เป็น <strong>"CX not at home"</strong></p>
+          <div id="survey-not-home-box" class="hidden" style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:12px;padding:12px;margin:10px 0;">
+            <div style="font-size:14px;font-weight:800;color:#92400E;text-align:center;margin-bottom:8px;">🏠 ลูกค้าไม่อยู่หน้างาน (CX not at home)</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ญาติ/คนในบ้านตรวจรับงานแทน และแจ้งผลการติดตั้งให้ลูกค้าทราบแล้ว')">👨‍👩‍👧 ญาติ/คนในบ้านรับงานแทน</button>
-              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('แม่บ้าน/รปภ./ผู้ดูแลอาคารตรวจรับงานแทน และแจ้งลูกค้าแล้ว')">🏢 แม่บ้าน/รปภ.รับงานแทน</button>
-              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ลูกค้าไม่อยู่หน้างาน โทร/ส่งรูปแจ้งผลการติดตั้งให้ลูกค้าทราบเรียบร้อยแล้ว')">📞 แจ้งลูกค้าทางโทรศัพท์/LINE แล้ว</button>
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ญาติ/คนในบ้านตรวจรับงานแทน และแจ้งผลการติดตั้งให้ลูกค้าทราบแล้ว')">👨‍👩‍👧 ญาติรับแทน</button>
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('แม่บ้าน/รปภ./ผู้ดูแลอาคารตรวจรับงานแทน และแจ้งลูกค้าแล้ว')">🏢 แม่บ้าน/รปภ.รับแทน</button>
+              <button type="button" class="btn btn-outline btn-sm" style="background:#fff;font-size:11.5px;" onclick="MobileApp.pickNotHomePreset('ลูกค้าไม่อยู่หน้างาน โทร/ส่งรูปแจ้งผลการติดตั้งให้ลูกค้าทราบเรียบร้อยแล้ว')">📞 แจ้งทางโทร/LINE แล้ว</button>
             </div>
             <div class="field" style="margin-bottom:10px;">
-              <label style="color:#92400E;font-weight:700;">คำอธิบายเพิ่มเติมสำหรับลงในใบประเมิน *</label>
-              <textarea id="survey-not-home-note" rows="3" placeholder="แตะปุ่มด้านบนหรือพิมพ์อธิบายว่าใครรับงานแทน / แจ้งลูกค้าช่องทางใด..."></textarea>
+              <label style="color:#92400E;font-weight:700;">คำอธิบายลงใบประเมิน *</label>
+              <textarea id="survey-not-home-note" rows="2" placeholder="ระบุผู้รับงานแทน / ช่องทางแจ้งลูกค้า..."></textarea>
             </div>
             <div class="btn-row" style="justify-content:space-between;">
               <button type="button" class="btn btn-ghost" onclick="MobileApp.goStep(4)" data-i18n="common.back">← ย้อนกลับ</button>
-              <button type="button" class="btn btn-primary" onclick="MobileApp.confirmCxNotAtHomeSurvey()">✅ บันทึกใบประเมิน & ถัดไป → LINE OA</button>
+              <button type="button" class="btn btn-primary" onclick="MobileApp.confirmCxNotAtHomeSurvey()">✅ บันทึก → LINE OA</button>
             </div>
           </div>
 
-          <!-- Saved survey summary bar (Technician can always view or edit/re-sign if misclicked!) -->
+          <!-- Saved survey summary bar -->
           <div id="survey-locked-view" class="hidden">
             <div class="private-locked-banner">
-              ✅ บันทึกแบบประเมินและลายเซ็นลูกค้าแล้ว (สามารถกดดูภาพใบประเมินหรือแก้ไขใหม่ได้หากกดผิด)
+              ✅ บันทึกแบบประเมินแล้ว
             </div>
             <div class="btn-row" style="justify-content:center;margin:10px 0;">
               <button type="button" class="btn btn-outline btn-sm" onclick="MobileApp.previewSurveyImage()">👁️ กดดูใบประเมิน</button>
@@ -811,7 +795,7 @@
 
   <script src="./vendor/qrcode.js"></script>
   <script src="./config.js?v=400"></script>
-  <script src="./i18n.js?v=400"></script>
+  <script src="./i18n.js?v=405"></script>
   <script src="./db.js?v=400"></script>
   <script src="./catalog-seed.js?v=400"></script>
   <!-- Heavy Knowledge Base & Product Specs (~770KB) are lazy-loaded on demand when opening the KB tab! -->
