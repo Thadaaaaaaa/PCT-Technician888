@@ -3616,18 +3616,18 @@
     const oldTxt = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังดาวน์โหลด...'; }
     try {
-      const url = './tools/PCT-Suite-Helper-v3.3.zip?v=330';
+      const url = './tools/PCT-Suite-Helper-v4.0.zip?v=400';
       const resp = await fetch(url, { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const blob = await resp.blob();
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
-      a.download = 'PCT-Suite-Helper-v3.3.zip';
+      a.download = 'PCT-Suite-Helper-v4.0.zip';
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { a.remove(); URL.revokeObjectURL(objUrl); }, 1500);
-      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v3.3 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
+      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v4.0 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาดในการดาวน์โหลด: ' + e.message, 'error');
     } finally {
@@ -3643,8 +3643,10 @@
     const activeCols = ctx.cols.slice(startIdx);
     const startColName = (activeCols[0] && activeCols[0].col) || 'ช่องแรก';
     const packet = {
-      version: '4.0',
+      version: '4.1',
       feishuUrl: FEISHU_SHEET_URL_DEFAULT,
+      apiUrl: (typeof PCT !== 'undefined' && PCT.getApiUrl) ? PCT.getApiUrl() : '',
+      adminToken: (state.session && state.session.token) || '',
       soNumber: j.SO_Number || j.Job_ID || '',
       category: j.Category || 'air',
       customerName: j.Customer_Name || '',
@@ -3680,7 +3682,9 @@
         };
       })
     };
-    // 1. Direct push to Chrome Extension via admin-bridge.js (saves to chrome.storage.local + notifies open Feishu tabs!)
+    // 0. Expose on window so Extension v4 can read it directly even if tab wasn't refreshed
+    try { window.__PCT_LAST_FEISHU_PACKET__ = packet; } catch (_) {}
+    // 1. Direct push to Chrome Extension via tech-admin-bridge.js (saves to chrome.storage.local + notifies open Feishu tabs!)
     try { window.postMessage({ type: 'PCT_PUSH_CASE_TO_EXT', packet }, '*'); } catch (_) {}
     // 2. Also copy to clipboard for Auto-Paster & manual fallback
     const payloadStr = 'PCT_FEISHU_JOB:' + JSON.stringify(packet);
