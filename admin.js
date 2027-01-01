@@ -3616,18 +3616,18 @@
     const oldTxt = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังดาวน์โหลด...'; }
     try {
-      const url = './tools/PCT-Suite-Helper-v3.2.zip?v=320';
+      const url = './tools/PCT-Suite-Helper-v3.3.zip?v=330';
       const resp = await fetch(url, { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const blob = await resp.blob();
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
-      a.download = 'PCT-Suite-Helper-v3.2.zip';
+      a.download = 'PCT-Suite-Helper-v3.3.zip';
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { a.remove(); URL.revokeObjectURL(objUrl); }, 1500);
-      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v3.2 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
+      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v3.3 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
     } catch (e) {
       PCT.toast('เกิดข้อผิดพลาดในการดาวน์โหลด: ' + e.message, 'error');
     } finally {
