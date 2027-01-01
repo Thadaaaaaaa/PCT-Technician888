@@ -3612,33 +3612,24 @@
   }
 
   async function downloadChromeExtensionZip() {
-    if (!window.PCTExport) return PCT.toast('ไม่พบตัวสร้าง ZIP', 'error');
     const btn = (typeof event !== 'undefined' && event && event.currentTarget) ? event.currentTarget : null;
     const oldTxt = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังเตรียมไฟล์ ZIP...'; }
-    PCT.toast('กำลังเตรียมไฟล์ส่วนขยาย Chrome...', 'info');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ กำลังดาวน์โหลด...'; }
     try {
-      const textFiles = ['manifest.json', 'background.js', 'page-hook.js', 'content.js', 'admin-bridge.js', 'README_TH.txt'];
-      const [fetched, iconBuf] = await Promise.all([
-        Promise.all(textFiles.map(f => fetch(`./chrome-extension/${f}?v=403`).then(r => {
-          if (!r.ok) throw new Error('โหลดไฟล์ ' + f + ' ไม่สำเร็จ');
-          return r.text().then(text => ({ name: f, text }));
-        }))),
-        fetch('./chrome-extension/icon.png?v=403').then(r => r.ok ? r.arrayBuffer() : null)
-      ]);
-      const te = new TextEncoder();
-      const entries = fetched.map(item => ({
-        name: 'PCT-Feishu-Extension/' + item.name,
-        data: item.name.endsWith('.txt')
-          ? new Uint8Array([0xEF, 0xBB, 0xBF, ...te.encode(item.text)])
-          : te.encode(item.text)
-      }));
-      if (iconBuf) entries.push({ name: 'PCT-Feishu-Extension/icon.png', data: new Uint8Array(iconBuf) });
-      const zipBlob = PCTExport.buildZip(entries);
-      PCTExport.downloadBlob(zipBlob, 'PCT-Feishu-Chrome-Extension.zip');
-      PCT.toast('✅ ดาวน์โหลด Extension แล้ว! แตกไฟล์ทับของเดิมแล้วกดรีโหลดใน chrome://extensions', 'success');
+      const url = './tools/PCT-Suite-Helper-v3.0.zip?v=300';
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = 'PCT-Suite-Helper-v3.0.zip';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(objUrl); }, 1500);
+      PCT.toast('✅ ดาวน์โหลด PCT Suite Helper v3.0 แล้ว! แตกไฟล์แล้วเลือกโฟลเดอร์ PCT-Suite-Helper ใน chrome://extensions', 'success');
     } catch (e) {
-      PCT.toast('เกิดข้อผิดพลาด: ' + e.message, 'error');
+      PCT.toast('เกิดข้อผิดพลาดในการดาวน์โหลด: ' + e.message, 'error');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
     }
