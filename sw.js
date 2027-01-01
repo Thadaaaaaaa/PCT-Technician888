@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pct-v4.0.5-fast';
+const CACHE_NAME = 'pct-v4.1.0-fast';
 
 // Fast critical shell (precached immediately on install)
 const SHELL_ASSETS = [
